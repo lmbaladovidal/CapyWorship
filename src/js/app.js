@@ -6,6 +6,8 @@ import { store, DEFAULT_TEMPLATES, parseAndSplitText } from './state.js';
 import { sync } from './broadcast.js';
 import { stageManager } from './stage-manager.js';
 import { getTimerRemainingSeconds } from './timer-utils.js';
+import { throttle } from './rate-limit.js';
+import { shouldAdvanceOnMediaEnded } from './media-ended.js';
 import { normalizeSearchText as normalizeSearchTextShared, deckMatchesQuery as deckMatchesQueryShared, debounce } from './deck-search.js';
 import { BIBLE_BOOKS, BIBLE_VERSIONS, getAllBibleVersions, getChapterVerses, splitVerseText, fetchAndLoadBibleFromUrl, parseAndAddCustomBible, deleteCustomBible, DEFAULT_SNAPSHOT_BIBLES, fetchAvailableSnapshotBibles, isSnapshotBibleInstalled, whenCustomBiblesReady } from './bible-data.js';
 import { searchSongsOnline } from './song-search.js';
@@ -15,6 +17,13 @@ import { importPresentationSource, isPresentationFileName } from './presentation
 import { initIcons, iconSvg, getSectionIconSvg, getCategoryIconSvg } from './icons.js';
 import { resolumeClient } from './resolume-client.js';
 import pkg from '../../package.json';
+
+// Frecuencia máxima con la que un slider en arrastre actualiza el store y las salidas (el valor final se
+// confirma en `change`). 100 ms = 10 actualizaciones/s: fluido para el volumen y barato en PCs modestas.
+const SLIDER_LIVE_MS = 100;
+// Ventana en la que un segundo aviso de fin del MISMO medio se considera duplicado (llega por IPC y por
+// BroadcastChannel, o desde la vista previa del operador y desde la audiencia).
+const QUEUE_ADVANCE_DEDUP_MS = 750;
 
 class ProPresenterApp {
   constructor() {
@@ -26,6 +35,7 @@ class ProPresenterApp {
     this.operatorMediaPlayId = 0;
     this.operatorActiveMediaLayer = 'A';
     this.lastQueueAdvanceTime = 0;
+    this.lastQueueAdvanceUrl = '';
     this.selectedBibleVersion = '';
     this.selectedBookId = 'JHN';
     this.selectedChapter = 3;
@@ -54,8 +64,9 @@ class ProPresenterApp {
     });
 
     // Listen for Audience window reporting video playback completion for queue auto-advance
-    sync.onMediaEnded(() => {
-      this.handleActiveVideoEnded();
+    // (también cuando el video no se pudo cargar: archivo inaccesible). La URL identifica qué medio terminó.
+    sync.onMediaEnded((url) => {
+      this.handleActiveVideoEnded(url);
     });
 
     if (window.electronAPI) {
@@ -478,11 +489,17 @@ class ProPresenterApp {
 
     const mediaSpeedInput = document.getElementById('input-media-speed');
     const mediaSpeedResetBtn = document.getElementById('btn-media-speed-reset');
+    const speedLive = throttle((rate) => store.setMediaPlaybackRate(rate, { live: true }), SLIDER_LIVE_MS);
     mediaSpeedInput?.addEventListener('input', () => {
-      const rate = parseFloat(mediaSpeedInput.value);
-      store.setMediaPlaybackRate(rate);
+      speedLive(parseFloat(mediaSpeedInput.value));
+    });
+    // Al soltar: confirmar el valor final con una notificación completa
+    mediaSpeedInput?.addEventListener('change', () => {
+      speedLive.cancel();
+      store.setMediaPlaybackRate(parseFloat(mediaSpeedInput.value));
     });
     mediaSpeedResetBtn?.addEventListener('click', () => {
+      speedLive.cancel();
       store.setMediaPlaybackRate(1.0);
     });
 
@@ -1395,14 +1412,17 @@ class ProPresenterApp {
     });
 
     const fadeDurInput = document.getElementById('input-fade-duration');
+    // Durante el arrastre: el badge se actualiza en cada evento y el store como máximo cada SLIDER_LIVE_MS
+    const fadeLive = throttle((val) => store.setFadeDuration(val, { live: true }), SLIDER_LIVE_MS);
     fadeDurInput?.addEventListener('input', () => {
       const val = parseInt(fadeDurInput.value);
       const badge = document.getElementById('val-fade-duration');
       if (badge) badge.textContent = val + 'ms';
-      store.setFadeDuration(val, { live: true });
+      fadeLive(val);
     });
     // Al soltar: confirmar el valor final (persistencia completa y respaldo en disco)
     fadeDurInput?.addEventListener('change', () => {
+      fadeLive.cancel();
       store.setFadeDuration(parseInt(fadeDurInput.value));
     });
 
@@ -1427,24 +1447,31 @@ class ProPresenterApp {
     });
 
     const videoVolInput = document.getElementById('input-video-volume');
+    const volumeLive = throttle((vol) => store.setMediaAudioVolume(vol, { live: true }), SLIDER_LIVE_MS);
     videoVolInput?.addEventListener('input', () => {
       const val = parseInt(videoVolInput.value);
       const badge = document.getElementById('val-video-volume');
       if (badge) badge.textContent = val + '%';
-      store.setMediaAudioVolume(val / 100, { live: true });
-      this.updateOperatorAudioMute();
+      // El <video> local responde en cada evento; el store y las salidas, como máximo cada SLIDER_LIVE_MS
+      this.updateOperatorAudioMute(val / 100);
+      volumeLive(val / 100);
     });
     // Al soltar: confirmar el valor final (persistencia completa y respaldo en disco)
     videoVolInput?.addEventListener('change', () => {
+      volumeLive.cancel();
       store.setMediaAudioVolume(parseInt(videoVolInput.value) / 100);
+      this.updateOperatorAudioMute();
     });
   }
 
-  updateOperatorAudioMute() {
+  // `volumeOverride` aplica el volumen local durante un arrastre, antes de que el store lo reciba
+  updateOperatorAudioMute(volumeOverride) {
     const bgA = document.getElementById('operator-video-preview-a');
     const bgB = document.getElementById('operator-video-preview-b');
     const shouldMute = this.isAudienceOpen || !!store.state.isMediaAudioMuted;
-    const vol = typeof store.state.mediaAudioVolume === 'number' ? store.state.mediaAudioVolume : 1.0;
+    const vol = Number.isFinite(volumeOverride)
+      ? Math.max(0, Math.min(1, volumeOverride))
+      : (typeof store.state.mediaAudioVolume === 'number' ? store.state.mediaAudioVolume : 1.0);
 
     if (bgA) {
       bgA.muted = shouldMute;
@@ -1952,18 +1979,35 @@ class ProPresenterApp {
     });
   }
 
-  handleActiveVideoEnded() {
+  /**
+   * Fin (o error de carga) del medio activo: avanza la cola. `endedUrl` viene de la audiencia; la vista previa
+   * del operador no la informa. Las reglas de duplicados están en media-ended.js (shouldAdvanceOnMediaEnded).
+   */
+  handleActiveVideoEnded(endedUrl = '') {
     const now = Date.now();
-    if (this.lastQueueAdvanceTime && (now - this.lastQueueAdvanceTime < 750)) {
-      return;
-    }
-    if (store.state.stageMedia && store.state.stageMedia.active) {
+    const url = typeof endedUrl === 'string' ? endedUrl : '';
+    const stageActive = Boolean(store.state.stageMedia && store.state.stageMedia.active);
+    const activeUrl = stageActive
+      ? (store.state.stageMedia.mainVideo?.src || '')
+      : (store.state.activeVideoUrl || '');
+    const advance = shouldAdvanceOnMediaEnded({
+      endedUrl: url,
+      activeUrl,
+      now,
+      lastAdvanceTime: this.lastQueueAdvanceTime,
+      lastAdvanceUrl: this.lastQueueAdvanceUrl,
+      dedupMs: QUEUE_ADVANCE_DEDUP_MS
+    });
+    if (!advance) return;
+    if (stageActive) {
       this.lastQueueAdvanceTime = now;
+      this.lastQueueAdvanceUrl = url || activeUrl;
       store.advanceStageMainQueue();
       return;
     }
     if (Array.isArray(store.state.mediaQueue) && store.state.mediaQueue.length > 0) {
       this.lastQueueAdvanceTime = now;
+      this.lastQueueAdvanceUrl = url || activeUrl;
       store.advanceMediaQueue();
     }
   }
@@ -5238,12 +5282,12 @@ class ProPresenterApp {
           const count = state.mediaLibrary.filter(m => m.physicalFolderPath === phys.path).length;
           const isActive = this.selectedMediaFolder === folderKey;
           return `
-            <div class="folder-item physical-folder ${isActive ? 'active' : ''}${phys.isOffline ? ' offline' : ''}" data-folder-name="${folderKey}" title="Carpeta Física en Tiempo Real: ${phys.path}">
-              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg('hard-drive', { size: 13, className: 'lucide-icon icon-green' })} ${phys.name}</span>
+            <div class="folder-item physical-folder ${isActive ? 'active' : ''}${phys.isOffline ? ' offline' : ''}" data-folder-name="${this.escapeHtml(folderKey)}" title="Carpeta Física en Tiempo Real: ${this.escapeHtml(phys.path)}">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg('hard-drive', { size: 13, className: 'lucide-icon icon-green' })} ${this.escapeHtml(phys.name)}</span>
               <div style="display: flex; align-items: center; gap: 5px;">
                 ${phys.isOffline ? '<span class="phys-live-badge offline" title="Carpeta o unidad no disponible. Se conservan los medios y la cola hasta que vuelva.">SIN CONEXIÓN</span>' : '<span class="phys-live-badge" title="Sincronizada en tiempo real con el disco">LIVE</span>'}
                 <span class="count">${count}</span>
-                <button class="btn-delete-phys-folder" data-phys-path="${phys.path}" data-phys-name="${phys.name}" title="Desvincular carpeta física de la lista" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 0 4px; display: inline-flex; align-items: center; opacity: 0.7; transition: opacity 0.2s;">${iconSvg('trash-2', { size: 13, color: '#ef4444' })}</button>
+                <button class="btn-delete-phys-folder" data-phys-path="${this.escapeHtml(phys.path)}" data-phys-name="${this.escapeHtml(phys.name)}" title="Desvincular carpeta física de la lista" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 0 4px; display: inline-flex; align-items: center; opacity: 0.7; transition: opacity 0.2s;">${iconSvg('trash-2', { size: 13, color: '#ef4444' })}</button>
               </div>
             </div>
           `;
@@ -5329,7 +5373,7 @@ class ProPresenterApp {
 
     const mediaQueue = Array.isArray(state.mediaQueue) ? state.mediaQueue : [];
     const queueKeyPart = mediaQueue.map(q => q.queueId + q.id + q.url).join(',');
-    const mediaGridCacheKey = JSON.stringify(filteredMedia.map(m => m.id + m.name + m.url + m.folder)) + '|' + this.selectedMediaFolder + '|' + this.mediaSearchQuery + '|' + queueKeyPart;
+    const mediaGridCacheKey = JSON.stringify(filteredMedia.map(m => m.id + m.name + m.url + m.folder + (m.isOffline ? '|off' : ''))) + '|' + this.selectedMediaFolder + '|' + this.mediaSearchQuery + '|' + queueKeyPart;
 
     if (this.lastMediaGridCacheKey !== mediaGridCacheKey || this.mediaGridEl.childElementCount === 0) {
       this.lastMediaGridCacheKey = mediaGridCacheKey;
@@ -5385,16 +5429,20 @@ class ProPresenterApp {
             }
           });
           const isQueued = queuePositions.length > 0;
+          const offlineBadgeHTML = item.isOffline
+            ? `<span class="video-card-offline-badge" title="La carpeta o unidad no está disponible. Si está en la cola, se saltea al avanzar.">SIN CONEXIÓN</span>`
+            : '';
           const queueBadgeHTML = isQueued
             ? `<span class="video-card-queue-badge" title="En cola de reproducción (${queuePositions.join(', ')})">${iconSvg('skip-forward', { size: 11, className: 'lucide-icon' })} ${queuePositions.join(', ')}</span>`
             : '';
 
           return `
-            <div class="video-card ${isActive ? 'active-video' : ''} ${isQueued ? 'queued-video' : ''}" data-media-id="${item.id}" data-video-url="${item.url}" data-video-name="${item.name}" data-video-type="${item.type || ''}" title="Clic: Proyectar ahora • Alt + Clic: Agregar a la cola de reproducción">
+            <div class="video-card ${isActive ? 'active-video' : ''} ${isQueued ? 'queued-video' : ''} ${item.isOffline ? 'offline-media' : ''}" data-media-id="${item.id}" data-video-url="${item.url}" data-video-name="${item.name}" data-video-type="${item.type || ''}" title="Clic: Proyectar ahora • Alt + Clic: Agregar a la cola de reproducción">
               <div class="video-card-top-bar">
                 <div style="display: flex; align-items: center; gap: 4px; overflow: hidden;">
                   ${typeBadge}
                   ${queueBadgeHTML}
+                  ${offlineBadgeHTML}
                 </div>
                 <div style="display: flex; align-items: center; gap: 4px;">
                   <button class="btn-delete-media" data-media-id="${item.id}" title="Eliminar este elemento">&times;</button>
@@ -5613,7 +5661,9 @@ class ProPresenterApp {
       ? (state.activeVideoName || activeMediaObj?.name || state.activeVideoTitle || 'Video Activo')
       : 'Sin reproducción activa';
 
-    const nextItemName = queue[0]?.name || '#1';
+    // El siguiente que realmente se va a reproducir (los medios sin conexión se saltean)
+    const nextPlayable = queue.find(q => !store.isMediaEntryOffline(q));
+    const nextItemName = nextPlayable ? (nextPlayable.name || '#1') : 'fin de la cola';
     const currentBannerHTML = `${iconSvg('film', { size: 13, className: 'lucide-icon icon-cyan' })} En curso: <strong title="${currentPlayingName}">${currentPlayingName}</strong> <span>(Al finalizar ➔ ${nextItemName})</span>`;
 
     const dockCurrentBanner = document.getElementById('dock-queue-current-info');
@@ -5623,7 +5673,9 @@ class ProPresenterApp {
 
     const buildQueueItemsHTML = () => queue.map((item, idx) => {
       const libMatch = state.mediaLibrary?.find(m => (item.id && m.id === item.id) || m.url === item.url);
-      const thumb = item.thumbnail || libMatch?.thumbnail || '';
+      // Las entradas de la cola ya no guardan miniatura: se toma la de la biblioteca
+      const thumb = libMatch?.thumbnail || item.thumbnail || '';
+      const isOffline = Boolean(libMatch && libMatch.isOffline);
       const isImg = (item.type && item.type.startsWith('image/')) || (item.url && item.url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i));
       const thumbEl = thumb
         ? `<img class="media-queue-thumb" src="${thumb}" alt="${item.name}" />`
@@ -5631,10 +5683,12 @@ class ProPresenterApp {
             ? `<img class="media-queue-thumb" src="${item.url}" alt="${item.name}" />`
             : `<div class="media-queue-thumb" style="display:flex;align-items:center;justify-content:center;">${iconSvg('film', { size: 14, className: 'lucide-icon icon-cyan' })}</div>`);
 
-      const statusLabel = idx === 0 ? `${iconSvg('zap', { size: 11, className: 'lucide-icon icon-gold' })} Siguiente al terminar actual` : `En espera (Posición #${idx + 1})`;
+      const statusLabel = isOffline
+        ? 'Sin conexión: se saltea al avanzar'
+        : (idx === 0 ? `${iconSvg('zap', { size: 11, className: 'lucide-icon icon-gold' })} Siguiente al terminar actual` : `En espera (Posición #${idx + 1})`);
 
       return `
-        <div class="media-queue-item" data-queue-id="${item.queueId}" data-queue-idx="${idx}">
+        <div class="media-queue-item${isOffline ? ' offline-media' : ''}" data-queue-id="${item.queueId}" data-queue-idx="${idx}">
           <span class="media-queue-order-badge">#${idx + 1}</span>
           ${thumbEl}
           <div class="media-queue-info">

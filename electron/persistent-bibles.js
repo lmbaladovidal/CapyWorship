@@ -24,11 +24,17 @@ function createPersistentBibles({ getPaths, getVersion = () => '', debounceMs = 
   let timer = null;
   const runner = createSerialRunner({ onError: (err) => logger.warn('[PersistentBibles] Error de escritura:', err && err.message) });
 
-  // Cabecera de una línea + contenido crudo, ya codificado a bytes (se reutiliza para todos los destinos)
-  const buildPayload = (bibles) => Buffer.from(
-    JSON.stringify({ updatedAt: new Date().toISOString(), version: getVersion(), length: bibles.length, format: 2 }) + '\n' + bibles,
-    'utf8'
-  );
+  let pendingFingerprint = '';
+  let cachedFingerprint; // undefined = sin leer de disco
+
+  // Cabecera de una línea + contenido crudo, ya codificado a bytes (se reutiliza para todos los destinos).
+  // `fingerprint` (opcional) lo calcula el renderer sobre las Biblias en memoria: permite comprobar al arrancar,
+  // sin leer ni parsear el archivo completo, que el respaldo refleja lo que hay en IndexedDB.
+  const buildPayload = (bibles, fingerprint) => {
+    const header = { updatedAt: new Date().toISOString(), version: getVersion(), length: bibles.length, format: 2 };
+    if (fingerprint) header.fingerprint = fingerprint;
+    return Buffer.from(JSON.stringify(header) + '\n' + bibles, 'utf8');
+  };
 
   // Devuelve el texto de las Biblias de un archivo (v2 o anterior), o null si no es válido o está truncado
   function parseBiblesFile(text) {
@@ -63,36 +69,63 @@ function createPersistentBibles({ getPaths, getVersion = () => '', debounceMs = 
     return cached;
   }
 
-  function readHeaderLength(filePath) {
+  // Lee solo la cabecera: { length, fingerprint } o null si no existe o no es legible.
+  // Los archivos del formato anterior (un único JSON) informan length -1 y sin huella.
+  function readHeader(filePath) {
     let fd = null;
     try {
       fd = fs.openSync(filePath, 'r');
       const buf = Buffer.alloc(HEADER_BYTES);
       const read = fs.readSync(fd, buf, 0, HEADER_BYTES, 0);
-      const match = /"length":(\d+)/.exec(buf.toString('utf8', 0, read));
-      return match ? Number(match[1]) : -1;
+      const text = buf.toString('utf8', 0, read);
+      const newline = text.indexOf('\n');
+      if (newline > 0) {
+        try {
+          const header = JSON.parse(text.slice(0, newline));
+          if (header && header.format === 2 && typeof header.length === 'number') {
+            return { length: header.length, fingerprint: typeof header.fingerprint === 'string' ? header.fingerprint : '' };
+          }
+        } catch (_) { /* no es una cabecera v2 */ }
+      }
+      const match = /"length":(\d+)/.exec(text);
+      return { length: match ? Number(match[1]) : -1, fingerprint: '' };
     } catch (_) {
-      return -1;
+      return null;
     } finally {
       if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
     }
   }
 
+  function readFirstHeader() {
+    for (const filePath of getPaths()) {
+      const header = readHeader(filePath);
+      if (header && header.length >= 0) return header;
+    }
+    return null;
+  }
+
   /** Largo del respaldo en disco, o -1 si no existe o no es legible. Barato: no parsea el contenido. */
   function getLength() {
     if (typeof cached === 'string') return cached.length;
-    for (const filePath of getPaths()) {
-      const len = readHeaderLength(filePath);
-      if (len >= 0) return len;
+    const header = readFirstHeader();
+    return header ? header.length : -1;
+  }
+
+  /** { length, fingerprint } del respaldo (length -1 si no existe). Lee solo la cabecera, una vez por sesión. */
+  function getInfo() {
+    if (cachedFingerprint === undefined) {
+      const header = readFirstHeader();
+      cachedFingerprint = header ? header.fingerprint : '';
     }
-    return -1;
+    return { length: getLength(), fingerprint: cachedFingerprint };
   }
 
   async function writePendingAsync() {
     if (typeof pending !== 'string') return false;
     const bibles = pending;
+    const fingerprint = pendingFingerprint;
     pending = null;
-    const serialized = buildPayload(bibles);
+    const serialized = buildPayload(bibles, fingerprint);
     for (const filePath of getPaths()) {
       try {
         await writeFileAtomic(filePath, serialized);
@@ -112,8 +145,9 @@ function createPersistentBibles({ getPaths, getVersion = () => '', debounceMs = 
     if (timer) { clearTimeout(timer); timer = null; }
     if (typeof pending !== 'string') return false;
     const bibles = pending;
+    const fingerprint = pendingFingerprint;
     pending = null;
-    const serialized = buildPayload(bibles);
+    const serialized = buildPayload(bibles, fingerprint);
     for (const filePath of getPaths()) {
       try {
         writeFileAtomicSync(filePath, serialized);
@@ -125,10 +159,12 @@ function createPersistentBibles({ getPaths, getVersion = () => '', debounceMs = 
   }
 
   /** Programa la escritura (con debounce). Devuelve false si el valor no es un texto. */
-  function schedule(bibles) {
+  function schedule(bibles, fingerprint = '') {
     if (typeof bibles !== 'string') return false;
     pending = bibles;
+    pendingFingerprint = typeof fingerprint === 'string' ? fingerprint : '';
     cached = bibles;
+    cachedFingerprint = pendingFingerprint;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
@@ -141,7 +177,12 @@ function createPersistentBibles({ getPaths, getVersion = () => '', debounceMs = 
     return typeof pending === 'string';
   }
 
-  return { load, getLength, schedule, flush, flushSync, hasPending, idle: () => runner.idle() };
+  // true mientras una escritura asíncrona está en vuelo (`pending` ya se vació al empezar)
+  function isBusy() {
+    return runner.isBusy();
+  }
+
+  return { load, getLength, getInfo, schedule, flush, flushSync, hasPending, isBusy, idle: () => runner.idle() };
 }
 
 module.exports = { createPersistentBibles, BIBLES_STORAGE_KEY };

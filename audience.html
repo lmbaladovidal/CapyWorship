@@ -266,6 +266,18 @@
     bgVideoA.addEventListener('ended', () => handleVideoEnded(bgVideoA));
     bgVideoB.addEventListener('ended', () => handleVideoEnded(bgVideoB));
 
+    // Un video que no se puede cargar (unidad desconectada, archivo borrado o ilegible) nunca emite `ended`:
+    // se informa igual que un fin para que la cola avance en vez de quedar detenida. Solo cuenta el video activo
+    // con un src asignado; vaciar el src para liberar VRAM no es un error de carga.
+    const handleVideoError = (videoEl) => {
+      if (!videoEl.getAttribute('src') || !videoEl.error) return;
+      if (videoEl !== getActiveAudienceVideo() || videoEl.style.display === 'none') return;
+      console.warn('[Audience] No se pudo reproducir el medio; se avanza la cola:', videoEl.error.code, videoEl.getAttribute('src'));
+      handleVideoEnded(videoEl);
+    };
+    bgVideoA.addEventListener('error', () => handleVideoError(bgVideoA));
+    bgVideoB.addEventListener('error', () => handleVideoError(bgVideoB));
+
     sync.onUpdate((state) => {
       isBackgroundForceHidden = isForceTransparentByUrl || Boolean(state.forceTransparentBackground);
 

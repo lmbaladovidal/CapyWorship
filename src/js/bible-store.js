@@ -99,6 +99,28 @@ export function bibleSignature(bible) {
   return `${bible.id}|${bible.name}|${books}|${chapters}|${verses}|${chars}`;
 }
 
+/**
+ * Huella corta de un conjunto de Biblias ({ id: biblia }): hash de las firmas estructurales ordenadas por id.
+ * Sirve para comprobar que el respaldo en disco refleja lo que hay en memoria sin serializar 5-6 M de caracteres.
+ * Cambia si se agrega, borra o modifica (en estructura o cantidad de caracteres) cualquier Biblia.
+ */
+export function fingerprintBibles(biblesById) {
+  const ids = Object.keys(biblesById || {}).sort();
+  let h1 = 0xdeadbeef ^ ids.length;
+  let h2 = 0x41c6ce57 ^ ids.length;
+  for (const id of ids) {
+    const sig = bibleSignature(biblesById[id]) + '\u0000';
+    for (let i = 0; i < sig.length; i++) {
+      const ch = sig.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `v1-${ids.length}-${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
 /** Relee la Biblia desde IndexedDB y confirma que coincide con la original. */
 export async function verifyBibleStored(bible) {
   const stored = await getBible(bible.id);

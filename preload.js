@@ -188,8 +188,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAudienceServerInfo: () => ipcRenderer.invoke('get-audience-server-info'),
   savePersistentStorageSnapshot: () => pushLocalStorageSnapshotToDisk(),
   loadPersistentBibles: () => ipcRenderer.invoke('persistent-bibles-load'),
-  savePersistentBibles: (serializedBibles) => {
-    if (typeof serializedBibles === 'string') ipcRenderer.send('save-persistent-bibles', serializedBibles);
+  getPersistentBiblesInfo: () => ipcRenderer.invoke('persistent-bibles-info'),
+  savePersistentBibles: (serializedBibles, fingerprint = '') => {
+    if (typeof serializedBibles === 'string') {
+      ipcRenderer.send('save-persistent-bibles', serializedBibles, typeof fingerprint === 'string' ? fingerprint : '');
+    }
   }
 });
 

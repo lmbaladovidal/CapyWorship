@@ -4346,6 +4346,25 @@ textarea::selection,
   border-color: rgba(245, 158, 11, 0.6);
   color: #fbbf24;
 }
+/* Medio de una carpeta física sin conexión (tarjeta de la grilla y entrada de la cola) */
+.video-card.offline-media,
+.media-queue-item.offline-media {
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
+.video-card-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  color: #fbbf24;
+}
 
 /* ==========================================================================
    VISTA DE EDICIÓN EN PANTALLA COMPLETA (ESTILO FREESHOW)
