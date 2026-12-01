@@ -392,6 +392,17 @@ function buildPhysicalMediaId(filePathOrUrl) {
   return "phys-media-" + hashString53(key).toString(36);
 }
 
+// Las entradas de la cola no llevan miniatura: la UI la toma de la biblioteca. Así la cola persistida y cada
+// difusión a las salidas no cargan imágenes base64 (las salidas solo usan mediaQueue.length).
+function stripQueueThumbnails(queue) {
+  if (!Array.isArray(queue)) return [];
+  return queue.map(entry => {
+    if (!entry || typeof entry !== "object" || !("thumbnail" in entry)) return entry;
+    const { thumbnail, ...rest } = entry;
+    return rest;
+  });
+}
+
 export class Store {
   constructor() {
     // Persistent Decks & Project Items
@@ -471,7 +482,7 @@ export class Store {
           folder: "Estribos"
         }
       ],
-      mediaQueue: savedMediaQueue ? JSON.parse(savedMediaQueue) : [],
+      mediaQueue: savedMediaQueue ? stripQueueThumbnails(JSON.parse(savedMediaQueue)) : [],
 
       // Lower Third / Overlay
       lowerThirdText: "",
@@ -583,6 +594,10 @@ export class Store {
       stageSecondaryLibrary,
       ...projectionState
     } = this.state;
+    // Defensa: aunque una entrada traiga miniatura (p. ej. agregada por código externo), no viaja a las salidas
+    if (Array.isArray(projectionState.mediaQueue) && projectionState.mediaQueue.some(q => q && q.thumbnail)) {
+      projectionState.mediaQueue = stripQueueThumbnails(projectionState.mediaQueue);
+    }
     return projectionState;
   }
 
@@ -637,7 +652,7 @@ export class Store {
       ["propresenter_stage_secondary_library", () => JSON.stringify(stripThumbnails(this.state.stageSecondaryLibrary))],
       ["propresenter_media_folders", () => JSON.stringify(this.state.mediaFolders)],
       ["propresenter_physical_media_folders", () => JSON.stringify(this.state.physicalMediaFolders || [])],
-      ["propresenter_media_queue", () => JSON.stringify(this.state.mediaQueue || [])],
+      ["propresenter_media_queue", () => JSON.stringify(stripQueueThumbnails(this.state.mediaQueue))],
       ["propresenter_templates", () => JSON.stringify(this.templates)],
       ["propresenter_active_template", () => this.activeTemplateId],
       ["propresenter_scripture_templates", () => JSON.stringify(this.scriptureTemplates)],
@@ -710,13 +725,13 @@ export class Store {
     if (live) this.notifyLive(); else this.notify();
   }
 
-  setMediaPlaybackRate(rate) {
+  setMediaPlaybackRate(rate, { live = false } = {}) {
     const parsed = parseFloat(rate);
     const clamped = Number.isFinite(parsed)
       ? Math.max(0.25, Math.min(2.0, Math.round(parsed * 100) / 100))
       : 1.0;
     this.state.mediaPlaybackRate = clamped;
-    this.notify();
+    if (live) this.notifyLive(); else this.notify();
   }
 
   setTextTransition(mode) {
@@ -2015,8 +2030,7 @@ export class Store {
       name: source.name || "Elemento Multimedia",
       url: source.url,
       type: source.type || "video/mp4",
-      folder: source.folder || "General",
-      thumbnail: source.thumbnail || ""
+      folder: source.folder || "General"
     };
 
     this.state.mediaQueue.push(queueEntry);
@@ -2057,12 +2071,37 @@ export class Store {
     this.notify();
   }
 
+  /**
+   * true si el medio pertenece a una carpeta física sin conexión (unidad USB/red desconectada). Acepta un ítem de
+   * la biblioteca o una entrada de cola (que se resuelve contra la biblioteca por id o URL).
+   */
+  isMediaEntryOffline(entry) {
+    if (!entry) return false;
+    if (entry.isOffline) return true;
+    const libItem = (this.state.mediaLibrary || []).find(m => (entry.id && m.id === entry.id) || (entry.url && m.url === entry.url));
+    return Boolean(libItem && libItem.isOffline);
+  }
+
   advanceMediaQueue() {
     if (!Array.isArray(this.state.mediaQueue) || this.state.mediaQueue.length === 0) {
       return null;
     }
-    const nextItem = this.state.mediaQueue.shift();
-    if (!nextItem) return null;
+    // Las entradas sin conexión se saltean (y salen de la cola, como si se hubieran reproducido): un archivo
+    // inaccesible nunca emite `ended` y dejaría la cola detenida en pleno servicio.
+    let nextItem = null;
+    let skipped = 0;
+    while (this.state.mediaQueue.length > 0) {
+      const candidate = this.state.mediaQueue.shift();
+      if (candidate && !this.isMediaEntryOffline(candidate)) {
+        nextItem = candidate;
+        break;
+      }
+      skipped++;
+    }
+    if (!nextItem) {
+      if (skipped > 0) this.notify();
+      return null;
+    }
     this.setActiveVideo(nextItem.url, nextItem.name, nextItem.type);
     return nextItem;
   }
@@ -2472,9 +2511,18 @@ export class Store {
 
     if (queueIds.length > 0 && this.state.stageActiveQueueIndex >= 0) {
       let nextIndex = this.state.stageActiveQueueIndex + 1;
-      if (nextIndex >= queueIds.length && loopEnabled) {
-        // Si el Loop de Pantalla Principal está activo, reiniciar la cola desde el primer video (#1)
-        nextIndex = 0;
+      // Saltear los medios sin conexión. Con Loop se da como máximo una vuelta completa: si ninguno está
+      // disponible, la cola termina en vez de girar sin fin.
+      for (let step = 0; step < queueIds.length; step++) {
+        if (nextIndex >= queueIds.length) {
+          if (!loopEnabled) break;
+          // Si el Loop de Pantalla Principal está activo, reiniciar la cola desde el primer video (#1)
+          nextIndex = 0;
+        }
+        const candidate = mainLib.find(m => m.id === queueIds[nextIndex]);
+        if (candidate && !this.isMediaEntryOffline(candidate)) break;
+        nextIndex++;
+        if (step === queueIds.length - 1) nextIndex = queueIds.length; // ninguno disponible
       }
       if (nextIndex < queueIds.length) {
         const nextItem = mainLib.find(m => m.id === queueIds[nextIndex]);

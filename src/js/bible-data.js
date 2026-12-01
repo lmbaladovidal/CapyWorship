@@ -1,4 +1,4 @@
-import { isBibleStoreAvailable, loadAllBibles, putBible, deleteBible, verifyBibleStored } from './bible-store.js';
+import { isBibleStoreAvailable, loadAllBibles, putBible, deleteBible, verifyBibleStored, fingerprintBibles } from './bible-store.js';
 /**
  * ProPresenter AI Studio - Bible Canon & Verses Database
  */
@@ -214,10 +214,43 @@ function backupBiblesToDisk(serialized) {
   if (typeof window === "undefined" || !window.electronAPI || typeof window.electronAPI.savePersistentBibles !== "function") return;
   if (!_initDone) { _backupPending = true; return; }
   try {
-    window.electronAPI.savePersistentBibles(serialized || JSON.stringify(CUSTOM_BIBLES));
+    window.electronAPI.savePersistentBibles(serialized || JSON.stringify(CUSTOM_BIBLES), fingerprintBibles(CUSTOM_BIBLES));
   } catch (e) {
     console.error("No se pudo solicitar el respaldo de biblias:", e);
   }
+}
+
+/**
+ * Reparación al arrancar: si el respaldo en disco no coincide con las Biblias en memoria (archivo borrado, escritura
+ * interrumpida por un cierre, o respaldo de una versión sin huella), se vuelve a escribir. Solo lee la cabecera del
+ * archivo. Nunca pisa un respaldo con una lista vacía: vaciarlo solo ocurre por un borrado explícito del usuario.
+ */
+export async function verifyBiblesBackupOnDisk() {
+  if (typeof window === "undefined" || !window.electronAPI) return "unavailable";
+  if (typeof window.electronAPI.getPersistentBiblesInfo !== "function" || typeof window.electronAPI.savePersistentBibles !== "function") {
+    return "unavailable";
+  }
+  if (Object.keys(CUSTOM_BIBLES).length === 0) return "empty";
+  try {
+    const info = await window.electronAPI.getPersistentBiblesInfo();
+    if (info && info.fingerprint && info.fingerprint === fingerprintBibles(CUSTOM_BIBLES)) return "ok";
+    backupBiblesToDisk();
+    return "repaired";
+  } catch (e) {
+    console.error("No se pudo verificar el respaldo de biblias:", e);
+    return "error";
+  }
+}
+
+function finishBiblesInit() {
+  _initDone = true;
+  if (_backupPending) {
+    _backupPending = false;
+    backupBiblesToDisk();
+  } else {
+    verifyBiblesBackupOnDisk();
+  }
+  _resolveReady();
 }
 
 function persistBibleAdded(bible) {
@@ -301,9 +334,7 @@ async function initCustomBiblesFromIndexedDb() {
     _storageMode = "localStorage";
     loadLegacyFromLocalStorage();
   } finally {
-    _initDone = true;
-    if (_backupPending) { _backupPending = false; backupBiblesToDisk(); }
-    _resolveReady();
+    finishBiblesInit();
   }
 }
 
@@ -316,8 +347,7 @@ export function ensureCustomBiblesLoaded() {
     return;
   }
   loadLegacyFromLocalStorage();
-  _initDone = true;
-  _resolveReady();
+  finishBiblesInit();
 }
 
 if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
@@ -387,11 +417,40 @@ export function isSnapshotBibleInstalled(item, installedList = getAllBibleVersio
   });
 }
 
+// Tiempos máximos de las descargas (incluyen leer el cuerpo). Generosos para conexiones lentas: el JSON de una
+// Biblia pesa ~7,5 MB, y 120 s equivalen a ~63 KB/s. Sin límite, una red sin salida dejaba la UI esperando para siempre.
+export const BIBLE_INDEX_TIMEOUT_MS = 30000;
+export const BIBLE_DOWNLOAD_TIMEOUT_MS = 120000;
+
+/**
+ * fetch con tiempo máximo. `read(response)` consume el cuerpo dentro del mismo plazo (el AbortController
+ * también corta la lectura del cuerpo). Un vencimiento se informa como un Error con `code = "TIMEOUT"`.
+ */
+export async function fetchWithTimeout(url, timeoutMs, read) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timedOut = false;
+  const timer = controller ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : null;
+  try {
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    return await read(response);
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error(`La descarga superó el tiempo máximo de ${Math.round(timeoutMs / 1000)} s. Revisá la conexión a Internet e intentá de nuevo.`);
+      timeoutErr.code = "TIMEOUT";
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function fetchAvailableSnapshotBibles() {
   try {
-    const response = await fetch(SNAPSHOTS_INDEX_URL);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const html = await response.text();
+    const html = await fetchWithTimeout(SNAPSHOTS_INDEX_URL, BIBLE_INDEX_TIMEOUT_MS, async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    });
     const rowRegex = /<tr>\s*<td><code[^>]*>([^<]+)<\/code><\/td>\s*<td>([^<]+)<\/td>\s*<td[^>]*>(?:<strong>)?(\d+)(?:<\/strong>)?<\/td>\s*<td><a href="([^"]+\.json)">json<\/a><\/td>\s*<\/tr>/gi;
     const parsed = [];
     let match;
@@ -487,11 +546,12 @@ export function parseAndAddCustomBible(jsonData, sourceUrl = '') {
 }
 
 export async function fetchAndLoadBibleFromUrl(url) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Error HTTP ${response.status}: No se pudo descargar la Biblia desde la URL especificada.`);
-  }
-  const jsonData = await response.json();
+  const jsonData = await fetchWithTimeout(url, BIBLE_DOWNLOAD_TIMEOUT_MS, async (response) => {
+    if (!response.ok) {
+      throw new Error(`Error HTTP ${response.status}: No se pudo descargar la Biblia desde la URL especificada.`);
+    }
+    return response.json();
+  });
   return parseAndAddCustomBible(jsonData, url);
 }
 

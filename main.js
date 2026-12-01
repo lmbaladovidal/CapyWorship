@@ -898,10 +898,12 @@ ipcMain.on('load-persistent-storage-sync', (event) => {
   event.returnValue = bibles === null ? storage : { ...(storage || {}), [BIBLES_STORAGE_KEY]: bibles };
 });
 ipcMain.handle('persistent-bibles-length', () => persistentBibles.getLength());
+// Cabecera del respaldo ({ length, fingerprint }): el renderer la compara con las Biblias en memoria al arrancar
+ipcMain.handle('persistent-bibles-info', () => persistentBibles.getInfo());
 // Restauración de Biblias cuando IndexedDB quedó vacía pero existe el respaldo en disco
 ipcMain.handle('persistent-bibles-load', () => persistentBibles.load());
-ipcMain.on('save-persistent-bibles', (_event, bibles) => {
-  persistentBibles.schedule(bibles);
+ipcMain.on('save-persistent-bibles', (_event, bibles, fingerprint) => {
+  persistentBibles.schedule(bibles, typeof fingerprint === 'string' ? fingerprint : '');
 });
 ipcMain.on('save-persistent-storage', (_event, storageSnapshot) => {
   scheduleSavePersistentStorage(storageSnapshot);
@@ -960,7 +962,9 @@ let quitFlushDone = false;
 app.on('will-quit', (event) => {
   // Si hay una escritura asíncrona en vuelo, esperarla (con tope) antes del volcado final síncrono, para que
   // no se solapen ni una escritura vieja termine después de la nueva.
-  if (!quitFlushDone && (persistentStorageRunner.isBusy() || persistentBibles.hasPending())) {
+  // Lo pendiente que todavía no empezó a escribirse lo cubre el volcado síncrono de abajo; acá solo hay que esperar
+  // lo que YA está en vuelo (en ambos respaldos: el pedido pendiente se vacía al empezar la escritura).
+  if (!quitFlushDone && (persistentStorageRunner.isBusy() || persistentBibles.isBusy())) {
     event.preventDefault();
     const finish = () => { quitFlushDone = true; app.quit(); };
     Promise.race([

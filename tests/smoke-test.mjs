@@ -1805,13 +1805,15 @@ test('AUD-QW1d: volumen, fade y seek en vivo no persisten todo el store; sin { l
 test('AUD-QW1e: app.js usa modo en vivo durante el arrastre y confirma el valor final al soltar', () => {
   const fs = require('node:fs');
   const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
-  if (!/store\.setMediaAudioVolume\(val \/ 100, \{ live: true \}\)/.test(appSrc)) throw new Error('El input del volumen debe usar { live: true }.');
-  if (!/videoVolInput\?\.addEventListener\('change'[\s\S]{0,120}store\.setMediaAudioVolume\(parseInt/.test(appSrc)) {
-    throw new Error('El volumen debe confirmarse en el evento change.');
-  }
-  if (!/store\.setFadeDuration\(val, \{ live: true \}\)/.test(appSrc)) throw new Error('El input del fade debe usar { live: true }.');
-  if (!/fadeDurInput\?\.addEventListener\('change'[\s\S]{0,120}store\.setFadeDuration\(parseInt/.test(appSrc)) {
-    throw new Error('El fade debe confirmarse en el evento change.');
+  // Volumen, fade y velocidad: el arrastre pasa por un throttle en modo en vivo y el `change` lo cancela y confirma
+  const sliders = [
+    { name: 'volumen', live: /throttle\(\(vol\) => store\.setMediaAudioVolume\(vol, \{ live: true \}\), SLIDER_LIVE_MS\)/, commit: /videoVolInput\?\.addEventListener\('change'[\s\S]{0,80}volumeLive\.cancel\(\);[\s\S]{0,40}store\.setMediaAudioVolume\(parseInt/ },
+    { name: 'fade', live: /throttle\(\(val\) => store\.setFadeDuration\(val, \{ live: true \}\), SLIDER_LIVE_MS\)/, commit: /fadeDurInput\?\.addEventListener\('change'[\s\S]{0,80}fadeLive\.cancel\(\);[\s\S]{0,40}store\.setFadeDuration\(parseInt/ },
+    { name: 'velocidad', live: /throttle\(\(rate\) => store\.setMediaPlaybackRate\(rate, \{ live: true \}\), SLIDER_LIVE_MS\)/, commit: /mediaSpeedInput\?\.addEventListener\('change'[\s\S]{0,80}speedLive\.cancel\(\);[\s\S]{0,40}store\.setMediaPlaybackRate\(parseFloat/ }
+  ];
+  for (const s of sliders) {
+    if (!s.live.test(appSrc)) throw new Error(`El arrastre del slider de ${s.name} debe pasar por throttle en modo { live: true }.`);
+    if (!s.commit.test(appSrc)) throw new Error(`El slider de ${s.name} debe cancelar lo pendiente y confirmar el valor en change.`);
   }
   if (!/store\.seekActiveMedia\(targetTime, \{ live: true \}\)/.test(appSrc)) throw new Error('El scrub debe usar { live: true }.');
   if (!/this\.isScrubbingTimeline = false;[\s\S]{0,400}store\.seekActiveMedia\(targetTime\);/.test(appSrc)) {
@@ -2543,6 +2545,273 @@ await asyncTest('AUD-AR3b: los archivos escritos por la versión anterior (JSON 
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+// ----------------------------------------------------
+// AUD-R: correcciones de la revisión post-implementación
+// ----------------------------------------------------
+console.log('\n▶  Grupo 34: Correcciones de la revisión post-implementación (AUD-R)');
+test('AUD-R1a: la cola no guarda miniaturas: ni en la entrada, ni persistida, ni en la proyección (QW-2)', () => {
+  const prevQueue = globalThis.localStorage.getItem('propresenter_media_queue');
+  try {
+    const store = new Store();
+    store.state.mediaLibrary.push({ id: 'qw2-a', name: 'A.mp4', url: 'file:///C:/qw2/a.mp4', type: 'video/mp4', thumbnail: 'data:image/jpeg;base64,AAAA' });
+    const entry = store.enqueueMedia('qw2-a');
+    if (!entry || 'thumbnail' in entry) throw new Error('La entrada de cola no debe copiar la miniatura.');
+    // Una entrada con miniatura (de una versión anterior) no viaja a las salidas ni se persiste, sin mutar el estado
+    store.state.mediaQueue.push({ queueId: 'q-old', id: 'qw2-a', name: 'A.mp4', url: 'file:///C:/qw2/a.mp4', thumbnail: 'data:image/jpeg;base64,BBBB' });
+    const payload = store.getProjectionPayload();
+    if (payload.mediaQueue.some(q => 'thumbnail' in q)) throw new Error('La proyección no debe llevar miniaturas de la cola.');
+    if (!store.state.mediaQueue[1].thumbnail) throw new Error('Filtrar la proyección no debe mutar el estado.');
+    store.notify();
+    const persisted = JSON.parse(globalThis.localStorage.getItem('propresenter_media_queue'));
+    if (persisted.length !== 2 || persisted.some(q => 'thumbnail' in q)) throw new Error('La cola persistida no debe llevar miniaturas.');
+    // Una cola guardada por la versión anterior se limpia al cargar
+    globalThis.localStorage.setItem('propresenter_media_queue', JSON.stringify([{ queueId: 'q1', id: 'x', url: 'file:///x.mp4', thumbnail: 'data:image/jpeg;base64,CCCC' }]));
+    const reloaded = new Store();
+    if (reloaded.state.mediaQueue.length !== 1 || 'thumbnail' in reloaded.state.mediaQueue[0]) throw new Error('La cola heredada debe cargarse sin miniaturas.');
+  } finally {
+    if (prevQueue === null) globalThis.localStorage.removeItem('propresenter_media_queue');
+    else globalThis.localStorage.setItem('propresenter_media_queue', prevQueue);
+  }
+});
+test('AUD-R1b: advanceMediaQueue saltea (y quita) los medios sin conexión; si no queda ninguno, vacía la cola y notifica', () => {
+  const store = new Store();
+  store.state.mediaQueue = [];
+  const lib = ['a', 'b', 'c'].map(k => ({ id: `off-${k}`, name: `${k}.mp4`, url: `file:///C:/off/${k}.mp4`, type: 'video/mp4' }));
+  store.state.mediaLibrary.push(...lib);
+  lib.forEach(item => store.enqueueMedia(item.id));
+  store.state.mediaLibrary.find(m => m.id === 'off-b').isOffline = true;
+  if (!store.isMediaEntryOffline(store.state.mediaQueue[1]) || store.isMediaEntryOffline(store.state.mediaQueue[0])) {
+    throw new Error('isMediaEntryOffline debe resolver la entrada contra la biblioteca.');
+  }
+  const first = store.advanceMediaQueue();
+  if (!first || first.id !== 'off-a') throw new Error('Debe reproducir el primero disponible.');
+  const second = store.advanceMediaQueue();
+  if (!second || second.id !== 'off-c' || store.state.activeVideoUrl !== lib[2].url) throw new Error('Debe saltear el medio sin conexión y pasar al siguiente.');
+  if (store.state.mediaQueue.length !== 0) throw new Error('El salteado sale de la cola.');
+  // Solo quedan medios sin conexión: la cola se vacía, no cambia el medio activo y la UI se entera
+  store.enqueueMedia('off-b');
+  let notified = 0;
+  store.subscribe(() => { notified++; });
+  if (store.advanceMediaQueue() !== null) throw new Error('Sin medios disponibles no debe avanzar.');
+  if (store.state.mediaQueue.length !== 0 || store.state.activeVideoUrl !== lib[2].url || notified !== 1) {
+    throw new Error('Sin medios disponibles: cola vacía, medio activo intacto y una notificación.');
+  }
+});
+test('AUD-R1c: la cola del módulo Stage saltea los medios sin conexión y con Loop no gira sin fin', () => {
+  const store = new Store();
+  store.clearStageSelections();
+  const [m1, m2, m3] = store.addStageMediaBatch('main', [
+    { id: 'off-st-1', name: '1.mp4', url: 'file:///C:/st/1.mp4', duration: 10 },
+    { id: 'off-st-2', name: '2.mp4', url: 'file:///C:/st/2.mp4', duration: 10 },
+    { id: 'off-st-3', name: '3.mp4', url: 'file:///C:/st/3.mp4', duration: 10 }
+  ]);
+  const [s1] = store.addStageMediaBatch('secondary', [{ id: 'off-st-s', name: 's.mp4', url: 'file:///C:/st/s.mp4', duration: 10 }]);
+  store.selectStageMainVideo(m1.id);
+  store.toggleStageMainQueueItem(m2.id);
+  store.toggleStageMainQueueItem(m3.id);
+  store.selectStageSecondaryVideo(s1.id);
+  store.dispatchStageToScreens();
+  const setOffline = (id) => { store.state.stageMainLibrary.find(m => m.id === id).isOffline = true; };
+  setOffline(m2.id);
+  store.advanceStageMainQueue();
+  if (store.state.stageMedia.mainVideo?.src !== m3.url || store.state.stageActiveQueueIndex !== 2) throw new Error('Debe saltear el #2 sin conexión y pasar al #3.');
+  // Con Loop: el único disponible es el actual (#3) -> vuelve a empezar #3 en vez de reproducir uno inaccesible
+  store.setStageMainLoop(true);
+  setOffline(m1.id);
+  store.advanceStageMainQueue();
+  if (store.state.stageMedia.mainVideo?.src !== m3.url || store.state.stageActiveQueueIndex !== 2) throw new Error('Con Loop debe dar la vuelta salteando los sin conexión.');
+  // Con Loop y ninguno disponible: termina la cola (sin bucle infinito)
+  setOffline(m3.id);
+  const result = store.advanceStageMainQueue();
+  if (result !== null || store.state.stageMedia.mainVideo !== null || store.state.stageQueueFinished !== true) {
+    throw new Error('Con Loop y todos sin conexión, la cola debe terminar.');
+  }
+});
+await asyncTest('AUD-R1d: el aviso de fin de medio avanza una sola vez por medio, ignora copias y deja pasar fallos seguidos', async () => {
+  const { shouldAdvanceOnMediaEnded } = await import('../src/js/media-ended.js');
+  const base = { activeUrl: 'u1', now: 10000, lastAdvanceTime: 0, lastAdvanceUrl: '', dedupMs: 750 };
+  if (!shouldAdvanceOnMediaEnded({ ...base, endedUrl: 'u1' })) throw new Error('El fin del medio activo debe avanzar.');
+  if (shouldAdvanceOnMediaEnded({ ...base, endedUrl: 'u0' })) throw new Error('El aviso de un medio que ya no es el activo (copia por la otra vía) se ignora.');
+  const afterAdvance = { ...base, activeUrl: 'u1', lastAdvanceTime: 9900, lastAdvanceUrl: 'u1' };
+  if (shouldAdvanceOnMediaEnded({ ...afterAdvance, endedUrl: 'u1' })) throw new Error('El mismo medio dentro de la ventana es duplicado (mismo video dos veces seguidas).');
+  if (shouldAdvanceOnMediaEnded({ ...afterAdvance, endedUrl: '' })) throw new Error('Un aviso sin URL (vista previa) dentro de la ventana es duplicado.');
+  if (!shouldAdvanceOnMediaEnded({ ...afterAdvance, activeUrl: 'u2', lastAdvanceUrl: 'u1', endedUrl: 'u2' })) {
+    throw new Error('El fallo inmediato de OTRO medio (varios archivos inaccesibles seguidos) debe avanzar.');
+  }
+  if (!shouldAdvanceOnMediaEnded({ ...afterAdvance, now: 10700, endedUrl: '' })) throw new Error('Pasada la ventana, un aviso sin URL avanza como antes.');
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (!/sync\.onMediaEnded\(\(url\) => \{\s*this\.handleActiveVideoEnded\(url\);/.test(appSrc)) throw new Error('El operador debe pasar la URL del aviso.');
+  if (!/shouldAdvanceOnMediaEnded\(\{/.test(appSrc)) throw new Error('handleActiveVideoEnded debe usar shouldAdvanceOnMediaEnded.');
+  const audienceSrc = fs.readFileSync(path.join(projectRootDir, 'audience.html'), 'utf8');
+  if (!/bgVideoA\.addEventListener\('error', \(\) => handleVideoError\(bgVideoA\)\)/.test(audienceSrc) || !/bgVideoB\.addEventListener\('error', \(\) => handleVideoError\(bgVideoB\)\)/.test(audienceSrc)) {
+    throw new Error('La audiencia debe escuchar el error de carga de ambos videos.');
+  }
+  if (!/const handleVideoError = \(videoEl\) => \{[\s\S]{0,200}getAttribute\('src'\)[\s\S]{0,400}handleVideoEnded\(videoEl\)/.test(audienceSrc)) {
+    throw new Error('Un error de carga con src asignado debe informarse como fin del medio.');
+  }
+});
+await asyncTest('AUD-R4a: throttle ejecuta el primer valor enseguida, agrupa los intermedios en el último y cancel descarta lo pendiente', async () => {
+  const { throttle } = await import('../src/js/rate-limit.js');
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const calls = [];
+  const t = throttle((v) => calls.push(v), 40);
+  t(1); t(2); t(3); t(4);
+  if (calls.join() !== '1') throw new Error(`La primera llamada debe ejecutarse enseguida (calls: ${calls.join()}).`);
+  await wait(110); // el último valor sale a los ~40 ms; después pasa otro intervalo completo sin llamadas
+  if (calls.join() !== '1,4') throw new Error(`Los intermedios se agrupan y se ejecuta solo el último (calls: ${calls.join()}).`);
+  t(5); t(6); t.cancel();
+  await wait(70);
+  if (calls.join() !== '1,4,5') throw new Error(`cancel debe descartar lo pendiente (calls: ${calls.join()}).`);
+  t(7); t(8); t.flush();
+  if (calls.join() !== '1,4,5,7,8') throw new Error(`flush debe ejecutar lo pendiente de inmediato (calls: ${calls.join()}).`);
+});
+test('AUD-R4b: la velocidad en vivo proyecta sin persistir; sin { live } hace la notificación completa', () => {
+  const store = new Store();
+  const originalSend = sync.sendUpdate;
+  let sent = 0;
+  sync.sendUpdate = () => { sent++; };
+  try {
+    withSnapshotSpy((getSnapshots) => {
+      store.setMediaPlaybackRate(1.5, { live: true });
+      if (store.state.mediaPlaybackRate !== 1.5 || sent !== 1 || getSnapshots() !== 0) throw new Error('En vivo: estado y proyección, sin respaldo.');
+      store.setMediaPlaybackRate(1.25);
+      if (store.state.mediaPlaybackRate !== 1.25 || sent !== 2 || getSnapshots() !== 1) throw new Error('Sin { live }: notificación completa.');
+    });
+  } finally {
+    sync.sendUpdate = originalSend;
+  }
+});
+await asyncTest('AUD-R2a: isBusy() del respaldo de Biblias cubre la escritura en vuelo y will-quit lo espera', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibbusy-'));
+  try {
+    const pb = createPersistentBibles({ getPaths: () => [path.join(base, 'a.json'), path.join(base, 'b.json')], logger: { warn: () => {} }, debounceMs: 5 });
+    pb.schedule(JSON.stringify({ X: { name: 'X' } }));
+    const flushing = pb.flush();
+    if (pb.hasPending()) throw new Error('Al empezar la escritura, lo pendiente se vacía (por eso hasPending no alcanza).');
+    if (!pb.isBusy()) throw new Error('isBusy debe ser true mientras la escritura está en vuelo.');
+    await flushing;
+    if (pb.isBusy()) throw new Error('isBusy debe volver a false al terminar.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  if (!/will-quit', \(event\)[\s\S]{0,800}persistentBibles\.isBusy\(\)/.test(mainSrc)) throw new Error('will-quit debe esperar también la escritura de Biblias en vuelo.');
+});
+await asyncTest('AUD-R3a: la cabecera del respaldo guarda la huella y getInfo la lee sin cargar el contenido', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibfp-'));
+  const paths = [path.join(base, 'a.json'), path.join(base, 'b.json')];
+  const quiet = { warn: () => {} };
+  try {
+    const content = JSON.stringify({ X: { name: 'X', books: {} } });
+    const writer = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    writer.schedule(content, 'v1-1-abc');
+    await writer.flush();
+    const reader = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    const info = reader.getInfo();
+    if (info.length !== content.length || info.fingerprint !== 'v1-1-abc') throw new Error(`getInfo debe devolver largo y huella (${JSON.stringify(info)}).`);
+    if (reader.load() !== content) throw new Error('La huella no debe alterar el contenido.');
+    // Sin archivo: largo -1 y sin huella
+    const none = createPersistentBibles({ getPaths: () => [path.join(base, 'no-existe.json')], logger: quiet }).getInfo();
+    if (none.length !== -1 || none.fingerprint !== '') throw new Error('Sin respaldo: { length: -1, fingerprint: "" }.');
+    // Respaldo escrito sin huella (versión anterior): se informa vacía y el renderer lo reescribe
+    const legacy = createPersistentBibles({ getPaths: () => [path.join(base, 'c.json')], logger: quiet });
+    legacy.schedule(content);
+    await legacy.flush();
+    if (createPersistentBibles({ getPaths: () => [path.join(base, 'c.json')], logger: quiet }).getInfo().fingerprint !== '') throw new Error('Un respaldo sin huella debe informarse sin huella.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+await asyncTest('AUD-R3b: al arrancar se repara el respaldo si no coincide con IndexedDB, sin tocarlo si coincide ni pisarlo con una lista vacía', async () => {
+  const { fingerprintBibles } = await import('../src/js/bible-store.js');
+  if (fingerprintBibles({ A: sampleBible('A') }) === fingerprintBibles({ A: sampleBible('A', 'Texto distinto y más largo') })) {
+    throw new Error('La huella debe cambiar si cambia el contenido de una Biblia.');
+  }
+  if (fingerprintBibles({ A: sampleBible('A'), B: sampleBible('B') }) !== fingerprintBibles({ B: sampleBible('B'), A: sampleBible('A') })) {
+    throw new Error('La huella no debe depender del orden de las claves.');
+  }
+  const prevIdb = globalThis.indexedDB;
+  const prevWindow = globalThis.window;
+  const { idb } = makeFakeIdb();
+  globalThis.indexedDB = idb;
+  const saves = [];
+  let diskInfo = { length: -1, fingerprint: '' };
+  globalThis.window = {
+    electronAPI: {
+      savePersistentBibles: (s, fp) => saves.push({ keys: Object.keys(JSON.parse(s)).sort().join(), fp }),
+      getPersistentBiblesInfo: async () => diskInfo
+    },
+    addEventListener: () => {}
+  };
+  try {
+    const mod = await freshBibleModule();
+    mod.ensureCustomBiblesLoaded();
+    await mod.whenCustomBiblesReady();
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'empty' || saves.length !== 0) throw new Error('Sin Biblias no debe escribirse ningún respaldo (nunca se pisa con una lista vacía).');
+    const json = { local_abbreviation: 'RVR', local_title: 'Biblia RVR', language: { iso_639_1: 'es' }, books: [{ book_usfm: 'GEN', name: 'Génesis', chapters: [{ items: [{ type: 'verse', verse_numbers: [1], lines: ['En el principio'] }] }] }] };
+    mod.parseAndAddCustomBible(json, 'u');
+    await new Promise(r => setTimeout(r, 40));
+    const expectedFp = fingerprintBibles(mod.CUSTOM_BIBLES);
+    if (saves.length !== 1 || saves[0].keys !== 'RVR' || saves[0].fp !== expectedFp) throw new Error('Cada respaldo debe enviar la huella del contenido.');
+    diskInfo = { length: 10, fingerprint: expectedFp };
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'ok' || saves.length !== 1) throw new Error('Con la huella igual no debe reescribirse.');
+    diskInfo = { length: 10, fingerprint: 'v1-0-viejo' };
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'repaired' || saves.length !== 2 || saves[1].fp !== expectedFp) throw new Error('Con la huella distinta debe reescribirse.');
+    diskInfo = { length: -1, fingerprint: '' };
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'repaired' || saves.length !== 3) throw new Error('Sin archivo en disco debe reescribirse.');
+  } finally {
+    globalThis.indexedDB = prevIdb; if (prevIdb === undefined) delete globalThis.indexedDB;
+    globalThis.window = prevWindow; if (prevWindow === undefined) delete globalThis.window;
+  }
+});
+await asyncTest('AUD-R5a: las descargas de Biblias tienen tiempo máximo (QW-3)', async () => {
+  const mod = await import('../src/js/bible-data.js');
+  const prevFetch = globalThis.fetch;
+  try {
+    // Red colgada: fetch nunca responde salvo que se aborte
+    let sawSignal = false;
+    globalThis.fetch = (url, opts = {}) => new Promise((resolve, reject) => {
+      sawSignal = Boolean(opts.signal);
+      opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    });
+    const t0 = Date.now();
+    let error = null;
+    try { await mod.fetchWithTimeout('https://ejemplo.invalid/b.json', 60, (r) => r.json()); } catch (err) { error = err; }
+    if (!sawSignal || !error || error.code !== 'TIMEOUT' || Date.now() - t0 > 1000) throw new Error('Una red colgada debe cortarse con un error TIMEOUT.');
+    // Respuesta normal: devuelve el cuerpo y no deja timers colgados
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: 1 }), text: async () => '' });
+    const body = await mod.fetchWithTimeout('https://ejemplo.invalid/b.json', 60, (r) => r.json());
+    if (!body || body.ok !== 1) throw new Error('Con respuesta normal debe devolver el cuerpo.');
+    // El índice online cae al catálogo integrado ante un error
+    globalThis.fetch = async () => { throw new Error('sin red'); };
+    const prevWarn = console.warn; console.warn = () => {};
+    try {
+      const list = await mod.fetchAvailableSnapshotBibles();
+      if (list !== mod.DEFAULT_SNAPSHOT_BIBLES) throw new Error('Sin red debe usarse el catálogo integrado.');
+    } finally { console.warn = prevWarn; }
+    if (mod.BIBLE_INDEX_TIMEOUT_MS !== 30000 || mod.BIBLE_DOWNLOAD_TIMEOUT_MS !== 120000) throw new Error('Los tiempos máximos deben ser 30 s (índice) y 120 s (Biblia).');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+  const fs = require('node:fs');
+  const src = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'bible-data.js'), 'utf8');
+  if (/await fetch\(/.test(src.replace(/export async function fetchWithTimeout[\s\S]*?\n\}/, ''))) throw new Error('Toda descarga de bible-data.js debe pasar por fetchWithTimeout.');
+});
+test('AUD-R6a: el árbol de carpetas físicas del dock de medios escapa nombre y ruta', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  // Toda interpolación de phys.path / phys.name dentro de HTML (atributos o texto) debe escaparse.
+  // La única forma cruda permitida es la clave interna `phys:${phys.path}` (no es HTML).
+  const raw = appSrc.split('\n').filter(line => /\$\{phys\.(path|name)\}/.test(line) && !/const folderKey = `phys:\$\{phys\.path\}`;/.test(line));
+  if (raw.length) throw new Error(`phys.path y phys.name deben pasar por escapeHtml:\n${raw.map(l => l.trim().slice(0, 120)).join('\n')}`);
 });
 // ----------------------------------------------------
 // RESUMEN FINAL
