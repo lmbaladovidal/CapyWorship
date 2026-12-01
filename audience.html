@@ -393,6 +393,10 @@
           clearTimeout(window.audienceMediaFadeTimeout);
           window.audienceMediaFadeTimeout = null;
         }
+        if (window.audienceClearVramTimeout) {
+          clearTimeout(window.audienceClearVramTimeout);
+          window.audienceClearVramTimeout = null;
+        }
 
         const isAudioMuted = !!state.isMediaAudioMuted;
         const audioVolume = typeof state.mediaAudioVolume === 'number' ? state.mediaAudioVolume : 1.0;
@@ -492,10 +496,20 @@
                 playPromise.catch(() => {
                   if (opToken !== mediaOperationToken) return;
                   incomingVideo.muted = true;
-                  incomingVideo.play().catch(() => {});
+                  incomingVideo.play().catch(() => { });
                 });
               }
             }
+          }
+        } else {
+          // Garantizar que la capa activa de imagen o video permanezca siempre visible en actualizaciones sucesivas
+          const currentActive = activeMediaLayer === 'A' ? { video: bgVideoA, img: bgImgA } : { video: bgVideoB, img: bgImgB };
+          if (mainIsImage) {
+            currentActive.img.style.display = 'block';
+            currentActive.img.style.opacity = '1';
+          } else {
+            currentActive.video.style.display = 'block';
+            currentActive.video.style.opacity = '1';
           }
         }
 
@@ -505,6 +519,7 @@
         return;
       }
 
+      const wasStageMediaActive = isStageMediaActive;
       if (isStageMediaActive) {
         isStageMediaActive = false;
         currentStageSyncTimestamp = 0;
@@ -536,10 +551,9 @@
       bgVideoB.loop = shouldLoop;
 
       function isMediaImage(url, type = "") {
+        if (url && (!!url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || url.startsWith('data:image/'))) return true;
         if (type && type.startsWith('image/')) return true;
-        if (type && type.startsWith('video/')) return false;
-        if (!url) return false;
-        return !!url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i) || url.startsWith('data:image/');
+        return false;
       }
 
       const shouldHideBackgroundMedia = isBackgroundForceHidden || state.isMediaCleared || !state.activeVideoUrl;
@@ -549,6 +563,10 @@
         if (window.audienceMediaFadeTimeout) {
           clearTimeout(window.audienceMediaFadeTimeout);
           window.audienceMediaFadeTimeout = null;
+        }
+        if (window.audienceClearVramTimeout) {
+          clearTimeout(window.audienceClearVramTimeout);
+          window.audienceClearVramTimeout = null;
         }
         if (mediaMode === 'cut') {
           bgVideoA.style.transition = 'none';
@@ -571,15 +589,17 @@
         bgImgB.style.opacity = '0';
         bgVideoA.pause();
         bgVideoB.pause();
-        if (currentVideoUrl) {
+        if (currentVideoUrl || wasStageMediaActive) {
           currentVideoUrl = "";
           currentMediaPlayId = 0;
           if (window.audienceClearVramTimeout) clearTimeout(window.audienceClearVramTimeout);
           window.audienceClearVramTimeout = setTimeout(() => {
-            if (!currentVideoUrl) {
+            if (!currentVideoUrl && !isStageMediaActive) {
               bgVideoA.removeAttribute('src');
               bgVideoB.removeAttribute('src');
-              try { bgVideoA.load(); bgVideoB.load(); } catch (e) {}
+              bgImgA.style.display = 'none';
+              bgImgB.style.display = 'none';
+              try { bgVideoA.load(); bgVideoB.load(); } catch (e) { }
             }
           }, (mediaMode === 'cut' ? 0 : dur) + 60);
         }
@@ -727,7 +747,7 @@
     const sendAudiencePresence = (active) => {
       try {
         sync.channel.postMessage({ type: "AUDIENCE_PRESENCE", active });
-      } catch (e) {}
+      } catch (e) { }
     };
     sendAudiencePresence(true);
     window.addEventListener('beforeunload', () => sendAudiencePresence(false));

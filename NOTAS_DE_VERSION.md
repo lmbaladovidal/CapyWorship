@@ -4,6 +4,25 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🛠️ Versión 3.1.1 (Filtrado Estricto de Carpetas, Visualización de Imágenes en Combinación y Coexistencia con Shows) — *26 de Noviembre, 2026*
+
+Esta actualización de parche (**v3.1.1**) corrige el filtrado del árbol de carpetas y la visualización de imágenes en el módulo **Combinación**, además de garantizar la coexistencia transparente entre fondos combinados y la proyección de letras o shows en vivo.
+
+### 🔧 Correcciones y Mejoras Incluidas
+
+#### 📁 Filtrado Estricto por Carpeta en el Árbol de Combinación
+- **Sincronización con `mediaLibrary`:** Los dos paneles del módulo **Combinación** (**Salida 1 — Pantalla Principal** y **Salida 2 — Columnas**) ahora filtran directamente sobre `state.mediaLibrary` respetando de forma estricta la carpeta virtual (`General` o carpetas personalizadas) o la carpeta física vinculada en disco (`phys:...`) seleccionada en su árbol lateral.
+- **Eliminación de Duplicados Heredados (`stage-*`):** Se eliminó la regla heredada que mostraba elementos antiguos sin propiedad `folder` en todas las carpetas, y se invalidan las cachés de grilla al cambiar de carpeta para refrescar los resultados al instante.
+
+#### 🖼️ Visualización Completa de Imágenes en Combinación y Pantallas de Salida
+- **Detección Prioritaria por Extensión y Normalización:** Se corrigió la detección de imágenes (`isMediaItemImage` / `isMediaImage`) para verificar primero la extensión del archivo (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.avif`, `.jfif`) y URLs `data:image/` antes del tipo MIME por defecto, normalizando automáticamente en el arranque cualquier imagen ya guardada en `localStorage`.
+- **Miniaturas y Capas `<img>` Activas:** Se agregó hidratación automática de miniaturas desde `MediaCache` para todas las carpetas en **Combinación** y se reforzó la visibilidad (`display: block; opacity: 1`) de la capa `<img>` en `audience.html`, `videowall.html` y el Monitor de Operador durante cambios de letras en vivo.
+
+#### 🎤 Uso Simultáneo de Combinación de Fondos y Shows / Letras
+- **Independencia entre Letras y Fondos Combinados:** Al disparar una combinación de fondos y volver a la vista **`Show`**, se limpia cualquier selección de video individual en la galería *Media*. Proyectar letras de canciones, diapositivas o versículos bíblicos conserva intacta la combinación activa en la Pantalla Principal y las Columnas hasta que el operador elija explícitamente un nuevo fondo.
+
+---
+
 ## 🚀 Versión 3.1.0 (Módulo "Combinación" con Árbol de Carpetas, Colas + Loop Principal, Control de Columnas y Optimización de Performance) — *25 de Noviembre, 2026*
 
 Esta actualización menor (**v3.1.0**) incorpora mejoras clave de usabilidad y control en el módulo de reproducción dual (renombrado a **Combinación**), controles claros para **Encender / Apagar Columnas**, reproducción en bucle (**Loop Principal**) y una optimización integral de velocidad de arranque y rendimiento en tiempo real.

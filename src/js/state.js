@@ -368,6 +368,28 @@ export const DEFAULT_SCRIPTURE_TEMPLATES = [
   }
 ];
 
+function isMediaItemImage(itemOrUrl, explicitType = "") {
+  if (!itemOrUrl) return false;
+  if (typeof itemOrUrl === "object") {
+    if (itemOrUrl.isImage === true) return true;
+    const u = itemOrUrl.url || itemOrUrl.src || "";
+    const n = itemOrUrl.name || "";
+    const p = itemOrUrl.filePath || "";
+    if (u.startsWith("data:image/")) return true;
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)($|\?)/i.test(u)) return true;
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)$/i.test(n)) return true;
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)$/i.test(p)) return true;
+    const t = itemOrUrl.type || explicitType || "";
+    if (t.startsWith("image/")) return true;
+    return false;
+  }
+  const urlStr = String(itemOrUrl);
+  if (urlStr.startsWith("data:image/") || /\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)($|\?)/i.test(urlStr)) {
+    return true;
+  }
+  if (explicitType && explicitType.startsWith("image/")) return true;
+  return false;
+}
 const getStorageItem = (key) => (typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null);
 const setStorageItem = (key, val) => (typeof localStorage !== 'undefined' ? localStorage.setItem(key, val) : null);
 
@@ -498,12 +520,24 @@ export class Store {
 
     this.listeners = [];
 
-    // Restaurar URLs de archivo local o blobs persistentes desde IndexedDB en un solo lote (las miniaturas se hidratan en lote vía getAllThumbnailsMap)
+    // Normalizar tipo de imagen/video y restaurar URLs de archivo local o blobs persistentes desde IndexedDB en un solo lote
     const allMediaCollections = [
       this.state.mediaLibrary,
       this.state.stageMainLibrary,
       this.state.stageSecondaryLibrary
     ];
+    allMediaCollections.forEach(collection => {
+      if (!Array.isArray(collection)) return;
+      collection.forEach(item => {
+        if (!item) return;
+        if (isMediaItemImage(item)) {
+          item.isImage = true;
+          if (!item.type || item.type.startsWith('video/')) {
+            item.type = 'image/png';
+          }
+        }
+      });
+    });
     if (typeof window !== 'undefined') {
       const pendingBlobPromises = [];
       allMediaCollections.forEach(collection => {
@@ -563,7 +597,13 @@ export class Store {
   }
 
   notify() {
-    this.listeners.forEach(fn => fn(this.state, this.decks));
+    this.listeners.forEach(fn => {
+      try {
+        fn(this.state, this.decks);
+      } catch (err) {
+        console.error("[Store.notify] Error en listener UI:", err);
+      }
+    });
 
     // Persistir en localStorage sin duplicar miniaturas Base64 pesadas (que viven en IndexedDB)
     const lightMediaLib = Array.isArray(this.state.mediaLibrary)
@@ -1640,13 +1680,14 @@ export class Store {
       const fileUrl = f.url || (f.filePath ? `file:///${f.filePath.replace(/\\/g, '/')}` : '');
       const existingItem = (f.filePath && existingByPathOrUrl.get(f.filePath)) || (fileUrl && existingByPathOrUrl.get(fileUrl));
       if (!existingItem && fileUrl) {
-        const isImg = (f.type && f.type.startsWith('image/')) || !!(f.name && f.name.match(/\.(png|jpg|jpeg|gif|webp|svg|bmp)$/i));
+        const isImg = isMediaItemImage(f);
         this.state.mediaLibrary.push({
           id: "phys-media-" + Date.now() + "-" + idx + "-" + Math.random().toString(36).substr(2, 4),
           name: f.name || fileUrl.split('/').pop() || "Medio de Disco",
           url: fileUrl,
           filePath: f.filePath || "",
-          type: f.type || (isImg ? "image/png" : "video/mp4"),
+          type: isImg ? "image/png" : (f.type || "video/mp4"),
+          isImage: isImg,
           folder: derivedName,
           folderDisplayName: derivedName,
           physicalFolder: normalizedPath,
@@ -1655,6 +1696,9 @@ export class Store {
           thumbnail: f.thumbnail || ""
         });
       } else if (existingItem) {
+        const isImg = isMediaItemImage(existingItem) || isMediaItemImage(f);
+        existingItem.isImage = isImg;
+        if (isImg) existingItem.type = "image/png";
         existingItem.folder = derivedName;
         existingItem.folderDisplayName = derivedName;
         existingItem.physicalFolder = normalizedPath;
@@ -1703,12 +1747,14 @@ export class Store {
     if (targetFolder && !this.state.mediaFolders.includes(targetFolder)) {
       this.state.mediaFolders.push(targetFolder);
     }
+    const isImg = isMediaItemImage({ name, url, type, filePath });
     const newItem = {
       id: "media-" + Date.now() + Math.random().toString(36).substr(2, 4),
       name,
       url,
       filePath: filePath || "",
-      type,
+      type: isImg ? ((type && type.startsWith("image/")) ? type : "image/png") : (type || "video/mp4"),
+      isImage: isImg,
       folder: targetFolder || "General",
       thumbnail: thumbnail || ""
     };
@@ -1726,12 +1772,15 @@ export class Store {
       if (targetFolder && !this.state.mediaFolders.includes(targetFolder)) {
         this.state.mediaFolders.push(targetFolder);
       }
+      const isImg = isMediaItemImage(item);
       const newItem = {
         id: item.id || ("media-" + Date.now() + "-" + index + "-" + Math.random().toString(36).substr(2, 4)),
         name: item.name || "Medio sin nombre",
         url: item.url,
         filePath: item.filePath || "",
-        type: item.type || "video/mp4",
+        type: isImg ? ((item.type && item.type.startsWith("image/")) ? item.type : "image/png") : (item.type || "video/mp4"),
+        isImage: isImg,
+        duration: typeof item.duration === "number" ? item.duration : 0,
         folder: targetFolder || "General",
         thumbnail: item.thumbnail || ""
       };
@@ -1806,12 +1855,15 @@ export class Store {
 
   setActiveVideo(url, name = "", type = "") {
     this.deactivateStageMedia(false);
+    const libItem = this.state.mediaLibrary.find(m => m.url === url) || null;
     this.state.activeVideoUrl = url;
-    this.state.activeVideoName = name || this.state.mediaLibrary.find(m => m.url === url)?.name || "Fondo Multimedia";
+    this.state.activeVideoName = name || libItem?.name || "Fondo Multimedia";
     this.state.activeVideoTitle = this.state.activeVideoName;
-    this.state.activeVideoType = type;
+    const isImage = isMediaItemImage(libItem || { name: this.state.activeVideoName, url, type }, type);
+    this.state.activeVideoType = isImage
+      ? ((type && type.startsWith("image/")) ? type : "image/png")
+      : (type || libItem?.type || "video/mp4");
     this.state.activeMediaPlayId = (this.state.activeMediaPlayId || 0) + 1;
-    const isImage = (type && type.startsWith('image/')) || (url && url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i));
     this.state.activeVideoIsImage = !!isImage;
     this.state.backgroundType = isImage ? "image" : "video";
     this.state.isMediaCleared = false;
@@ -2043,12 +2095,26 @@ export class Store {
     const stageList = isSecondary ? (this.state.stageSecondaryLibrary || []) : (this.state.stageMainLibrary || []);
     const mediaList = this.state.mediaLibrary || [];
     const byId = new Map();
-    stageList.forEach(item => {
-      if (item && item.id) byId.set(item.id, item);
-    });
+    const seenUrls = new Set();
+    const seenPaths = new Set();
+
+    // 1. Priorizar siempre los elementos de mediaLibrary (que tienen su carpeta virtual o física real)
     mediaList.forEach(item => {
-      if (item && item.id && !byId.has(item.id)) byId.set(item.id, item);
+      if (!item || !item.id) return;
+      byId.set(item.id, item);
+      if (item.url) seenUrls.add(item.url);
+      if (item.filePath) seenPaths.add(item.filePath);
     });
+
+    // 2. Incluir elementos exclusivos de stageList únicamente si no son duplicados de mediaLibrary
+    stageList.forEach(item => {
+      if (!item || !item.id || byId.has(item.id)) return;
+      if ((item.url && seenUrls.has(item.url)) || (item.filePath && seenPaths.has(item.filePath))) {
+        return;
+      }
+      byId.set(item.id, item);
+    });
+
     return Array.from(byId.values());
   }
 
@@ -2138,11 +2204,7 @@ export class Store {
     this.state.mediaPlaybackCommand = null;
 
     if (this.state.stageMedia && this.state.stageMedia.active) {
-      const nextIsImg = Boolean(
-        targetItem.isImage ||
-        (targetItem.type && targetItem.type.startsWith('image/')) ||
-        /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(targetItem.url || '')
-      );
+      const nextIsImg = isMediaItemImage(targetItem);
       const isSingleItemLoop = Boolean(this.state.stageMainLoop && this.state.stageMainQueue.length <= 1);
       this.state.stageMedia = {
         ...this.state.stageMedia,
@@ -2155,7 +2217,7 @@ export class Store {
           id: targetItem.id,
           src: targetItem.url,
           name: targetItem.name,
-          type: targetItem.type || (nextIsImg ? 'image/png' : 'video/mp4'),
+          type: nextIsImg ? ((targetItem.type && targetItem.type.startsWith('image/')) ? targetItem.type : 'image/png') : (targetItem.type || 'video/mp4'),
           isImage: nextIsImg,
           loop: isSingleItemLoop
         }
@@ -2292,16 +2354,8 @@ export class Store {
     this.state.activeVideoIsImage = false;
     this.state.mediaQueue = [];
 
-    const mainIsImg = Boolean(
-      firstMainItem.isImage ||
-      (firstMainItem.type && firstMainItem.type.startsWith('image/')) ||
-      /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(firstMainItem.url || '')
-    );
-    const secIsImg = Boolean(
-      secondaryItem.isImage ||
-      (secondaryItem.type && secondaryItem.type.startsWith('image/')) ||
-      /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(secondaryItem.url || '')
-    );
+    const mainIsImg = isMediaItemImage(firstMainItem);
+    const secIsImg = isMediaItemImage(secondaryItem);
 
     const isSingleItemLoop = Boolean(this.state.stageMainLoop && queueIds.length <= 1);
 
@@ -2317,7 +2371,7 @@ export class Store {
         id: firstMainItem.id,
         src: firstMainItem.url,
         name: firstMainItem.name,
-        type: firstMainItem.type || (mainIsImg ? 'image/png' : 'video/mp4'),
+        type: mainIsImg ? ((firstMainItem.type && firstMainItem.type.startsWith('image/')) ? firstMainItem.type : 'image/png') : (firstMainItem.type || 'video/mp4'),
         isImage: mainIsImg,
         loop: isSingleItemLoop
       },
@@ -2325,7 +2379,7 @@ export class Store {
         id: secondaryItem.id,
         src: secondaryItem.url,
         name: secondaryItem.name,
-        type: secondaryItem.type || (secIsImg ? 'image/png' : 'video/mp4'),
+        type: secIsImg ? ((secondaryItem.type && secondaryItem.type.startsWith('image/')) ? secondaryItem.type : 'image/png') : (secondaryItem.type || 'video/mp4'),
         isImage: secIsImg,
         loop: true
       }
@@ -2356,11 +2410,7 @@ export class Store {
           this.state.isMediaPaused = false;
           this.state.mediaPlaybackCommand = null;
           // Importante: conservar syncTimestamp y secondaryVideo intactos para que videowall.html NO reinicie su video
-          const nextIsImg = Boolean(
-            nextItem.isImage ||
-            (nextItem.type && nextItem.type.startsWith('image/')) ||
-            /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(nextItem.url || '')
-          );
+          const nextIsImg = isMediaItemImage(nextItem);
           const isSingleItemLoop = Boolean(loopEnabled && queueIds.length <= 1);
           this.state.stageMedia = {
             ...this.state.stageMedia,
@@ -2373,7 +2423,7 @@ export class Store {
               id: nextItem.id,
               src: nextItem.url,
               name: nextItem.name,
-              type: nextItem.type || (nextIsImg ? 'image/png' : 'video/mp4'),
+              type: nextIsImg ? ((nextItem.type && nextItem.type.startsWith('image/')) ? nextItem.type : 'image/png') : (nextItem.type || 'video/mp4'),
               isImage: nextIsImg,
               loop: isSingleItemLoop
             }

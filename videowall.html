@@ -96,10 +96,9 @@
     let currentStageSecondarySrc = "";
 
     function isMediaImage(url, type = "") {
+      if (url && (!!url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || url.startsWith('data:image/'))) return true;
       if (type && type.startsWith('image/')) return true;
-      if (type && type.startsWith('video/')) return false;
-      if (!url) return false;
-      return !!url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i) || url.startsWith('data:image/');
+      return false;
     }
 
     function cancelPendingVideoPause() {
@@ -134,7 +133,7 @@
         videoEl.pause();
         try {
           videoEl.currentTime = 0;
-        } catch (e) {}
+        } catch (e) { }
         fadeOutToBlackout();
         return;
       }
@@ -144,18 +143,18 @@
       if (cmd.action === 'seek' && typeof cmd.time === 'number' && !isNaN(cmd.time)) {
         try {
           videoEl.currentTime = Math.max(0, cmd.time);
-        } catch (e) {}
+        } catch (e) { }
       } else if (cmd.action === 'restart') {
         try {
           videoEl.currentTime = 0;
           videoEl.muted = true;
-          videoEl.play().catch(() => {});
-        } catch (e) {}
+          videoEl.play().catch(() => { });
+        } catch (e) { }
       } else if (cmd.action === 'pause') {
         videoEl.pause();
       } else if (cmd.action === 'play') {
         videoEl.muted = true;
-        videoEl.play().catch(() => {});
+        videoEl.play().catch(() => { });
       }
     }
 
@@ -215,6 +214,7 @@
             if (stageImgEl.getAttribute('src') !== secSrc) {
               stageImgEl.src = secSrc;
             }
+            stageImgEl.style.display = 'block';
             stageImgEl.style.opacity = '1';
           }
           videoEl.style.opacity = '0';
@@ -244,7 +244,7 @@
               if (playPromise !== undefined) {
                 playPromise.catch(() => {
                   videoEl.muted = true;
-                  videoEl.play().catch(() => {});
+                  videoEl.play().catch(() => { });
                 });
               }
             }
@@ -253,7 +253,7 @@
             if (state.isMediaPaused) {
               if (!videoEl.paused) videoEl.pause();
             } else if (videoEl.paused) {
-              videoEl.play().catch(() => {});
+              videoEl.play().catch(() => { });
             }
           }
         }
@@ -328,7 +328,7 @@
             if (playPromise !== undefined) {
               playPromise.catch(() => {
                 videoEl.muted = true;
-                videoEl.play().catch(() => {});
+                videoEl.play().catch(() => { });
               });
             }
           }
@@ -338,7 +338,7 @@
           if (state.isMediaPaused) {
             if (!videoEl.paused) videoEl.pause();
           } else if (videoEl.paused) {
-            videoEl.play().catch(() => {});
+            videoEl.play().catch(() => { });
           }
         }
 
@@ -373,7 +373,7 @@
           videoEl.muted = true;
           videoEl.style.opacity = '1';
           if (videoEl.paused && !state.isMediaPaused) {
-            videoEl.play().catch(() => {});
+            videoEl.play().catch(() => { });
           }
         } else {
           // Si todavía no se reprodujo ningún video en la sesión, quedar en negro puro (#000000)

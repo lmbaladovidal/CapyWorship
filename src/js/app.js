@@ -1910,11 +1910,18 @@ class ProPresenterApp {
     const isAudioOff = isMuted || volume <= 0;
     vuMeter.classList.toggle('is-muted', isAudioOff);
 
-    const isCleared = !!state.isMediaCleared || !state.activeVideoUrl;
+    const stageActive = Boolean(state.stageMedia && state.stageMedia.active);
+    const stageMainVideo = stageActive ? state.stageMedia.mainVideo : null;
+    const effectiveVideoUrl = stageActive ? (stageMainVideo?.src || '') : state.activeVideoUrl;
+    const isCleared = stageActive
+      ? !effectiveVideoUrl
+      : (!!state.isMediaCleared || !state.activeVideoUrl);
     const isImage = !isCleared && (
-      (state.activeVideoType && state.activeVideoType.startsWith('image/')) ||
-      (state.activeVideoIsImage && !state.activeVideoType?.startsWith('video/')) ||
-      !!(state.activeVideoUrl && (state.activeVideoUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i) || state.activeVideoUrl.startsWith('data:image/')))
+      stageActive
+        ? Boolean(stageMainVideo?.isImage || (stageMainVideo?.type && stageMainVideo.type.startsWith('image/')) || (effectiveVideoUrl && (effectiveVideoUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || effectiveVideoUrl.startsWith('data:image/'))))
+        : ((state.activeVideoType && state.activeVideoType.startsWith('image/')) ||
+          (state.activeVideoIsImage && !state.activeVideoType?.startsWith('video/')) ||
+          !!(state.activeVideoUrl && (state.activeVideoUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || state.activeVideoUrl.startsWith('data:image/'))))
     );
 
     if (isCleared || isImage) {
@@ -2016,10 +2023,12 @@ class ProPresenterApp {
     const isCleared = stageActive
       ? !effectiveVideoUrl
       : (!!state.isMediaCleared || !state.activeVideoUrl);
-    const isImage = !stageActive && !isCleared && (
-      (state.activeVideoType && state.activeVideoType.startsWith('image/')) ||
-      (state.activeVideoIsImage && !state.activeVideoType?.startsWith('video/')) ||
-      !!(state.activeVideoUrl && (state.activeVideoUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i) || state.activeVideoUrl.startsWith('data:image/')))
+    const isImage = !isCleared && (
+      stageActive
+        ? Boolean(stageMainVideo?.isImage || (stageMainVideo?.type && stageMainVideo.type.startsWith('image/')) || (effectiveVideoUrl && (effectiveVideoUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || effectiveVideoUrl.startsWith('data:image/'))))
+        : ((state.activeVideoType && state.activeVideoType.startsWith('image/')) ||
+          (state.activeVideoIsImage && !state.activeVideoType?.startsWith('video/')) ||
+          !!(state.activeVideoUrl && (state.activeVideoUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || state.activeVideoUrl.startsWith('data:image/'))))
     );
 
     panel.classList.toggle('is-cleared', isCleared);
@@ -2840,18 +2849,31 @@ class ProPresenterApp {
     });
   }
 
-  filterStageMediaByFolderAndSearch(pool, selectedFolder, rawQuery) {
+  isStageItemImage(item) {
+    if (!item) return false;
+    if (item.isImage === true) return true;
+    const u = item.url || item.src || '';
+    const n = item.name || '';
+    const p = item.filePath || '';
+    if (u.startsWith('data:image/')) return true;
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)($|\?)/i.test(u)) return true;
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)$/i.test(n)) return true;
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif|jfif)$/i.test(p)) return true;
+    if (item.type && item.type.startsWith('image/')) return true;
+    return false;
+  }
+
+  filterStageMediaByFolderAndSearch(mediaList, selectedFolder, rawQuery) {
     const normQuery = this.normalizeSearchText(rawQuery);
-    return pool.filter(item => {
-      // Elementos creados directamente en stageMainLibrary/stageSecondaryLibrary sin carpeta específica siempre son visibles en la carpeta activa
+    const sourceList = Array.isArray(mediaList) ? mediaList : [];
+    return sourceList.filter(item => {
+      if (!item) return false;
       let matchesFolder = false;
-      if (item.id && item.id.startsWith('stage-') && !item.folder && !item.isPhysicalFolderItem) {
-        matchesFolder = true;
-      } else if (selectedFolder && selectedFolder.startsWith('phys:')) {
+      if (selectedFolder && selectedFolder.startsWith('phys:')) {
         const targetPhysPath = selectedFolder.slice(5);
-        matchesFolder = item.physicalFolderPath === targetPhysPath;
+        matchesFolder = (item.physicalFolderPath === targetPhysPath || item.physicalFolder === targetPhysPath);
       } else {
-        matchesFolder = (item.folder || 'General') === selectedFolder && !item.isPhysicalFolderItem;
+        matchesFolder = !item.isPhysicalFolderItem && (item.folder || 'General') === selectedFolder;
       }
 
       const matchesSearch = !normQuery ||
@@ -2859,6 +2881,35 @@ class ProPresenterApp {
         this.normalizeSearchText(item.folder || '').includes(normQuery);
 
       return matchesFolder && matchesSearch;
+    });
+  }
+
+  ensureStageThumbnailsHydrated(items) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    Promise.resolve(this._mediaThumbHydrationPromise).then(() => {
+      items.forEach(item => {
+        if (!item || item.thumbnail || !item.url) return;
+        const stableKey = item.filePath || item.url || '';
+        const isImg = this.isStageItemImage(item);
+        const mimeType = isImg ? 'image/png' : (item.type || 'video/mp4');
+        MediaCache.getThumbnail(item.id, stableKey).then(cached => {
+          if (cached) {
+            store.updateMediaItemThumbnail(item.id, cached);
+          } else {
+            MediaCache.enqueueThumbnailGeneration(item.id, item.url, mimeType).then(newThumb => {
+              const finalThumb = newThumb || (isImg ? item.url : MediaCache.getFallbackVideoThumb());
+              if (finalThumb) {
+                MediaCache.saveThumbnailForItem(item, finalThumb);
+                if (this._cachedThumbMap) {
+                  this._cachedThumbMap.set(item.id, finalThumb);
+                  if (stableKey) this._cachedThumbMap.set(stableKey, finalThumb);
+                }
+                store.updateMediaItemThumbnail(item.id, finalThumb);
+              }
+            }).catch(() => {});
+          }
+        }).catch(() => {});
+      });
     });
   }
 
@@ -2880,10 +2931,12 @@ class ProPresenterApp {
     // Renderizar árbol de carpetas en ambos docks (con cache key para evitar reconstrucción innecesaria)
     this.renderStageFolderTree(mainFoldersEl, this.stageMainSelectedFolder, folders, physicalFolders, state, '_lastStageMainFolderCacheKey', (folderName) => {
       this.stageMainSelectedFolder = folderName;
+      this._lastStageMainGridCacheKey = null;
       this.renderStageDualView(store.state);
     });
     this.renderStageFolderTree(secFoldersEl, this.stageSecondarySelectedFolder, folders, physicalFolders, state, '_lastStageSecFolderCacheKey', (folderName) => {
       this.stageSecondarySelectedFolder = folderName;
+      this._lastStageSecGridCacheKey = null;
       this.renderStageDualView(store.state);
     });
 
@@ -2892,10 +2945,16 @@ class ProPresenterApp {
     if (lblMainFolderInfo) lblMainFolderInfo.textContent = `Carpeta: ${mainFolderLabel}`;
     if (lblSecFolderInfo) lblSecFolderInfo.textContent = `Carpeta: ${secFolderLabel}`;
 
+    // Usar directamente state.mediaLibrary para filtrar por carpeta igual que en la vista Media normal
+    // (evitando que listas planas antiguas de stageMainLibrary/stageSecondaryLibrary muestren todos los videos mezclados)
+    const folderMediaPool = Array.isArray(state.mediaLibrary) ? state.mediaLibrary : [];
     const fullMainPool = store.getCombinedStagePool('main');
     const fullSecPool = store.getCombinedStagePool('secondary');
-    const mainLib = this.filterStageMediaByFolderAndSearch(fullMainPool, this.stageMainSelectedFolder, this.stageMainSearchQuery);
-    const secLib = this.filterStageMediaByFolderAndSearch(fullSecPool, this.stageSecondarySelectedFolder, this.stageSecondarySearchQuery);
+    const mainLib = this.filterStageMediaByFolderAndSearch(folderMediaPool, this.stageMainSelectedFolder, this.stageMainSearchQuery);
+    const secLib = this.filterStageMediaByFolderAndSearch(folderMediaPool, this.stageSecondarySelectedFolder, this.stageSecondarySearchQuery);
+
+    this.ensureStageThumbnailsHydrated(mainLib);
+    this.ensureStageThumbnailsHydrated(secLib);
 
     const queueIds = Array.isArray(state.stageMainQueue) ? state.stageMainQueue : [];
     const mainSelectedId = state.stageMainSelectedId || null;
@@ -2925,7 +2984,7 @@ class ProPresenterApp {
         `;
       } else {
         mainGridEl.innerHTML = mainLib.map(item => {
-          const isImg = Boolean(item.isImage || (item.type && item.type.startsWith('image/')) || /\.(png|jpg|jpeg|gif|webp|svg|bmp)($|\?)/i.test(item.url || ''));
+          const isImg = this.isStageItemImage(item);
           if (!isImg) this.ensureStageItemDurationProbed('main', item);
           const queuePos = queueIds.indexOf(item.id);
           const isInQueue = queuePos !== -1;
@@ -3033,7 +3092,7 @@ class ProPresenterApp {
         `;
       } else {
         secGridEl.innerHTML = secLib.map(item => {
-          const isImg = Boolean(item.isImage || (item.type && item.type.startsWith('image/')) || /\.(png|jpg|jpeg|gif|webp|svg|bmp)($|\?)/i.test(item.url || ''));
+          const isImg = this.isStageItemImage(item);
           if (!isImg) this.ensureStageItemDurationProbed('secondary', item);
           const isSelected = secSelectedId === item.id;
           const isLive = stageActive && ((liveSecId && liveSecId === item.id) || (!liveSecId && liveSecSrc && liveSecSrc === item.url));
@@ -4808,8 +4867,30 @@ class ProPresenterApp {
         return;
       }
 
-      // Ignore keybindings if user is typing in input or editor
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      // Permitir siempre F2, F3 y F4 (limpieza rápida en vivo) incluso si el foco quedó en un buscador o selector
+      if (e.code === 'F2' || e.key === 'F2') {
+        e.preventDefault();
+        store.clearText();
+        return;
+      } else if (e.code === 'F3' || e.key === 'F3') {
+        e.preventDefault();
+        store.clearMedia();
+        return;
+      } else if (e.code === 'F4' || e.key === 'F4') {
+        e.preventDefault();
+        store.clearOverlays();
+        return;
+      }
+
+      const activeTag = document.activeElement?.tagName;
+      const activeType = (document.activeElement?.getAttribute?.('type') || '').toLowerCase();
+      const isTextInput =
+        activeTag === 'TEXTAREA' ||
+        Boolean(document.activeElement?.isContentEditable) ||
+        (activeTag === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'file', 'color'].includes(activeType));
+
+      // Ignore other keybindings if user is typing text in an input or editor
+      if (isTextInput) {
         if (e.code === 'Escape' || e.key === 'Escape') {
           e.preventDefault();
           document.activeElement?.blur?.();
@@ -4830,15 +4911,6 @@ class ProPresenterApp {
             this.executeDeleteTarget({ type: 'deck', id: store.activeDeck.id, name: store.activeDeck.title });
           }
         }
-      } else if (e.code === 'F2' || e.key === 'F2') {
-        e.preventDefault();
-        store.clearText();
-      } else if (e.code === 'F3' || e.key === 'F3') {
-        e.preventDefault();
-        store.clearMedia();
-      } else if (e.code === 'F4' || e.key === 'F4') {
-        e.preventDefault();
-        store.clearOverlays();
       } else if (e.code === 'Space' || e.code === 'ArrowRight') {
         e.preventDefault();
         store.nextSlide();
@@ -7072,10 +7144,9 @@ class ProPresenterApp {
     const imgB = document.getElementById('operator-img-preview-b');
 
     function isMediaImage(url, type = "") {
+      if (url && (!!url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp|avif|jfif)($|\?)/i) || url.startsWith('data:image/'))) return true;
       if (type && type.startsWith('image/')) return true;
-      if (type && type.startsWith('video/')) return false;
-      if (!url) return false;
-      return !!url.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i) || url.startsWith('data:image/');
+      return false;
     }
 
     if (bgA && bgB) {
@@ -7202,33 +7273,46 @@ class ProPresenterApp {
           }
         };
 
-        if (isImage) {
-          performOperatorFade();
-        } else if (incomingMedia.video) {
-          if (mediaMode === 'cut') {
+          if (isImage) {
             performOperatorFade();
+          } else if (incomingMedia.video) {
+            if (mediaMode === 'cut') {
+              performOperatorFade();
+            }
+            const playPromise = incomingMedia.video.play();
+            if (playPromise !== undefined) {
+              playPromise
+                .then(() => {
+                  if (mediaMode !== 'cut') performOperatorFade();
+                })
+                .catch(() => {
+                  incomingMedia.video.muted = true;
+                  incomingMedia.video.play()
+                    .then(() => {
+                      if (mediaMode !== 'cut') performOperatorFade();
+                    })
+                    .catch(() => {
+                      if (mediaMode !== 'cut') performOperatorFade();
+                    });
+                });
+            } else {
+              if (mediaMode !== 'cut') performOperatorFade();
+            }
           }
-          const playPromise = incomingMedia.video.play();
-          if (playPromise !== undefined) {
-            playPromise
-              .then(() => {
-                if (mediaMode !== 'cut') performOperatorFade();
-              })
-              .catch(() => {
-                incomingMedia.video.muted = true;
-                incomingMedia.video.play()
-                  .then(() => {
-                    if (mediaMode !== 'cut') performOperatorFade();
-                  })
-                  .catch(() => {
-                    if (mediaMode !== 'cut') performOperatorFade();
-                  });
-              });
-          } else {
-            if (mediaMode !== 'cut') performOperatorFade();
+        } else {
+          // Asegurar que la capa activa de imagen o video siga visible en el monitor del operador
+          const isImage = stageActive
+            ? Boolean(state.stageMedia.mainVideo?.isImage || isMediaImage(targetOperatorMediaUrl, state.stageMedia.mainVideo?.type))
+            : ((state.activeVideoType && state.activeVideoType.startsWith('image/')) || isMediaImage(targetOperatorMediaUrl, state.activeVideoType));
+          const currentActive = this.operatorActiveMediaLayer === 'A' ? { video: bgA, img: imgA } : { video: bgB, img: imgB };
+          if (isImage && currentActive.img) {
+            currentActive.img.style.display = 'block';
+            currentActive.img.style.opacity = '1';
+          } else if (!isImage && currentActive.video) {
+            currentActive.video.style.display = 'block';
+            currentActive.video.style.opacity = '1';
           }
         }
-      }
     }
 
     // Update Interactive Media Timeline UI
@@ -7335,7 +7419,7 @@ class ProPresenterApp {
     const opLtTitle = document.getElementById('operator-lower-third-title');
     const opLtSub = document.getElementById('operator-lower-third-subtitle');
     if (opLtBanner) {
-      if (!isStageModePlaying && !state.isOverlayCleared && state.isLowerThirdActive) {
+      if (!state.isOverlayCleared && state.isLowerThirdActive) {
         if (opLtTitle) opLtTitle.textContent = state.lowerThirdText || "";
         if (opLtSub) opLtSub.textContent = state.lowerThirdSubtext || "";
         opLtBanner.style.transform = 'translateX(0)';

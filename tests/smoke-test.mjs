@@ -1342,9 +1342,34 @@ test('RF-66: Docks superior/inferior, cola Alt+Click, disparo simultáneo stageM
   }
 
   store.dispatchStageToScreens();
+  store.clearMedia();
+  if (store.state.stageMedia.active !== false || store.state.isMediaCleared !== true) {
+    throw new Error('Presionar F3 (clearMedia) debe desactivar stageMedia.active = false y marcar isMediaCleared = true.');
+  }
+
+  store.dispatchStageToScreens();
   store.clearAll();
   if (store.state.stageMedia.active !== false) {
     throw new Error('Activar Blackout (clearAll) debe desactivar stageMedia.active = false.');
+  }
+
+  // Verificar que app.js no contenga variables eliminadas (como isStageModePlaying) que interrumpan store.notify()
+  const appJs = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (appJs.includes('isStageModePlaying')) {
+    throw new Error('src/js/app.js no debe referenciar isStageModePlaying.');
+  }
+
+  // 7. Soporte de Imágenes en Combinación (incluso si se agregaron vía addMediaItem/addMediaBatch con tipo por defecto)
+  const imgMain = store.addMediaItem('Placa Principal.jpg', 'file:///C:/stage/placa-main.jpg', 'video/mp4', 'Anuncios');
+  const imgSec = store.addMediaItem('Fondo Columnas.png', 'file:///C:/stage/columnas.png', 'video/mp4', 'Anuncios');
+  if (!imgMain.isImage || !imgMain.type.startsWith('image/') || !imgSec.isImage || !imgSec.type.startsWith('image/')) {
+    throw new Error('Las imágenes agregadas a mediaLibrary deben detectarse siempre como isImage: true y type: image/*.');
+  }
+  store.selectStageMainVideo(imgMain.id);
+  store.selectStageSecondaryVideo(imgSec.id);
+  const imgDispatched = store.dispatchStageToScreens();
+  if (!imgDispatched || !imgDispatched.mainVideo?.isImage || !imgDispatched.secondaryVideo?.isImage) {
+    throw new Error('dispatchStageToScreens() con imágenes debe marcar mainVideo.isImage = true y secondaryVideo.isImage = true.');
   }
 
   // Verificar soporte de stageMedia en audience.html, videowall.html e index.html
