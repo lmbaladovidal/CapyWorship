@@ -7,6 +7,9 @@ const path = require('path');
 const fs = require('fs');
 const { PresentationImporter, SUPPORTED_EXTENSIONS } = require('./electron/presentation-importer');
 const { LocalAudienceServer, loadAppSettings } = require('./electron/local-audience-server');
+const { scanPhysicalFolder } = require('./electron/physical-folder-scan');
+const { createPersistentBibles, BIBLES_STORAGE_KEY } = require('./electron/persistent-bibles');
+const { writeFileAtomic, writeFileAtomicSync, createSerialRunner } = require('./electron/atomic-write');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
 // ejecutables portables y versiones instaladas compartan y conserven el 100% de canciones, biblias y medios.
@@ -28,6 +31,18 @@ function getPersistentDbPaths() {
   } catch (_) {}
   return paths;
 }
+
+// Las Biblias importadas (~90 % del espejo) viven en su propio archivo y solo se escriben cuando cambian
+const persistentBibles = createPersistentBibles({
+  getPaths: () => {
+    const paths = [path.join(app.getPath('userData'), 'capyworship-bibles.json')];
+    try {
+      paths.push(path.join(app.getPath('documents'), 'CapyWorship', 'capyworship-bibles-backup.json'));
+    } catch (_) {}
+    return paths;
+  },
+  getVersion: () => app.getVersion()
+});
 
 function loadPersistentStorageFromDisk() {
   if (cachedDiskStorage !== undefined) {
@@ -69,11 +84,7 @@ function flushPersistentStorageToDiskSync(storageSnapshot) {
 
   for (const filePath of getPersistentDbPaths()) {
     try {
-      const dir = path.dirname(filePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      fs.writeFileSync(filePath, serialized, 'utf8');
+      writeFileAtomicSync(filePath, serialized);
     } catch (err) {
       console.warn('[PersistentDB] No se pudo escribir respaldo en:', filePath, err.message);
     }
@@ -81,8 +92,13 @@ function flushPersistentStorageToDiskSync(storageSnapshot) {
   return true;
 }
 
-async function flushPersistentStorageToDiskAsync(storageSnapshot) {
-  const payloadObj = storageSnapshot || pendingPersistentStorage;
+// Una sola escritura del espejo en vuelo; si llega otro pedido, se ejecuta al terminar (sin solaparse)
+const persistentStorageRunner = createSerialRunner({
+  onError: (err) => console.warn('[PersistentDB] Error de escritura async:', err && err.message)
+});
+
+async function writePendingPersistentStorageAsync() {
+  const payloadObj = pendingPersistentStorage;
   if (!payloadObj || typeof payloadObj !== 'object') return false;
   pendingPersistentStorage = null;
   cachedDiskStorage = payloadObj;
@@ -94,9 +110,7 @@ async function flushPersistentStorageToDiskAsync(storageSnapshot) {
 
   for (const filePath of getPersistentDbPaths()) {
     try {
-      const dir = path.dirname(filePath);
-      await fs.promises.mkdir(dir, { recursive: true });
-      await fs.promises.writeFile(filePath, serialized, 'utf8');
+      await writeFileAtomic(filePath, serialized);
     } catch (err) {
       console.warn('[PersistentDB] No se pudo escribir respaldo async en:', filePath, err.message);
     }
@@ -104,8 +118,20 @@ async function flushPersistentStorageToDiskAsync(storageSnapshot) {
   return true;
 }
 
+function flushPersistentStorageToDiskAsync() {
+  return persistentStorageRunner.request(writePendingPersistentStorageAsync);
+}
+
 function scheduleSavePersistentStorage(storageSnapshot) {
   if (!storageSnapshot || typeof storageSnapshot !== 'object') return;
+  // Migración: mientras no exista el archivo propio de Biblias, conservar la que traiga el espejo anterior
+  // para que el primer snapshot (sin Biblia) no la borre antes de que se escriba su archivo.
+  if (!(BIBLES_STORAGE_KEY in storageSnapshot) && persistentBibles.getLength() < 0) {
+    const previous = loadPersistentStorageFromDisk();
+    if (previous && typeof previous[BIBLES_STORAGE_KEY] === 'string') {
+      storageSnapshot[BIBLES_STORAGE_KEY] = previous[BIBLES_STORAGE_KEY];
+    }
+  }
   pendingPersistentStorage = storageSnapshot;
   cachedDiskStorage = storageSnapshot;
   if (savePersistentDbTimer) clearTimeout(savePersistentDbTimer);
@@ -607,34 +633,11 @@ ipcMain.handle('select-media-files', async () => {
 });
 
 // Physical Disk Folders Real-Time Watching & Synchronization
-const MEDIA_EXT_REGEX = /\.(mp4|webm|mov|avi|mkv|png|jpg|jpeg|gif|webp|svg|bmp)$/i;
-const IMAGE_EXT_REGEX = /\.(png|jpg|jpeg|gif|webp|svg|bmp)$/i;
 const physicalFolderWatchers = new Map();
 
-async function scanPhysicalFolder(folderPath) {
-  try {
-    if (!folderPath) return [];
-    const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
-    const files = [];
-    for (const entry of entries) {
-      if (entry.isFile() && MEDIA_EXT_REGEX.test(entry.name)) {
-        const fullPath = path.join(folderPath, entry.name);
-        const isImg = IMAGE_EXT_REGEX.test(entry.name);
-        files.push({
-          name: entry.name,
-          filePath: fullPath,
-          url: `file:///${fullPath.replace(/\\/g, '/')}`,
-          type: isImg ? 'image/png' : 'video/mp4'
-        });
-      }
-    }
-    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-    return files;
-  } catch (err) {
-    console.warn('[PhysicalFolder] Error scanning folder:', folderPath, err.message);
-    return [];
-  }
-}
+// scanPhysicalFolder (electron/physical-folder-scan.js) devuelve `null` si la carpeta no se pudo leer.
+// Esa condición se informa como `available: false` y nunca como "carpeta vacía".
+const physicalFolderSignature = (files) => (files === null ? '\u0000offline' : files.map(f => f.name).join('|'));
 
 function unwatchPhysicalFolder(folderPath) {
   const existing = physicalFolderWatchers.get(folderPath);
@@ -652,13 +655,10 @@ function unwatchPhysicalFolder(folderPath) {
   }
 }
 
+// Devuelve la lista de archivos, o `null` si la carpeta no está disponible. En ese caso igualmente se deja
+// el sondeo activo para detectar cuando la carpeta/unidad vuelva y sincronizar sin reiniciar la app.
 async function watchPhysicalFolder(folderPath) {
-  if (!folderPath) return [];
-  try {
-    await fs.promises.access(folderPath);
-  } catch {
-    return [];
-  }
+  if (!folderPath) return null;
   unwatchPhysicalFolder(folderPath);
 
   const folderName = path.basename(folderPath) || folderPath;
@@ -670,16 +670,20 @@ async function watchPhysicalFolder(folderPath) {
     isScanning = true;
     try {
       const files = await scanPhysicalFolder(folderPath);
-      const sig = files.map(f => f.name).join('|');
+      const sig = physicalFolderSignature(files);
       if (force || sig !== lastFilesSignature) {
         lastFilesSignature = sig;
+        if (files === null) {
+          console.warn('[PhysicalFolder] Carpeta no disponible, se conservan los medios vinculados:', folderPath);
+        }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('physical-folder-updated', {
             path: folderPath,
             name: folderName,
             folderPath,
             folderName,
-            files
+            available: files !== null,
+            files: files || []
           });
         }
       }
@@ -690,7 +694,7 @@ async function watchPhysicalFolder(folderPath) {
   };
 
   const initialFiles = await scanPhysicalFolder(folderPath);
-  lastFilesSignature = initialFiles.map(f => f.name).join('|');
+  lastFilesSignature = physicalFolderSignature(initialFiles);
 
   let watcher = null;
   const record = { watcher: null, debounceTimer: null, pollInterval: null };
@@ -741,7 +745,8 @@ ipcMain.handle('select-physical-folder', async () => {
     name: folderName,
     folderPath,
     folderName,
-    files
+    available: files !== null,
+    files: files || []
   };
 });
 
@@ -750,22 +755,18 @@ ipcMain.handle('sync-physical-folders', async (event, folderPaths) => {
   const synced = [];
   for (const rawPath of folderPaths) {
     if (!rawPath || typeof rawPath !== 'string') continue;
-    let exists = false;
-    try {
-      await fs.promises.access(rawPath);
-      exists = true;
-    } catch {
-      exists = false;
-    }
     const folderName = path.basename(rawPath) || rawPath;
-    const files = exists ? await watchPhysicalFolder(rawPath) : [];
+    // `null` = no disponible: el renderer conserva biblioteca y cola y marca la carpeta sin conexión
+    const files = await watchPhysicalFolder(rawPath);
+    const exists = files !== null;
     synced.push({
       path: rawPath,
       name: folderName,
       folderPath: rawPath,
       folderName,
       exists,
-      files
+      available: exists,
+      files: files || []
     });
   }
   return synced;
@@ -890,7 +891,17 @@ ipcMain.handle('get-audience-server-info', () => (localAudienceServer ? localAud
 
 // Respaldo Persistente en Disco (Protección Total ante Actualizaciones o Reinstalaciones)
 ipcMain.on('load-persistent-storage-sync', (event) => {
-  event.returnValue = loadPersistentStorageFromDisk();
+  const storage = loadPersistentStorageFromDisk();
+  // Reinyectar las Biblias desde su archivo propio (el espejo general ya no las incluye).
+  // Si no hay archivo propio, se conserva la que traiga un espejo anterior a esta versión.
+  const bibles = persistentBibles.load();
+  event.returnValue = bibles === null ? storage : { ...(storage || {}), [BIBLES_STORAGE_KEY]: bibles };
+});
+ipcMain.handle('persistent-bibles-length', () => persistentBibles.getLength());
+// Restauración de Biblias cuando IndexedDB quedó vacía pero existe el respaldo en disco
+ipcMain.handle('persistent-bibles-load', () => persistentBibles.load());
+ipcMain.on('save-persistent-bibles', (_event, bibles) => {
+  persistentBibles.schedule(bibles);
 });
 ipcMain.on('save-persistent-storage', (_event, storageSnapshot) => {
   scheduleSavePersistentStorage(storageSnapshot);
@@ -945,7 +956,19 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('will-quit', () => {
+let quitFlushDone = false;
+app.on('will-quit', (event) => {
+  // Si hay una escritura asíncrona en vuelo, esperarla (con tope) antes del volcado final síncrono, para que
+  // no se solapen ni una escritura vieja termine después de la nueva.
+  if (!quitFlushDone && (persistentStorageRunner.isBusy() || persistentBibles.hasPending())) {
+    event.preventDefault();
+    const finish = () => { quitFlushDone = true; app.quit(); };
+    Promise.race([
+      Promise.all([persistentStorageRunner.idle(), persistentBibles.idle()]),
+      new Promise((resolve) => setTimeout(resolve, 3000))
+    ]).then(finish, finish);
+    return;
+  }
   if (savePersistentDbTimer) {
     clearTimeout(savePersistentDbTimer);
     savePersistentDbTimer = null;
@@ -953,6 +976,7 @@ app.on('will-quit', () => {
   if (pendingPersistentStorage) {
     flushPersistentStorageToDiskSync();
   }
+  persistentBibles.flushSync();
   if (localAudienceServer) {
     localAudienceServer.stop();
   }

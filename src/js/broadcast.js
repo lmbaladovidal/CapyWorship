@@ -15,13 +15,19 @@ export class BroadcastSync {
     this.stateProvider = null;
     this.eventSource = null;
     this.lastReceivedState = null;
+    // Cada actualización de estado viaja por dos vías redundantes (BroadcastChannel e IPC). Llevan un id de emisor y un
+    // número de secuencia: el receptor procesa la primera copia que llega y descarta la repetida o más antigua.
+    this._senderId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    this._sendSeq = 0;
+    this._seenSenderId = null;
+    this._seenSeq = 0;
+    this.stats = { delivered: 0, duplicatesDropped: 0 };
 
     if (this.channel) {
       this.channel.onmessage = (event) => {
         if (!event.data) return;
         if (event.data.type === "STATE_UPDATE") {
-          this.lastReceivedState = event.data.payload;
-          this.listeners.forEach(fn => fn(event.data.payload));
+          this._dispatchState(event.data.payload);
         } else if (event.data.type === "REQUEST_STATE" && this.isOperator && this.stateProvider) {
           this.sendUpdate(this.stateProvider());
         } else if (event.data.type === "AUDIENCE_PRESENCE") {
@@ -37,8 +43,7 @@ export class BroadcastSync {
     // Electron native IPC listener
     if (typeof window !== "undefined" && window.electronAPI && window.electronAPI.onBroadcastUpdate) {
       this._unsubscribeIpc = window.electronAPI.onBroadcastUpdate((state) => {
-        this.lastReceivedState = state;
-        this.listeners.forEach(fn => fn(state));
+        this._dispatchState(state);
       });
     }
     if (this.isOperator && typeof window !== "undefined" && window.electronAPI && typeof window.electronAPI.onMediaEnded === "function") {
@@ -55,8 +60,7 @@ export class BroadcastSync {
             if (!event || !event.data) return;
             try {
               const state = JSON.parse(event.data);
-              this.lastReceivedState = state;
-              this.listeners.forEach(fn => fn(state));
+              this._dispatchState(state);
             } catch (err) {
               console.warn("[BroadcastSync] Error parseando evento SSE:", err?.message || err);
             }
@@ -73,6 +77,29 @@ export class BroadcastSync {
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener("beforeunload", () => this.close(), { once: true });
     }
+  }
+
+  /**
+   * Entrega un estado recibido a los listeners, salvo que sea una copia repetida o más antigua del mismo emisor.
+   * Los mensajes sin secuencia (emisores antiguos, SSE sin metadatos) se entregan siempre.
+   */
+  _dispatchState(state) {
+    if (state && typeof state === "object" && typeof state.__seq === "number" && state.__sid) {
+      if (state.__sid === this._seenSenderId) {
+        if (state.__seq <= this._seenSeq) {
+          this.stats.duplicatesDropped++;
+          return false;
+        }
+        this._seenSeq = state.__seq;
+      } else {
+        this._seenSenderId = state.__sid;
+        this._seenSeq = state.__seq;
+      }
+    }
+    this.stats.delivered++;
+    this.lastReceivedState = state;
+    this.listeners.forEach(fn => fn(state));
+    return true;
   }
 
   close() {
@@ -129,16 +156,20 @@ export class BroadcastSync {
 
   // Operator sends state updates to all open displays
   sendUpdate(state) {
+    // Copia superficial con el id de emisor y la secuencia (no se muta el estado original)
+    const message = (state && typeof state === "object")
+      ? { ...state, __sid: this._senderId, __seq: ++this._sendSeq }
+      : state;
     try {
       this.channel?.postMessage({
         type: "STATE_UPDATE",
-        payload: state,
+        payload: message,
         timestamp: Date.now()
       });
     } catch (e) {}
 
     if (typeof window !== "undefined" && window.electronAPI && window.electronAPI.sendBroadcast) {
-      window.electronAPI.sendBroadcast(state);
+      window.electronAPI.sendBroadcast(message);
     }
   }
 
