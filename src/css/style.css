@@ -1,5 +1,9 @@
 /* MULTIMEDIOS — Creatividad en Sintonía (Design System & Studio UI) */
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Fira+Code:wght@400;500;600&display=swap');
+/* Fuentes autoalojadas (sin dependencia de Google Fonts en el arranque) */
+@import './fonts/plus-jakarta-sans.css';
+@import './fonts/montserrat.css';
+@import './fonts/inter.css';
+@import './fonts/fira-code.css';
 
 :root {
   /* Strict MULTIMEDIOS Brand Tokens */
@@ -4331,6 +4335,16 @@ textarea::selection,
   border: 1px solid rgba(16, 185, 129, 0.5);
   color: #34d399;
   letter-spacing: 0.3px;
+}
+.folder-item.physical-folder.offline {
+  border-left-color: rgba(245, 158, 11, 0.7);
+  background: rgba(245, 158, 11, 0.06);
+  opacity: 0.75;
+}
+.phys-live-badge.offline {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #fbbf24;
 }
 
 /* ==========================================================================

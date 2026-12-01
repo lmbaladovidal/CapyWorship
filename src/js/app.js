@@ -5,7 +5,9 @@
 import { store, DEFAULT_TEMPLATES, parseAndSplitText } from './state.js';
 import { sync } from './broadcast.js';
 import { stageManager } from './stage-manager.js';
-import { BIBLE_BOOKS, BIBLE_VERSIONS, getAllBibleVersions, getChapterVerses, splitVerseText, fetchAndLoadBibleFromUrl, parseAndAddCustomBible, deleteCustomBible, DEFAULT_SNAPSHOT_BIBLES, fetchAvailableSnapshotBibles, isSnapshotBibleInstalled } from './bible-data.js';
+import { getTimerRemainingSeconds } from './timer-utils.js';
+import { normalizeSearchText as normalizeSearchTextShared, deckMatchesQuery as deckMatchesQueryShared, debounce } from './deck-search.js';
+import { BIBLE_BOOKS, BIBLE_VERSIONS, getAllBibleVersions, getChapterVerses, splitVerseText, fetchAndLoadBibleFromUrl, parseAndAddCustomBible, deleteCustomBible, DEFAULT_SNAPSHOT_BIBLES, fetchAvailableSnapshotBibles, isSnapshotBibleInstalled, whenCustomBiblesReady } from './bible-data.js';
 import { searchSongsOnline } from './song-search.js';
 import { calendarManager } from './calendar-manager.js';
 import { MediaCache } from './media-cache.js';
@@ -30,6 +32,9 @@ class ProPresenterApp {
     this.scriptureQuery = '';
     this.matchedBookSuggestion = null;
     this.isAudienceOpen = false;
+    // Vista previa de video del operador: ON por defecto. Con OFF y la Audiencia abierta se pausa (A4).
+    this.operatorPreviewEnabled = (() => { try { return localStorage.getItem('propresenter_operator_preview') !== 'off'; } catch (_) { return true; } })();
+    this._previewSuspendedApplied = false;
     this.isVideowallOpen = false;
     this.videowallPopup = null;
     this.selectedAudienceDisplayId = (typeof localStorage !== 'undefined' && localStorage.getItem('propresenter_audience_display_id')) || '';
@@ -93,12 +98,23 @@ class ProPresenterApp {
     this.initKeyboardShortcuts();
     this.bindContextMenuEvents();
     this._mediaThumbHydrationPromise = this.initMediaCacheHydration();
+    // Las Biblias importadas se cargan de IndexedDB de forma asíncrona: repintar el panel bíblico cuando estén listas
+    whenCustomBiblesReady().then(() => {
+      this.lastBibleSidebarCacheKey = null;
+      this.lastScriptureCacheKey = null;
+      store.notifyLive();
+    });
     this._physicalFoldersSyncPromise = this.initPhysicalFoldersSync();
 
     // Subscribe to state changes and sync displays
     store.subscribe((state, decks) => {
       this.renderUI(state, decks);
       this.handleResolumeSceneTrigger(state);
+    });
+
+    // El timer corre sin notify() por segundo: el operador solo refresca su etiqueta local
+    stageManager.onTick((remaining) => {
+      if (this.stageTimerEl) this.stageTimerEl.textContent = stageManager.constructor.formatTime(remaining);
     });
 
     // Initial view render
@@ -385,7 +401,7 @@ class ProPresenterApp {
             const now = performance.now();
             if (now - lastBroadcastSeekTs > 80) {
               lastBroadcastSeekTs = now;
-              store.seekActiveMedia(targetTime);
+              store.seekActiveMedia(targetTime, { live: true });
             }
           });
         }
@@ -396,6 +412,12 @@ class ProPresenterApp {
       const activeVid = this.getActiveOperatorVideo();
       const isStageActive = Boolean(store.state.stageMedia?.active && store.state.stageMedia?.mainVideo?.src);
       if (!activeVid || (!isStageActive && (store.state.isMediaCleared || !store.state.activeVideoUrl))) return;
+      if (this.isOperatorPreviewSuspended()) {
+        // El <video> local está pausado a propósito: el estado de pausa lo lleva el store (y la audiencia)
+        store.setMediaPaused(!store.state.isMediaPaused);
+        this.updateMediaTimelineUI();
+        return;
+      }
       const shouldPause = !activeVid.paused;
       if (shouldPause) {
         activeVid.pause();
@@ -426,10 +448,12 @@ class ProPresenterApp {
       const activeVid = this.getActiveOperatorVideo();
       const isStageActive = Boolean(store.state.stageMedia?.active && store.state.stageMedia?.mainVideo?.src);
       if (!activeVid || (!isStageActive && (store.state.isMediaCleared || !store.state.activeVideoUrl))) return;
-      try {
-        activeVid.currentTime = 0;
-        activeVid.play().catch(() => {});
-      } catch (e) {}
+      if (!this.isOperatorPreviewSuspended()) {
+        try {
+          activeVid.currentTime = 0;
+          activeVid.play().catch(() => {});
+        } catch (e) {}
+      }
       store.restartActiveMedia();
       this.updateMediaTimelineUI();
     });
@@ -552,19 +576,24 @@ class ProPresenterApp {
       this.renderMediaDock(store.state);
     };
 
+    const SEARCH_DEBOUNCE_MS = 150;
+    const applyShowsSearchDebounced = debounce(applyShowsSearch, SEARCH_DEBOUNCE_MS);
+    const applyMediaSearchDebounced = debounce(applyMediaSearch, SEARCH_DEBOUNCE_MS);
+
     this.dockSearchInput?.addEventListener('input', (e) => {
       if (this.activeResTab === 'media') {
-        applyMediaSearch(e.target.value, this.dockSearchInput);
+        applyMediaSearchDebounced(e.target.value, this.dockSearchInput);
       } else {
-        applyShowsSearch(e.target.value, this.dockSearchInput);
+        applyShowsSearchDebounced(e.target.value, this.dockSearchInput);
       }
     });
 
     showsLocalSearchInput?.addEventListener('input', (e) => {
-      applyShowsSearch(e.target.value, showsLocalSearchInput);
+      applyShowsSearchDebounced(e.target.value, showsLocalSearchInput);
     });
 
     btnClearShowsSearch?.addEventListener('click', () => {
+      applyShowsSearchDebounced.cancel();
       applyShowsSearch('', null);
       showsLocalSearchInput?.focus();
     });
@@ -577,11 +606,13 @@ class ProPresenterApp {
       this.renderUI(store.state, store.decks);
     };
 
+    const applyProjectSidebarSearchDebounced = debounce(applyProjectSidebarSearch, SEARCH_DEBOUNCE_MS);
     projectSearchInput?.addEventListener('input', (e) => {
-      applyProjectSidebarSearch(e.target.value);
+      applyProjectSidebarSearchDebounced(e.target.value);
     });
 
     btnClearProjectSearch?.addEventListener('click', () => {
+      applyProjectSidebarSearchDebounced.cancel();
       if (projectSearchInput) projectSearchInput.value = '';
       applyProjectSidebarSearch('');
       projectSearchInput?.focus();
@@ -1368,10 +1399,20 @@ class ProPresenterApp {
       const val = parseInt(fadeDurInput.value);
       const badge = document.getElementById('val-fade-duration');
       if (badge) badge.textContent = val + 'ms';
-      store.setFadeDuration(val);
+      store.setFadeDuration(val, { live: true });
+    });
+    // Al soltar: confirmar el valor final (persistencia completa y respaldo en disco)
+    fadeDurInput?.addEventListener('change', () => {
+      store.setFadeDuration(parseInt(fadeDurInput.value));
     });
 
     // 14. Audio Controls (Toggle Mute and Volume Adjustment)
+    document.getElementById('btn-toggle-operator-preview')?.addEventListener('click', () => {
+      this.operatorPreviewEnabled = !this.operatorPreviewEnabled;
+      try { localStorage.setItem('propresenter_operator_preview', this.operatorPreviewEnabled ? 'on' : 'off'); } catch (_) {}
+      this.refreshOperatorPreviewMode();
+    });
+    this.updateOperatorPreviewToggleUI();
     document.getElementById('btn-toggle-video-sound')?.addEventListener('click', () => {
       store.toggleMediaAudio();
       this.updateOperatorAudioMute();
@@ -1390,8 +1431,12 @@ class ProPresenterApp {
       const val = parseInt(videoVolInput.value);
       const badge = document.getElementById('val-video-volume');
       if (badge) badge.textContent = val + '%';
-      store.setMediaAudioVolume(val / 100);
+      store.setMediaAudioVolume(val / 100, { live: true });
       this.updateOperatorAudioMute();
+    });
+    // Al soltar: confirmar el valor final (persistencia completa y respaldo en disco)
+    videoVolInput?.addEventListener('change', () => {
+      store.setMediaAudioVolume(parseInt(videoVolInput.value) / 100);
     });
   }
 
@@ -1552,8 +1597,45 @@ class ProPresenterApp {
     this.renderStageDualView(store.state);
   }
 
+  // La vista previa de video solo se suspende con la opción en OFF y la Audiencia abierta: sin audiencia el
+  // operador es la única salida visible y su propio evento `ended` hace avanzar la cola.
+  isOperatorPreviewSuspended() {
+    return !this.operatorPreviewEnabled && !!this.isAudienceOpen;
+  }
+
+  updateOperatorPreviewToggleUI() {
+    const btn = document.getElementById('btn-toggle-operator-preview');
+    const text = document.getElementById('monitor-preview-text');
+    const icon = document.getElementById('monitor-preview-icon');
+    if (btn) {
+      btn.classList.toggle('active', this.operatorPreviewEnabled);
+      btn.setAttribute('aria-pressed', String(this.operatorPreviewEnabled));
+    }
+    if (text) text.textContent = this.operatorPreviewEnabled ? 'Preview ON' : (this.isOperatorPreviewSuspended() ? 'Preview OFF' : 'Preview OFF (sin Audiencia)');
+    if (icon) icon.innerHTML = iconSvg(this.operatorPreviewEnabled ? 'eye' : 'eye-off', { size: 13 });
+  }
+
+  // Aplica el modo actual a los <video> de la vista previa: pausados en suspensión (se ve el primer fotograma),
+  // reanudados al volver. Ocultarlos con CSS no evita la decodificación; solo pausar la evita.
+  refreshOperatorPreviewMode() {
+    const suspended = this.isOperatorPreviewSuspended();
+    this.updateOperatorPreviewToggleUI();
+    if (suspended === this._previewSuspendedApplied) return;
+    this._previewSuspendedApplied = suspended;
+    const videos = ['operator-video-preview-a', 'operator-video-preview-b'].map(id => document.getElementById(id)).filter(Boolean);
+    videos.forEach(v => { v.autoplay = !suspended; });
+    if (suspended) {
+      videos.forEach(v => v.pause());
+    } else if (!store.state.isMediaPaused) {
+      const active = this.getActiveOperatorVideo();
+      if (active && active.src && active.style.display !== 'none') active.play().catch(() => {});
+    }
+    this.updateMediaTimelineUI();
+  }
+
   updateAudienceStatusUI(isOpen) {
     this.isAudienceOpen = Boolean(isOpen);
+    this.refreshOperatorPreviewMode();
     const btnAud = document.getElementById('btn-open-audience');
     const dotAud = document.getElementById('audience-status-dot');
     const lblAud = document.getElementById('lbl-toggle-audience');
@@ -2077,7 +2159,8 @@ class ProPresenterApp {
     const queueLen = stageActive
       ? (Array.isArray(state.stageMainQueue) ? state.stageMainQueue.length : 0)
       : (Array.isArray(state.mediaQueue) ? state.mediaQueue.length : 0);
-    const isPaused = activeVid ? activeVid.paused : !!state.isMediaPaused;
+    const previewSuspended = this.isOperatorPreviewSuspended();
+    const isPaused = previewSuspended ? !!state.isMediaPaused : (activeVid ? activeVid.paused : !!state.isMediaPaused);
     const isLooping = stageActive ? Boolean(state.stageMainLoop) : (queueLen === 0);
 
     if (iconEl) iconEl.innerHTML = iconSvg('film', { size: 14 });
@@ -2103,6 +2186,19 @@ class ProPresenterApp {
     if (btnPlayPause) btnPlayPause.disabled = false;
     if (btnRestart) btnRestart.disabled = false;
     if (iconPlayPause) iconPlayPause.innerHTML = isPaused ? iconSvg('play', { size: 13 }) : iconSvg('pause', { size: 13 });
+
+    if (previewSuspended) {
+      // La hora real de reproducción la lleva la audiencia: no hay reloj local que mostrar
+      if (curEl) curEl.textContent = '--:--';
+      if (durEl) durEl.textContent = '--:--';
+      if (remEl) remEl.textContent = 'PREVIEW OFF';
+      if (sliderEl) {
+        sliderEl.disabled = true;
+        sliderEl.value = '0';
+        sliderEl.style.setProperty('--timeline-progress', '0%');
+      }
+      return;
+    }
 
     const duration = (activeVid && isFinite(activeVid.duration) && activeVid.duration > 0) ? activeVid.duration : 0;
     const currentTime = (activeVid && isFinite(activeVid.currentTime) && activeVid.currentTime >= 0) ? activeVid.currentTime : 0;
@@ -2131,37 +2227,12 @@ class ProPresenterApp {
   }
 
   normalizeSearchText(str) {
-    if (!str) return '';
-    return String(str)
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .trim();
+    return normalizeSearchTextShared(str);
   }
 
+  // El índice vive fuera del deck (WeakMap en deck-search.js) y se invalida con todo el texto del deck
   deckMatchesQuery(deck, query) {
-    if (!query) return true;
-    if (!deck) return false;
-    const normQuery = this.normalizeSearchText(query);
-    if (!normQuery) return true;
-
-    const terms = normQuery.split(/\s+/).filter(Boolean);
-    const groups = deck.groups || [];
-    const rawSnapshot = `${deck.title}|${deck.category || deck.type}|${groups.length}|${groups[0]?.slides?.[0]?.text || ''}|${groups[groups.length - 1]?.slides?.slice(-1)?.[0]?.text || ''}`;
-
-    if (deck._searchSnapshot !== rawSnapshot || !deck._searchIndex) {
-      const titleNorm = this.normalizeSearchText(deck.title);
-      const catNorm = this.normalizeSearchText(deck.category || deck.type);
-      const lyricsNorm = this.normalizeSearchText(
-        groups
-          .map(g => `${g.name || ''} ${(g.slides || []).map(s => (s.text || '').replace(/<[^>]+>/g, ' ')).join(' ')}`)
-          .join(' ')
-      );
-      deck._searchSnapshot = rawSnapshot;
-      deck._searchIndex = `${titleNorm} ${catNorm} ${lyricsNorm}`;
-    }
-
-    return terms.every(term => deck._searchIndex.includes(term));
+    return deckMatchesQueryShared(deck, query);
   }
 
   initPresentationImportEvents() {
@@ -2795,10 +2866,10 @@ class ProPresenterApp {
     const allCount = (state.mediaLibrary || []).length;
     const physCountsKey = physicalFolders.map(pf => {
       const c = (state.mediaLibrary || []).filter(m => m.physicalFolderPath === pf.path).length;
-      return `${pf.path}:${c}`;
+      return `${pf.path}:${c}${pf.isOffline ? ':off' : ''}`;
     }).join(',');
     const treeCacheKey = `${JSON.stringify(folders)}|${physCountsKey}|${allCount}|${selectedFolder}`;
-    if (cacheKeyProp && this[cacheKeyProp] === treeCacheKey && containerEl.innerHTML.trim()) {
+    if (cacheKeyProp && this[cacheKeyProp] === treeCacheKey && containerEl.childElementCount > 0) {
       return;
     }
     if (cacheKeyProp) this[cacheKeyProp] = treeCacheKey;
@@ -2821,10 +2892,10 @@ class ProPresenterApp {
         const count = (state.mediaLibrary || []).filter(m => m.physicalFolderPath === phys.path).length;
         const isActive = selectedFolder === folderKey;
         return `
-          <div class="folder-item physical-folder ${isActive ? 'active' : ''}" data-folder-name="${this.escapeHtml(folderKey)}" title="Carpeta Física en Tiempo Real: ${this.escapeHtml(phys.path)}">
+          <div class="folder-item physical-folder ${isActive ? 'active' : ''}${phys.isOffline ? ' offline' : ''}" data-folder-name="${this.escapeHtml(folderKey)}" title="Carpeta Física en Tiempo Real: ${this.escapeHtml(phys.path)}">
             <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg('hard-drive', { size: 13, className: 'lucide-icon icon-green' })} ${this.escapeHtml(phys.name)}</span>
             <div style="display: flex; align-items: center; gap: 5px;">
-              <span class="phys-live-badge" title="Sincronizada en tiempo real con el disco">LIVE</span>
+              ${phys.isOffline ? '<span class="phys-live-badge offline" title="Carpeta o unidad no disponible. Se conservan los medios y la cola hasta que vuelva.">SIN CONEXIÓN</span>' : '<span class="phys-live-badge" title="Sincronizada en tiempo real con el disco">LIVE</span>'}
               <span class="count">${count}</span>
             </div>
           </div>
@@ -2909,11 +2980,11 @@ class ProPresenterApp {
     const mainMonLabel = this.getDisplayShortLabel(this.selectedAudienceDisplayId, 'Monitor 2');
     const secMonLabel = this.getDisplayShortLabel(this.selectedVideowallDisplayId, 'Monitor 3');
 
-    const mainGridCacheKey = `${this.stageMainSelectedFolder}|${this.stageMainSearchQuery}|${mainMonLabel}|${mainLib.map(m => `${m.id}:${m.name}:${m.thumbnail ? 1 : 0}`).join('|')}`;
-    const secGridCacheKey = `${this.stageSecondarySelectedFolder}|${this.stageSecondarySearchQuery}|${secMonLabel}|${secLib.map(m => `${m.id}:${m.name}:${m.thumbnail ? 1 : 0}`).join('|')}`;
+    const mainGridCacheKey = `${this.stageMainSelectedFolder}|${this.stageMainSearchQuery}|${mainMonLabel}|${mainLib.map(m => `${m.id}:${m.name}`).join('|')}`;
+    const secGridCacheKey = `${this.stageSecondarySelectedFolder}|${this.stageSecondarySearchQuery}|${secMonLabel}|${secLib.map(m => `${m.id}:${m.name}`).join('|')}`;
 
     // 1. Renderizar Grilla de la Carpeta Seleccionada en Dock Superior (Pantalla Principal)
-    if (this._lastStageMainGridCacheKey !== mainGridCacheKey || !mainGridEl.innerHTML.trim()) {
+    if (this._lastStageMainGridCacheKey !== mainGridCacheKey || mainGridEl.childElementCount === 0) {
       this._lastStageMainGridCacheKey = mainGridCacheKey;
       if (mainLib.length === 0) {
         mainGridEl.innerHTML = `
@@ -3018,10 +3089,11 @@ class ProPresenterApp {
           livePill.remove();
         }
       });
+      this.patchCardThumbnails(mainGridEl, mainLib, { cardSelector: '.stage-video-card', idAttr: 'data-item-id', imgClass: 'stage-card-thumb', fallbackClass: 'stage-card-thumb-fallback' });
     }
 
     // 2. Renderizar Grilla de la Carpeta Seleccionada en Dock Inferior (Pantalla Secundaria / Columnas)
-    if (this._lastStageSecGridCacheKey !== secGridCacheKey || !secGridEl.innerHTML.trim()) {
+    if (this._lastStageSecGridCacheKey !== secGridCacheKey || secGridEl.childElementCount === 0) {
       this._lastStageSecGridCacheKey = secGridCacheKey;
       if (secLib.length === 0) {
         secGridEl.innerHTML = `
@@ -3089,6 +3161,7 @@ class ProPresenterApp {
           livePill.remove();
         }
       });
+      this.patchCardThumbnails(secGridEl, secLib, { cardSelector: '.stage-video-card', idAttr: 'data-item-id', imgClass: 'stage-card-thumb', fallbackClass: 'stage-card-thumb-fallback' });
     }
 
     // 3. Actualizar resumen de barra de acción, barra de cola, botón de Loop y estado del botón "Enviar a pantallas"
@@ -4482,6 +4555,11 @@ class ProPresenterApp {
         const folderPath = payload?.path || payload?.folderPath;
         const folderName = payload?.name || payload?.folderName;
         if (folderPath) {
+          // Carpeta/unidad no disponible: conservar biblioteca y cola, solo marcar sin conexión
+          if (payload.available === false) {
+            store.setPhysicalFolderAvailability(folderPath, false);
+            return;
+          }
           store.syncPhysicalFolderItems(folderPath, folderName, payload.files || []);
           const thumbMap = this._cachedThumbMap || await MediaCache.getAllThumbnailsMap();
           store.hydrateMediaThumbnailsBatch(thumbMap);
@@ -4501,7 +4579,11 @@ class ProPresenterApp {
             const fPath = folderData?.path || folderData?.folderPath;
             const fName = folderData?.name || folderData?.folderName;
             if (fPath) {
-              store.syncPhysicalFolderItems(fPath, fName, folderData.files || [], false);
+              if (folderData.exists === false || folderData.available === false) {
+                store.setPhysicalFolderAvailability(fPath, false, false);
+              } else {
+                store.syncPhysicalFolderItems(fPath, fName, folderData.files || [], false);
+              }
               anySynced = true;
             }
           });
@@ -5131,7 +5213,7 @@ class ProPresenterApp {
     const allCount = state.mediaLibrary.length;
     const physCountsKey = physicalFolders.map(pf => {
       const c = state.mediaLibrary.filter(m => m.physicalFolderPath === pf.path).length;
-      return `${pf.path}:${c}`;
+      return `${pf.path}:${c}${pf.isOffline ? ':off' : ''}`;
     }).join(',');
     const folderCacheKey = JSON.stringify(folders) + '|' + physCountsKey + '|' + allCount + '|' + this.selectedMediaFolder;
 
@@ -5156,10 +5238,10 @@ class ProPresenterApp {
           const count = state.mediaLibrary.filter(m => m.physicalFolderPath === phys.path).length;
           const isActive = this.selectedMediaFolder === folderKey;
           return `
-            <div class="folder-item physical-folder ${isActive ? 'active' : ''}" data-folder-name="${folderKey}" title="Carpeta Física en Tiempo Real: ${phys.path}">
+            <div class="folder-item physical-folder ${isActive ? 'active' : ''}${phys.isOffline ? ' offline' : ''}" data-folder-name="${folderKey}" title="Carpeta Física en Tiempo Real: ${phys.path}">
               <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg('hard-drive', { size: 13, className: 'lucide-icon icon-green' })} ${phys.name}</span>
               <div style="display: flex; align-items: center; gap: 5px;">
-                <span class="phys-live-badge" title="Sincronizada en tiempo real con el disco">LIVE</span>
+                ${phys.isOffline ? '<span class="phys-live-badge offline" title="Carpeta o unidad no disponible. Se conservan los medios y la cola hasta que vuelva.">SIN CONEXIÓN</span>' : '<span class="phys-live-badge" title="Sincronizada en tiempo real con el disco">LIVE</span>'}
                 <span class="count">${count}</span>
                 <button class="btn-delete-phys-folder" data-phys-path="${phys.path}" data-phys-name="${phys.name}" title="Desvincular carpeta física de la lista" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 0 4px; display: inline-flex; align-items: center; opacity: 0.7; transition: opacity 0.2s;">${iconSvg('trash-2', { size: 13, color: '#ef4444' })}</button>
               </div>
@@ -5247,9 +5329,9 @@ class ProPresenterApp {
 
     const mediaQueue = Array.isArray(state.mediaQueue) ? state.mediaQueue : [];
     const queueKeyPart = mediaQueue.map(q => q.queueId + q.id + q.url).join(',');
-    const mediaGridCacheKey = JSON.stringify(filteredMedia.map(m => m.id + m.name + m.url + m.folder + (m.thumbnail ? 'thumb' : 'none'))) + '|' + this.selectedMediaFolder + '|' + this.mediaSearchQuery + '|' + queueKeyPart;
+    const mediaGridCacheKey = JSON.stringify(filteredMedia.map(m => m.id + m.name + m.url + m.folder)) + '|' + this.selectedMediaFolder + '|' + this.mediaSearchQuery + '|' + queueKeyPart;
 
-    if (this.lastMediaGridCacheKey !== mediaGridCacheKey || !this.mediaGridEl.innerHTML.trim()) {
+    if (this.lastMediaGridCacheKey !== mediaGridCacheKey || this.mediaGridEl.childElementCount === 0) {
       this.lastMediaGridCacheKey = mediaGridCacheKey;
 
       if (this.mediaIntersectionObserver) {
@@ -5326,29 +5408,8 @@ class ProPresenterApp {
           `;
         }).join('');
 
-        // Esperar a la hidratación por lotes desde IndexedDB antes de encolar generación de miniaturas nuevas
-        Promise.resolve(this._mediaThumbHydrationPromise).then(() => {
-          filteredMedia.forEach(item => {
-            if (!item.thumbnail && item.url) {
-              const stableKey = item.filePath || item.url || '';
-              MediaCache.getThumbnail(item.id, stableKey).then(cached => {
-                if (cached) {
-                  store.updateMediaItemThumbnail(item.id, cached);
-                } else {
-                  MediaCache.enqueueThumbnailGeneration(item.id, item.url, item.type).then(newThumb => {
-                    const finalThumb = newThumb || MediaCache.getFallbackVideoThumb();
-                    MediaCache.saveThumbnailForItem(item, finalThumb);
-                    if (this._cachedThumbMap) {
-                      this._cachedThumbMap.set(item.id, finalThumb);
-                      if (stableKey) this._cachedThumbMap.set(stableKey, finalThumb);
-                    }
-                    store.updateMediaItemThumbnail(item.id, finalThumb);
-                  }).catch(() => {});
-                }
-              }).catch(() => {});
-            }
-          });
-        });
+        // Pedir las miniaturas que faltan (una sola vez por medio, ver requestMediaThumbnails)
+        this.requestMediaThumbnails(filteredMedia);
 
         // Setup IntersectionObserver for Lazy Media Loading in Grid
         this.mediaIntersectionObserver = new IntersectionObserver((entries) => {
@@ -5430,6 +5491,11 @@ class ProPresenterApp {
       }
     }
 
+    // Miniaturas que llegaron sin reconstruir la grilla
+    else {
+      this.patchCardThumbnails(this.mediaGridEl, filteredMedia, { cardSelector: '.video-card', idAttr: 'data-media-id', imgClass: 'video-card-thumb', fallbackClass: 'video-card-thumb' });
+    }
+
     // 3. Fast CSS active class update without DOM destruction
     this.mediaGridEl.querySelectorAll('.video-card').forEach(card => {
       const url = card.getAttribute('data-video-url');
@@ -5439,6 +5505,88 @@ class ProPresenterApp {
 
     // 4. Render Right-Side Media Queue Panels
     this.renderMediaQueuePanels(state);
+  }
+
+  /**
+   * Pide las miniaturas que faltan. Vive fuera del render y es idempotente: cada medio se pide una sola vez por
+   * sesión (aunque la grilla se reconstruya muchas veces), se consulta primero la caché en memoria y los resultados
+   * se aplican en lotes. Antes, cada miniatura reconstruía la grilla y cada reconstrucción volvía a pedir todas.
+   */
+  requestMediaThumbnails(items) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    if (!this._thumbRequested) this._thumbRequested = new Set();
+    const pending = items.filter(item => item && item.id && item.url && !item.thumbnail && !this._thumbRequested.has(item.id));
+    if (pending.length === 0) return;
+    pending.forEach(item => this._thumbRequested.add(item.id));
+    // Esperar a la hidratación por lotes desde IndexedDB antes de generar miniaturas nuevas
+    Promise.resolve(this._mediaThumbHydrationPromise).then(() => {
+      pending.forEach(item => this.resolveMediaThumbnail(item));
+    });
+  }
+
+  async resolveMediaThumbnail(item) {
+    const stableKey = item.filePath || item.url || '';
+    try {
+      const memo = this._cachedThumbMap;
+      let thumb = memo ? (memo.get(item.id) || (stableKey ? memo.get(stableKey) : null)) : null;
+      if (!thumb) thumb = await MediaCache.getThumbnail(item.id, stableKey);
+      if (!thumb) {
+        // Un pedido en vuelo devuelve la misma promesa: nunca llega un null espurio por duplicado
+        thumb = await MediaCache.enqueueThumbnailGeneration(item.id, item.url, item.type);
+        const generic = !thumb;
+        if (generic) thumb = MediaCache.getFallbackVideoThumb();
+        // La genérica se guarda marcada y caduca (no queda como definitiva)
+        MediaCache.saveThumbnailForItem(item, thumb, { generic });
+      }
+      if (memo) {
+        memo.set(item.id, thumb);
+        if (stableKey) memo.set(stableKey, thumb);
+      }
+      this.queueThumbnailUpdate(item.id, thumb);
+    } catch (err) {
+      this._thumbRequested.delete(item.id);
+    }
+  }
+
+  // Junta las miniaturas que van llegando y refresca la UI una sola vez por lote
+  queueThumbnailUpdate(id, thumb) {
+    if (!this._thumbUpdates) this._thumbUpdates = new Map();
+    this._thumbUpdates.set(id, thumb);
+    if (this._thumbUpdateTimer) return;
+    this._thumbUpdateTimer = setTimeout(() => {
+      this._thumbUpdateTimer = null;
+      const batch = this._thumbUpdates;
+      this._thumbUpdates = new Map();
+      store.updateMediaItemThumbnailsBatch(batch);
+    }, 120);
+  }
+
+  // Aplica en el lugar la miniatura de las tarjetas ya pintadas, sin reconstruir la grilla
+  patchCardThumbnails(gridEl, items, { cardSelector, idAttr, imgClass, fallbackClass }) {
+    if (!gridEl || !Array.isArray(items) || items.length === 0) return;
+    let cards = null;
+    for (const item of items) {
+      if (!item || !item.thumbnail) continue;
+      if (!cards) {
+        cards = new Map();
+        gridEl.querySelectorAll(cardSelector).forEach(card => cards.set(card.getAttribute(idAttr), card));
+      }
+      const card = cards.get(item.id);
+      if (!card || card._thumb === item.thumbnail) continue;
+      const el = card.querySelector(`.${imgClass}, .${fallbackClass}`);
+      if (!el) continue;
+      if (el.tagName === 'IMG') {
+        if (el.getAttribute('src') !== item.thumbnail) el.src = item.thumbnail;
+      } else {
+        const img = document.createElement('img');
+        img.className = imgClass;
+        img.alt = item.name || '';
+        img.loading = 'lazy';
+        img.src = item.thumbnail;
+        el.replaceWith(img);
+      }
+      card._thumb = item.thumbnail;
+    }
   }
 
   renderMediaQueuePanels(state) {
@@ -7101,6 +7249,9 @@ class ProPresenterApp {
       bgB.playbackRate = playbackRate;
       bgA.loop = shouldLoop;
       bgB.loop = shouldLoop;
+      // `autoplay` también arrancaría la reproducción al asignar src
+      bgA.autoplay = !this.isOperatorPreviewSuspended();
+      bgB.autoplay = !this.isOperatorPreviewSuspended();
 
       const shouldClearOperatorPreview = stageActive
         ? !targetOperatorMediaUrl
@@ -7208,7 +7359,7 @@ class ProPresenterApp {
           if (mediaMode === 'cut') {
             performOperatorFade();
           }
-          const playPromise = incomingMedia.video.play();
+          const playPromise = this.isOperatorPreviewSuspended() ? undefined : incomingMedia.video.play();
           if (playPromise !== undefined) {
             playPromise
               .then(() => {
@@ -7335,7 +7486,8 @@ class ProPresenterApp {
     const opLtTitle = document.getElementById('operator-lower-third-title');
     const opLtSub = document.getElementById('operator-lower-third-subtitle');
     if (opLtBanner) {
-      if (!isStageModePlaying && !state.isOverlayCleared && state.isLowerThirdActive) {
+      // Igual que audience.html: el tercio inferior convive con la combinación de fondos (stageMedia)
+      if (!state.isOverlayCleared && state.isLowerThirdActive) {
         if (opLtTitle) opLtTitle.textContent = state.lowerThirdText || "";
         if (opLtSub) opLtSub.textContent = state.lowerThirdSubtext || "";
         opLtBanner.style.transform = 'translateX(0)';
@@ -7351,7 +7503,7 @@ class ProPresenterApp {
       : (state.liveSlideNotes || state.liveText || (state.liveSlideImage ? "Diapositiva en proyección" : "--"));
     this.stageCurrentEl.textContent = liveStageSummary;
     this.stageNextEl.textContent = "SIGUIENTE: " + (state.nextText || "--");
-    this.stageTimerEl.textContent = stageManager.constructor.formatTime(state.timerValue);
+    this.stageTimerEl.textContent = stageManager.constructor.formatTime(getTimerRemainingSeconds(state));
     if (this.btnTimerToggle) {
       this.btnTimerToggle.innerHTML = state.timerRunning
         ? `${iconSvg('pause', { size: 12 })} <span>Pausar</span>`

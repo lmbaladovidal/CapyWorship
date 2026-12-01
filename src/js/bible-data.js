@@ -1,3 +1,4 @@
+import { isBibleStoreAvailable, loadAllBibles, putBible, deleteBible, verifyBibleStored } from './bible-store.js';
 /**
  * ProPresenter AI Studio - Bible Canon & Verses Database
  */
@@ -168,19 +169,155 @@ const POPULAR_PASSAGES = {
 export const CUSTOM_BIBLES = {};
 let _customBiblesLoaded = false;
 
-export function ensureCustomBiblesLoaded() {
-  if (_customBiblesLoaded) return;
-  _customBiblesLoaded = true;
+const BIBLES_LS_KEY = "propresenter_custom_bibles"; // clave heredada (un único valor con todas las Biblias)
+let _storageMode = "localStorage";                  // "indexedDB" cuando está disponible (un registro por Biblia)
+let _initDone = false;
+let _backupPending = false;
+const _deletedIds = new Set();
+let _resolveReady;
+const _ready = new Promise((resolve) => { _resolveReady = resolve; });
+
+/** Se resuelve cuando las Biblias guardadas ya están en memoria (de inmediato si no se usa IndexedDB). */
+export function whenCustomBiblesReady() {
+  return _ready;
+}
+
+function loadLegacyFromLocalStorage() {
   try {
     if (typeof localStorage === "undefined") return;
-    const saved = localStorage.getItem("propresenter_custom_bibles");
+    const saved = localStorage.getItem(BIBLES_LS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      Object.assign(CUSTOM_BIBLES, parsed);
+      for (const [id, bible] of Object.entries(parsed)) {
+        if (!(id in CUSTOM_BIBLES) && !_deletedIds.has(id)) CUSTOM_BIBLES[id] = bible;
+      }
     }
   } catch (e) {
     console.error("No se pudieron cargar las biblias guardadas:", e);
   }
+}
+
+function writeLegacyLocalStorage() {
+  try {
+    const serialized = JSON.stringify(CUSTOM_BIBLES);
+    localStorage.setItem(BIBLES_LS_KEY, serialized);
+    return serialized;
+  } catch (e) {
+    console.error("Límite de almacenamiento alcanzado al guardar biblias:", e);
+    return null;
+  }
+}
+
+// Respaldo en disco (archivo propio de Biblias, ver electron/persistent-bibles.js). Solo se escribe al agregar o
+// borrar, y nunca antes de terminar de cargar: un borrado temprano no debe sobrescribir el respaldo con una lista incompleta.
+function backupBiblesToDisk(serialized) {
+  if (typeof window === "undefined" || !window.electronAPI || typeof window.electronAPI.savePersistentBibles !== "function") return;
+  if (!_initDone) { _backupPending = true; return; }
+  try {
+    window.electronAPI.savePersistentBibles(serialized || JSON.stringify(CUSTOM_BIBLES));
+  } catch (e) {
+    console.error("No se pudo solicitar el respaldo de biblias:", e);
+  }
+}
+
+function persistBibleAdded(bible) {
+  if (_storageMode === "indexedDB") {
+    putBible(bible)
+      .then(() => backupBiblesToDisk())
+      .catch((err) => {
+        console.error("IndexedDB no pudo guardar la Biblia; se usa localStorage:", err);
+        const serialized = writeLegacyLocalStorage();
+        if (serialized) backupBiblesToDisk(serialized);
+      });
+    return;
+  }
+  const serialized = writeLegacyLocalStorage();
+  if (serialized) backupBiblesToDisk(serialized);
+}
+
+function persistBibleDeleted(id) {
+  if (_storageMode === "indexedDB") {
+    _deletedIds.add(id);
+    deleteBible(id)
+      .then(() => backupBiblesToDisk())
+      .catch((err) => console.error("IndexedDB no pudo borrar la Biblia:", err));
+    return;
+  }
+  const serialized = writeLegacyLocalStorage();
+  if (serialized) backupBiblesToDisk(serialized);
+}
+
+async function initCustomBiblesFromIndexedDb() {
+  try {
+    // 1. Lo guardado en IndexedDB (sin pisar lo importado mientras tanto ni lo borrado)
+    const stored = await loadAllBibles();
+    for (const [id, bible] of Object.entries(stored)) {
+      if (!(id in CUSTOM_BIBLES) && !_deletedIds.has(id)) CUSTOM_BIBLES[id] = bible;
+    }
+
+    // 2. Migración de la clave heredada de localStorage: copiar, VERIFICAR y recién entonces borrarla
+    let migrated = 0;
+    const legacyRaw = typeof localStorage !== "undefined" ? localStorage.getItem(BIBLES_LS_KEY) : null;
+    if (legacyRaw) {
+      let legacy = null;
+      try { legacy = JSON.parse(legacyRaw); } catch (e) { console.error("Biblias heredadas ilegibles; se conservan sin tocar:", e); }
+      if (legacy && typeof legacy === "object") {
+        let allSafe = true;
+        for (const [id, bible] of Object.entries(legacy)) {
+          if (_deletedIds.has(id)) continue;
+          if (!(id in CUSTOM_BIBLES)) CUSTOM_BIBLES[id] = bible; // disponible ya en esta sesión
+          if (stored[id]) continue;                               // ya estaba en IndexedDB
+          try {
+            await putBible(bible);
+            if (await verifyBibleStored(bible)) migrated++; else allSafe = false;
+          } catch (err) {
+            allSafe = false;
+            console.error(`No se pudo migrar la Biblia ${id} a IndexedDB:`, err);
+          }
+        }
+        if (allSafe) localStorage.removeItem(BIBLES_LS_KEY);
+      }
+    }
+
+    // 3. Sin nada en IndexedDB ni en localStorage: restaurar desde el respaldo en disco (si existe)
+    if (Object.keys(CUSTOM_BIBLES).length === 0 && typeof window !== "undefined" && window.electronAPI && typeof window.electronAPI.loadPersistentBibles === "function") {
+      try {
+        const raw = await window.electronAPI.loadPersistentBibles();
+        const backup = raw ? JSON.parse(raw) : null;
+        if (backup && typeof backup === "object") {
+          for (const [id, bible] of Object.entries(backup)) {
+            if (_deletedIds.has(id)) continue;
+            CUSTOM_BIBLES[id] = bible;
+            try { await putBible(bible); } catch (err) { console.error(`No se pudo restaurar la Biblia ${id}:`, err); }
+          }
+        }
+      } catch (err) {
+        console.error("No se pudo restaurar el respaldo de Biblias:", err);
+      }
+    }
+    if (migrated > 0) _backupPending = true; // el respaldo en disco debe reflejar el contenido migrado
+  } catch (err) {
+    console.error("IndexedDB de Biblias no disponible; se usa localStorage:", err);
+    _storageMode = "localStorage";
+    loadLegacyFromLocalStorage();
+  } finally {
+    _initDone = true;
+    if (_backupPending) { _backupPending = false; backupBiblesToDisk(); }
+    _resolveReady();
+  }
+}
+
+export function ensureCustomBiblesLoaded() {
+  if (_customBiblesLoaded) return;
+  _customBiblesLoaded = true;
+  if (isBibleStoreAvailable()) {
+    _storageMode = "indexedDB";
+    initCustomBiblesFromIndexedDb();
+    return;
+  }
+  loadLegacyFromLocalStorage();
+  _initDone = true;
+  _resolveReady();
 }
 
 if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
@@ -282,14 +419,7 @@ export function deleteCustomBible(versionId) {
   ensureCustomBiblesLoaded();
   if (CUSTOM_BIBLES[versionId]) {
     delete CUSTOM_BIBLES[versionId];
-    try {
-      localStorage.setItem("propresenter_custom_bibles", JSON.stringify(CUSTOM_BIBLES));
-      if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.savePersistentStorageSnapshot === 'function') {
-        window.electronAPI.savePersistentStorageSnapshot();
-      }
-    } catch (e) {
-      console.error("Error al actualizar biblias en localStorage:", e);
-    }
+    persistBibleDeleted(versionId);
     return true;
   }
   return false;
@@ -350,15 +480,8 @@ export function parseAndAddCustomBible(jsonData, sourceUrl = '') {
   };
 
   CUSTOM_BIBLES[versionId] = customBibleObj;
-
-  try {
-    localStorage.setItem("propresenter_custom_bibles", JSON.stringify(CUSTOM_BIBLES));
-    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.savePersistentStorageSnapshot === 'function') {
-      window.electronAPI.savePersistentStorageSnapshot();
-    }
-  } catch (e) {
-    console.error("Límite de almacenamiento alcanzado al guardar biblia personalizada:", e);
-  }
+  _deletedIds.delete(versionId);
+  persistBibleAdded(customBibleObj);
 
   return customBibleObj;
 }

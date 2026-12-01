@@ -1,4 +1,5 @@
 import { sync } from './broadcast.js';
+import { stripLegacySearchFields } from './deck-search.js';
 import { MediaCache } from './media-cache.js';
 
 export const SECTION_DEFINITIONS = [
@@ -371,11 +372,33 @@ export const DEFAULT_SCRIPTURE_TEMPLATES = [
 const getStorageItem = (key) => (typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null);
 const setStorageItem = (key, val) => (typeof localStorage !== 'undefined' ? localStorage.setItem(key, val) : null);
 
+// Hash de 53 bits (cyrb53) para derivar IDs estables a partir de la ruta de un archivo
+function hashString53(str) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+// ID estable de un medio de carpeta física: el mismo archivo conserva su ID aunque salga y vuelva a la biblioteca
+function buildPhysicalMediaId(filePathOrUrl) {
+  const key = String(filePathOrUrl || '').replace(/\\/g, '/').toLowerCase();
+  return "phys-media-" + hashString53(key).toString(36);
+}
+
 export class Store {
   constructor() {
     // Persistent Decks & Project Items
     const savedDecks = getStorageItem("propresenter_decks");
     this.decks = savedDecks ? JSON.parse(savedDecks) : JSON.parse(JSON.stringify(DEFAULT_DECKS));
+    // Versiones anteriores guardaban el índice de búsqueda dentro de cada deck (+78 % de tamaño): desaparece al guardar
+    stripLegacySearchFields(this.decks);
 
     const savedProjectIds = getStorageItem("propresenter_project_deck_ids");
     this.projectDeckIds = savedProjectIds ? JSON.parse(savedProjectIds) : this.decks.map(d => d.id);
@@ -477,6 +500,7 @@ export class Store {
       stageMessage: "",
       timerValue: 600,
       timerRunning: false,
+      timerEndsAt: null, // epoch (ms) de fin cuando timerRunning=true; cada ventana calcula el restante localmente
 
       // Stage Dual Video Player Module (Main Screen + Videowall)
       stageMainLibrary: savedStageMainLib ? JSON.parse(savedStageMainLib) : [],
@@ -562,46 +586,87 @@ export class Store {
     return projectionState;
   }
 
+  /**
+   * Notificación completa: proyección + render + persistencia (localStorage y respaldo en disco).
+   * Usar tras cambios de datos que deben sobrevivir al cierre de la app.
+   */
   notify() {
-    this.listeners.forEach(fn => fn(this.state, this.decks));
+    this.notifyLive();
+    // Persistencia, aislada clave por clave (un error de cuota o de serialización no bloquea el resto).
+    this.persistState();
+  }
 
-    // Persistir en localStorage sin duplicar miniaturas Base64 pesadas (que viven en IndexedDB)
-    const lightMediaLib = Array.isArray(this.state.mediaLibrary)
-      ? this.state.mediaLibrary.map(({ thumbnail, ...rest }) => rest)
-      : [];
-    const lightStageMainLib = Array.isArray(this.state.stageMainLibrary)
-      ? this.state.stageMainLibrary.map(({ thumbnail, ...rest }) => rest)
-      : [];
-    const lightStageSecLib = Array.isArray(this.state.stageSecondaryLibrary)
-      ? this.state.stageSecondaryLibrary.map(({ thumbnail, ...rest }) => rest)
-      : [];
-
-    setStorageItem("propresenter_decks", JSON.stringify(this.decks));
-    setStorageItem("propresenter_media_library", JSON.stringify(lightMediaLib));
-    setStorageItem("propresenter_stage_main_library", JSON.stringify(lightStageMainLib));
-    setStorageItem("propresenter_stage_secondary_library", JSON.stringify(lightStageSecLib));
-    setStorageItem("propresenter_media_folders", JSON.stringify(this.state.mediaFolders));
-    setStorageItem("propresenter_physical_media_folders", JSON.stringify(this.state.physicalMediaFolders || []));
-    setStorageItem("propresenter_media_queue", JSON.stringify(this.state.mediaQueue || []));
-    setStorageItem("propresenter_templates", JSON.stringify(this.templates));
-    setStorageItem("propresenter_active_template", this.activeTemplateId);
-    setStorageItem("propresenter_scripture_templates", JSON.stringify(this.scriptureTemplates));
-    setStorageItem("propresenter_active_scripture_template", this.activeScriptureTemplateId);
-    setStorageItem("propresenter_text_trans", this.state.textTransition);
-    setStorageItem("propresenter_media_trans", this.state.mediaTransition);
-    setStorageItem("propresenter_fade_duration", this.state.fadeDuration);
-    setStorageItem("propresenter_media_audio_muted", String(this.state.isMediaAudioMuted));
-    setStorageItem("propresenter_media_audio_volume", String(this.state.mediaAudioVolume));
-    setStorageItem("propresenter_force_transparent_bg", String(!!this.state.forceTransparentBackground));
-    setStorageItem("freepresenter_videowall_image_mode", this.state.videowallImageMode || "sticky");
-    setStorageItem("propresenter_stage_main_loop", String(!!this.state.stageMainLoop));
-
-    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.savePersistentStorageSnapshot === 'function') {
-      window.electronAPI.savePersistentStorageSnapshot();
+  /**
+   * Notificación "en vivo": proyección + render, SIN persistir ni pedir el respaldo en disco.
+   * Para cambios continuos de alta frecuencia (arrastre de sliders, scrub de video) donde el valor
+   * final se confirma luego con notify(). Mismo aislamiento de errores que notify().
+   */
+  notifyLive() {
+    // 1. Proyección primero: la audiencia/stage no debe esperar al render ni a la persistencia,
+    //    ni quedar sin actualizarse si alguno de ellos falla.
+    try {
+      sync.sendUpdate(this.getProjectionPayload());
+    } catch (err) {
+      console.error("[Store.notify] Error transmitiendo el estado a Audiencia/Stage:", err);
     }
 
-    // Transmit lightweight projection state to Audience and Stage displays via Broadcast & IPC
-    sync.sendUpdate(this.getProjectionPayload());
+    // 2. Render del operador y demás suscriptores, aislados entre sí.
+    this._runListeners();
+  }
+
+  _runListeners() {
+    this.listeners.slice().forEach(fn => {
+      try {
+        fn(this.state, this.decks);
+      } catch (err) {
+        console.error("[Store.notify] Error en un suscriptor del store:", err);
+      }
+    });
+  }
+
+  persistState() {
+    // Persistir en localStorage sin duplicar miniaturas Base64 pesadas (que viven en IndexedDB)
+    const stripThumbnails = (lib) => Array.isArray(lib)
+      ? lib.map(({ thumbnail, ...rest }) => rest)
+      : [];
+
+    const entries = [
+      ["propresenter_decks", () => JSON.stringify(this.decks)],
+      ["propresenter_media_library", () => JSON.stringify(stripThumbnails(this.state.mediaLibrary))],
+      ["propresenter_stage_main_library", () => JSON.stringify(stripThumbnails(this.state.stageMainLibrary))],
+      ["propresenter_stage_secondary_library", () => JSON.stringify(stripThumbnails(this.state.stageSecondaryLibrary))],
+      ["propresenter_media_folders", () => JSON.stringify(this.state.mediaFolders)],
+      ["propresenter_physical_media_folders", () => JSON.stringify(this.state.physicalMediaFolders || [])],
+      ["propresenter_media_queue", () => JSON.stringify(this.state.mediaQueue || [])],
+      ["propresenter_templates", () => JSON.stringify(this.templates)],
+      ["propresenter_active_template", () => this.activeTemplateId],
+      ["propresenter_scripture_templates", () => JSON.stringify(this.scriptureTemplates)],
+      ["propresenter_active_scripture_template", () => this.activeScriptureTemplateId],
+      ["propresenter_text_trans", () => this.state.textTransition],
+      ["propresenter_media_trans", () => this.state.mediaTransition],
+      ["propresenter_fade_duration", () => this.state.fadeDuration],
+      ["propresenter_media_audio_muted", () => String(this.state.isMediaAudioMuted)],
+      ["propresenter_media_audio_volume", () => String(this.state.mediaAudioVolume)],
+      ["propresenter_force_transparent_bg", () => String(!!this.state.forceTransparentBackground)],
+      ["freepresenter_videowall_image_mode", () => this.state.videowallImageMode || "sticky"],
+      ["propresenter_stage_main_loop", () => String(!!this.state.stageMainLoop)]
+    ];
+
+    for (const [key, getValue] of entries) {
+      try {
+        setStorageItem(key, getValue());
+      } catch (err) {
+        console.error(`[Store.persistState] No se pudo persistir "${key}":`, err);
+      }
+    }
+
+    try {
+      if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.savePersistentStorageSnapshot === 'function') {
+        window.electronAPI.savePersistentStorageSnapshot();
+      }
+    } catch (err) {
+      console.error("[Store.persistState] No se pudo solicitar el respaldo en disco:", err);
+    }
   }
 
   setVideowallImageMode(mode) {
@@ -636,11 +701,13 @@ export class Store {
     this.notify();
   }
 
-  setMediaAudioVolume(volume) {
+  // { live: true } = valor intermedio de un arrastre: se actualiza proyección y UI sin persistir todo el store.
+  // La clave propia se escribe igual (barato); el cierre del gesto debe llamar sin `live` para confirmar.
+  setMediaAudioVolume(volume, { live = false } = {}) {
     const clamped = Math.max(0, Math.min(1, parseFloat(volume) || 0));
     this.state.mediaAudioVolume = clamped;
     setStorageItem("propresenter_media_audio_volume", String(clamped));
-    this.notify();
+    if (live) this.notifyLive(); else this.notify();
   }
 
   setMediaPlaybackRate(rate) {
@@ -662,9 +729,14 @@ export class Store {
     this.notify();
   }
 
-  setFadeDuration(duration) {
+  setFadeDuration(duration, { live = false } = {}) {
     this.state.fadeDuration = parseInt(duration) || 250;
-    this.notify();
+    if (live) {
+      setStorageItem("propresenter_fade_duration", this.state.fadeDuration);
+      this.notifyLive();
+    } else {
+      this.notify();
+    }
   }
 
   setScriptureSettings(settings) {
@@ -1624,6 +1696,14 @@ export class Store {
       }
     });
 
+    // La carpeta se leyó correctamente: ya no está sin conexión
+    if (physRecord) delete physRecord.isOffline;
+    this.state.mediaLibrary.forEach(item => {
+      if (item.isOffline && (item.physicalFolder === normalizedPath || item.physicalFolderPath === normalizedPath || item.folder === folderTag)) {
+        delete item.isOffline;
+      }
+    });
+
     // Remove items from this physical folder that were deleted on disk
     this.state.mediaLibrary = this.state.mediaLibrary.filter(item => {
       const belongsToFolder = item.physicalFolder === normalizedPath || item.physicalFolderPath === normalizedPath || item.folder === folderTag;
@@ -1641,8 +1721,10 @@ export class Store {
       const existingItem = (f.filePath && existingByPathOrUrl.get(f.filePath)) || (fileUrl && existingByPathOrUrl.get(fileUrl));
       if (!existingItem && fileUrl) {
         const isImg = (f.type && f.type.startsWith('image/')) || !!(f.name && f.name.match(/\.(png|jpg|jpeg|gif|webp|svg|bmp)$/i));
+        let newId = buildPhysicalMediaId(f.filePath || fileUrl);
+        if (this.state.mediaLibrary.some(m => m.id === newId)) newId += "-" + idx;
         this.state.mediaLibrary.push({
-          id: "phys-media-" + Date.now() + "-" + idx + "-" + Math.random().toString(36).substr(2, 4),
+          id: newId,
           name: f.name || fileUrl.split('/').pop() || "Medio de Disco",
           url: fileUrl,
           filePath: f.filePath || "",
@@ -1666,6 +1748,35 @@ export class Store {
     if (shouldNotify) {
       this.notify();
     }
+  }
+
+  /**
+   * Marca una carpeta física (y sus medios) como disponible o sin conexión, sin tocar la biblioteca ni la cola.
+   * Se usa cuando el disco no pudo leerse (unidad desconectada, carpeta renombrada, error transitorio).
+   * Devuelve true si hubo un cambio.
+   */
+  setPhysicalFolderAvailability(folderPath, available, shouldNotify = true) {
+    if (!folderPath || typeof folderPath !== "string") return false;
+    const normalizedPath = folderPath.trim();
+    const folderTag = `phys:${normalizedPath}`;
+    const offline = !available;
+    let changed = false;
+
+    const physRecord = (this.state.physicalMediaFolders || []).find(f => f.path === normalizedPath);
+    if (physRecord && !!physRecord.isOffline !== offline) {
+      if (offline) physRecord.isOffline = true; else delete physRecord.isOffline;
+      changed = true;
+    }
+    this.state.mediaLibrary.forEach(item => {
+      const belongsToFolder = item.physicalFolder === normalizedPath || item.physicalFolderPath === normalizedPath || item.folder === folderTag;
+      if (belongsToFolder && !!item.isOffline !== offline) {
+        if (offline) item.isOffline = true; else delete item.isOffline;
+        changed = true;
+      }
+    });
+
+    if (changed && shouldNotify) this.notify();
+    return changed;
   }
 
   removePhysicalMediaFolder(folderPath) {
@@ -1750,6 +1861,23 @@ export class Store {
       // Solo refrescar UI sin reescribir todo localStorage por cada miniatura
       this.listeners.forEach(fn => fn(this.state, this.decks));
     }
+  }
+
+  // Aplica varias miniaturas de una vez (Map id -> dataUrl) y refresca la UI una sola vez.
+  // Como updateMediaItemThumbnail, no persiste ni difunde: las miniaturas viven en IndexedDB y no viajan en la proyección.
+  updateMediaItemThumbnailsBatch(thumbById) {
+    if (!(thumbById instanceof Map) || thumbById.size === 0) return 0;
+    const byId = new Map(this.state.mediaLibrary.map(m => [m.id, m]));
+    let changed = 0;
+    thumbById.forEach((thumbnail, id) => {
+      const target = byId.get(id);
+      if (target && thumbnail && target.thumbnail !== thumbnail) {
+        target.thumbnail = thumbnail;
+        changed++;
+      }
+    });
+    if (changed > 0) this._runListeners();
+    return changed;
   }
 
   hydrateMediaThumbnailsBatch(thumbMap) {
@@ -1839,7 +1967,7 @@ export class Store {
     return this.setMediaPaused(!this.state.isMediaPaused);
   }
 
-  seekActiveMedia(timeSeconds) {
+  seekActiveMedia(timeSeconds, { live = false } = {}) {
     const targetTime = Math.max(0, Number(timeSeconds) || 0);
     const cmd = {
       id: "cmd-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -1849,7 +1977,7 @@ export class Store {
     };
     this.state.mediaPlaybackCommand = cmd;
     sync.sendMediaCommand(cmd);
-    this.notify();
+    if (live) this.notifyLive(); else this.notify();
     return targetTime;
   }
 
