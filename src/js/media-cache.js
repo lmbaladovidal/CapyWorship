@@ -6,6 +6,22 @@
 const DB_NAME = 'FreePresenterMediaDB';
 const DB_VERSION = 1;
 
+// Una miniatura genérica (video remoto bloqueado por CORS o archivo ilegible) se guarda marcada y caduca:
+// pasado este tiempo se vuelve a intentar generar la real en vez de quedar como definitiva.
+const GENERIC_THUMB_TTL_MS = 24 * 60 * 60 * 1000;
+
+function isGenericDataUrl(dataUrl) {
+  return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/svg');
+}
+
+// Fila de IndexedDB utilizable: tiene miniatura y, si es genérica, todavía no caducó
+function isUsableThumbRow(row, now = Date.now()) {
+  if (!row || !row.id || !row.dataUrl) return false;
+  const generic = row.generic === true || isGenericDataUrl(row.dataUrl);
+  if (!generic) return true;
+  return now - (Number(row.updatedAt) || 0) <= GENERIC_THUMB_TTL_MS;
+}
+
 let dbPromise = null;
 
 function getDB() {
@@ -38,21 +54,24 @@ export class MediaCache {
   static _thumbQueue = [];
   static _activeWorkers = 0;
   static _maxConcurrency = 2;
-  static _inFlightIds = new Set();
+  static _inFlight = new Map(); // id -> Promise de la generación en curso o encolada
 
   /**
-   * Encola la generación de una miniatura con concurrencia limitada (máx. 2 decodificadores simultáneos)
-   * y deduplicación de tareas en vuelo para no saturar WebMediaPlayer en Chromium.
+   * Encola la generación de una miniatura con concurrencia limitada (máx. 2 decodificadores simultáneos).
+   * Un pedido para un id que ya está en vuelo devuelve la MISMA promesa: quien lo pide recibe el resultado real
+   * y no un `null` que se interprete como fallo (y termine guardando una miniatura genérica).
    */
   static enqueueThumbnailGeneration(id, fileOrUrl, type = '') {
     if (!id || !fileOrUrl) return Promise.resolve(null);
-    if (this._inFlightIds.has(id)) return Promise.resolve(null);
-    this._inFlightIds.add(id);
+    const existing = this._inFlight.get(id);
+    if (existing) return existing;
 
-    return new Promise((resolve) => {
+    const promise = new Promise((resolve) => {
       this._thumbQueue.push({ id, fileOrUrl, type, resolve });
       this._processThumbQueue();
     });
+    this._inFlight.set(id, promise);
+    return promise;
   }
 
   static _processThumbQueue() {
@@ -60,11 +79,12 @@ export class MediaCache {
       const task = this._thumbQueue.shift();
       this._activeWorkers++;
       this.generateThumbnail(task.fileOrUrl, task.type)
-        .then((res) => task.resolve(res))
-        .catch(() => task.resolve(null))
-        .finally(() => {
-          this._inFlightIds.delete(task.id);
+        .catch(() => null)
+        .then((res) => {
+          // Liberar el registro antes de resolver: un pedido posterior no debe recibir una promesa ya terminada
+          this._inFlight.delete(task.id);
           this._activeWorkers--;
+          task.resolve(res);
           this._processThumbQueue();
         });
     }
@@ -92,8 +112,9 @@ export class MediaCache {
         const req = tx.objectStore('thumbnails').getAll();
         req.onsuccess = () => {
           const rows = Array.isArray(req.result) ? req.result : [];
+          const now = Date.now();
           rows.forEach(row => {
-            if (row && row.id && row.dataUrl) {
+            if (isUsableThumbRow(row, now)) {
               map.set(row.id, row.dataUrl);
             }
           });
@@ -121,7 +142,7 @@ export class MediaCache {
     }
   }
 
-  static async saveThumbnailForItem(item, dataUrl) {
+  static async saveThumbnailForItem(item, dataUrl, { generic = false } = {}) {
     if (!item || !dataUrl) return;
     const stableKey = item.filePath || item.url || '';
     try {
@@ -129,9 +150,10 @@ export class MediaCache {
       if (!db) return;
       const tx = db.transaction('thumbnails', 'readwrite');
       const store = tx.objectStore('thumbnails');
-      if (item.id) store.put({ id: item.id, dataUrl, updatedAt: Date.now() });
+      const row = (id) => (generic ? { id, dataUrl, generic: true, updatedAt: Date.now() } : { id, dataUrl, updatedAt: Date.now() });
+      if (item.id) store.put(row(item.id));
       if (stableKey && stableKey !== item.id) {
-        store.put({ id: stableKey, dataUrl, updatedAt: Date.now() });
+        store.put(row(stableKey));
       }
     } catch (e) {
       console.warn('Error guardando miniatura en IndexedDB:', e);
@@ -150,7 +172,7 @@ export class MediaCache {
         if (!key) return resolve(null);
         const tx = db.transaction('thumbnails', 'readonly');
         const req = tx.objectStore('thumbnails').get(key);
-        req.onsuccess = () => resolve(req.result ? req.result.dataUrl : null);
+        req.onsuccess = () => resolve(isUsableThumbRow(req.result) ? req.result.dataUrl : null);
         req.onerror = () => resolve(null);
       });
       return (await lookup(id)) || (stableKey ? await lookup(stableKey) : null);

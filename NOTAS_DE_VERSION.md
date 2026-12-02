@@ -4,11 +4,18 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
-## 🛠️ Versión 3.1.1 (Filtrado Estricto de Carpetas, Visualización de Imágenes en Combinación y Coexistencia con Shows) — *26 de Noviembre, 2026*
+## 🛠️ Versión 3.1.1 (Auditoria de Performance, Filtrado Estricto de Carpetas, Imágenes en Combinación y Coexistencia con Shows) — *2 de Diciembre, 2026*
 
-Esta actualización de parche (**v3.1.1**) corrige el filtrado del árbol de carpetas y la visualización de imágenes en el módulo **Combinación**, además de garantizar la coexistencia transparente entre fondos combinados y la proyección de letras o shows en vivo.
+Esta actualización de parche (**v3.1.1**) integra las mejoras de la auditoría integral de rendimiento (`perf/auditoria-v3.1.0`), corrige el filtrado del árbol de carpetas, la visualización de imágenes y la tecla `F3` en el módulo **Combinación**, y garantiza la coexistencia transparente entre fondos combinados y la proyección de letras o shows en vivo.
 
 ### 🔧 Correcciones y Mejoras Incluidas
+
+#### ⚡ Auditoría Integral de Performance y Estabilidad
+- **Bundle Principal Reducido (~67% menos):** Registro local de íconos Lucide (`lucide-registry.js`) y fuentes locales incrustadas (`Inter`, `Montserrat`, `Plus Jakarta Sans`, `Fira Code`), reduciendo el bundle principal de `~1.1 MB` a `~362 KB`.
+- **Vista Previa del Operador Pausable (`Preview ON / OFF`):** Permite suspender la decodificación del `<video>` en el monitor local cuando la pantalla de Audiencia está abierta, reduciendo carga de CPU/GPU sin perder control de reproducción ni avance de colas.
+- **Pipeline de Miniaturas por Lotes e Idempotente:** `requestMediaThumbnails()` + `patchCardThumbnails()` eliminan pedidos duplicados y evitan reconstruir las grillas de *Media* y *Combinación* al llegar cada miniatura.
+- **Notificación En Vivo (`notifyLive`) y Persistencia Atómica:** La proyección a Audiencia/Stage/Columnas se envía siempre primero con aislamiento de errores y deduplicación de doble vía (BroadcastChannel + IPC), mientras que los respaldos en disco usan escritura atómica serializada (`atomic-write.js`) y Biblias en IndexedDB con respaldo v2 dedicado.
+- **Índice de Búsqueda Fuera del Deck y Linting (`ESLint`):** Búsqueda rápida con debounce e invalidación precisa al editar diapositivas intermedias, más suite ampliada a **96 pruebas automatizadas**.
 
 #### 📁 Filtrado Estricto por Carpeta en el Árbol de Combinación
 - **Sincronización con `mediaLibrary`:** Los dos paneles del módulo **Combinación** (**Salida 1 — Pantalla Principal** y **Salida 2 — Columnas**) ahora filtran directamente sobre `state.mediaLibrary` respetando de forma estricta la carpeta virtual (`General` o carpetas personalizadas) o la carpeta física vinculada en disco (`phys:...`) seleccionada en su árbol lateral.
@@ -16,10 +23,11 @@ Esta actualización de parche (**v3.1.1**) corrige el filtrado del árbol de car
 
 #### 🖼️ Visualización Completa de Imágenes en Combinación y Pantallas de Salida
 - **Detección Prioritaria por Extensión y Normalización:** Se corrigió la detección de imágenes (`isMediaItemImage` / `isMediaImage`) para verificar primero la extensión del archivo (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.avif`, `.jfif`) y URLs `data:image/` antes del tipo MIME por defecto, normalizando automáticamente en el arranque cualquier imagen ya guardada en `localStorage`.
-- **Miniaturas y Capas `<img>` Activas:** Se agregó hidratación automática de miniaturas desde `MediaCache` para todas las carpetas en **Combinación** y se reforzó la visibilidad (`display: block; opacity: 1`) de la capa `<img>` en `audience.html`, `videowall.html` y el Monitor de Operador durante cambios de letras en vivo.
+- **Miniaturas y Capas `<img>` Activas:** Se integró la hidratación de imágenes al pipeline por lotes y se reforzó la visibilidad (`display: block; opacity: 1`) de la capa `<img>` en `audience.html`, `videowall.html` y el Monitor de Operador durante cambios de letras en vivo.
 
-#### 🎤 Uso Simultáneo de Combinación de Fondos y Shows / Letras
-- **Independencia entre Letras y Fondos Combinados:** Al disparar una combinación de fondos y volver a la vista **`Show`**, se limpia cualquier selección de video individual en la galería *Media*. Proyectar letras de canciones, diapositivas o versículos bíblicos conserva intacta la combinación activa en la Pantalla Principal y las Columnas hasta que el operador elija explícitamente un nuevo fondo.
+#### 🎤 Uso Simultáneo de Combinación, Cambio de Fondo y Limpieza `F3`
+- **Independencia entre Letras y Fondos Combinados:** Al disparar una combinación de fondos y volver a la vista **`Show`**, se limpia cualquier selección de video individual en la galería *Media*. Proyectar letras de canciones, diapositivas o versículos bíblicos conserva intacta la combinación activa hasta que el operador elija explícitamente un nuevo fondo.
+- **Cambio Inmediato y `F3` Siempre Activo:** Se corrigió la referencia residual que interrumpía el refresco al salir de Combinación, asegurando que seleccionar otro fondo en *Media* o presionar `F2` / `F3` / `F4` funcione al instante desde cualquier foco de la consola y limpie limpiamente la VRAM en `audience.html`.
 
 ---
 

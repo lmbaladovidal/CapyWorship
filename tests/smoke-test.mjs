@@ -35,10 +35,12 @@ globalThis.BroadcastChannel = class {
 };
 
 // 2. Importing Project Modules
-import { Store, DEFAULT_DECKS, DEFAULT_TEMPLATES, parseAndSplitText } from '../src/js/state.js';
+import { Store, store as appStore, DEFAULT_DECKS, DEFAULT_TEMPLATES, parseAndSplitText } from '../src/js/state.js';
+import { stageManager } from '../src/js/stage-manager.js';
+import { getTimerRemainingSeconds } from '../src/js/timer-utils.js';
 import { LiveCoderEngine } from '../src/js/live-coder.js';
 import { ensureCustomBiblesLoaded, getAllBibleVersions, parseAndAddCustomBible } from '../src/js/bible-data.js';
-import { BroadcastSync } from '../src/js/broadcast.js';
+import { BroadcastSync, sync } from '../src/js/broadcast.js';
 import { ResolumeClient } from '../src/js/resolume-client.js';
 import http from 'node:http';
 import path from 'node:path';
@@ -1382,6 +1384,1460 @@ test('RF-66: Docks superior/inferior, cola Alt+Click, disparo simultáneo stageM
 });
 
 
+// ----------------------------------------------------
+// AUD-QW0: Regresión isStageModePlaying y aislamiento de errores en Store.notify()
+// ----------------------------------------------------
+console.log('\n▶️  Grupo 21: Robustez de Store.notify() y proyección primero (AUD-QW0)');
+test('AUD-QW0a: app.js no referencia isStageModePlaying sin declararla', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  const used = /\bisStageModePlaying\b/.test(appSrc);
+  const declared = /\b(?:const|let|var)\s+isStageModePlaying\b/.test(appSrc);
+  if (used && !declared) {
+    throw new Error('app.js usa isStageModePlaying sin declararla (ReferenceError en renderUI que aborta el arranque).');
+  }
+});
+test('AUD-QW0b: notify() transmite la proyección antes de ejecutar los suscriptores', () => {
+  const store = new Store();
+  const order = [];
+  const originalSend = sync.sendUpdate;
+  sync.sendUpdate = () => { order.push('send'); };
+  try {
+    store.subscribe(() => order.push('render'));
+    store.notify();
+  } finally {
+    sync.sendUpdate = originalSend;
+  }
+  if (order.join(',') !== 'send,render') {
+    throw new Error(`Orden esperado send,render pero fue ${order.join(',')}.`);
+  }
+});
+test('AUD-QW0c: un suscriptor que falla no impide proyectar, notificar a otros ni persistir', () => {
+  const store = new Store();
+  const sent = [];
+  const originalSend = sync.sendUpdate;
+  const originalError = console.error;
+  console.error = () => {};
+  sync.sendUpdate = (payload) => { sent.push(payload); };
+  let secondCalled = false;
+  try {
+    store.subscribe(() => { throw new ReferenceError('isStageModePlaying is not defined'); });
+    store.subscribe(() => { secondCalled = true; });
+    store.state.fadeDuration = 777;
+    store.notify();
+  } finally {
+    sync.sendUpdate = originalSend;
+    console.error = originalError;
+  }
+  if (sent.length !== 1) throw new Error('La audiencia debe recibir el estado aunque falle el render.');
+  if (!secondCalled) throw new Error('Un suscriptor con error no debe impedir ejecutar a los demás.');
+  if (globalThis.localStorage.getItem('propresenter_fade_duration') !== '777') {
+    throw new Error('La persistencia debe ejecutarse aunque falle un suscriptor.');
+  }
+});
+test('AUD-QW0d: un error de setItem en una clave no bloquea la persistencia de las demás ni la proyección', () => {
+  const store = new Store();
+  const originalSetItem = globalThis.localStorage.setItem.bind(globalThis.localStorage);
+  const originalSend = sync.sendUpdate;
+  const originalError = console.error;
+  let sent = 0;
+  console.error = () => {};
+  sync.sendUpdate = () => { sent++; };
+  globalThis.localStorage.setItem = (key, value) => {
+    if (key === 'propresenter_decks') {
+      const err = new Error('quota');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    originalSetItem(key, value);
+  };
+  try {
+    store.state.fadeDuration = 888;
+    store.notify();
+  } finally {
+    globalThis.localStorage.setItem = originalSetItem;
+    sync.sendUpdate = originalSend;
+    console.error = originalError;
+  }
+  if (sent !== 1) throw new Error('La proyección debe enviarse aunque falle la persistencia.');
+  if (globalThis.localStorage.getItem('propresenter_fade_duration') !== '888') {
+    throw new Error('Un error de cuota en una clave no debe impedir persistir las siguientes.');
+  }
+});
+// ----------------------------------------------------
+// AUD-A1: Timer de escenario con marca absoluta (timerEndsAt)
+// ----------------------------------------------------
+console.log('\n▶️  Grupo 22: Timer de escenario robusto con timerEndsAt (AUD-A1)');
+test('AUD-A1a: getTimerRemainingSeconds calcula contra timerEndsAt, congela en pausa y no baja de 0', () => {
+  const now = 1_000_000;
+  const running = { timerRunning: true, timerValue: 600, timerEndsAt: now + 300_000 };
+  if (getTimerRemainingSeconds(running, now) !== 300) throw new Error('En ejecución debe devolver 300 s.');
+  if (getTimerRemainingSeconds(running, now + 1) !== 300) throw new Error('Debe redondear hacia arriba (300 s a +1 ms).');
+  if (getTimerRemainingSeconds(running, now + 1_000) !== 299) throw new Error('Debe devolver 299 s tras 1 s.');
+  if (getTimerRemainingSeconds(running, now + 400_000) !== 0) throw new Error('Pasado el fin debe devolver 0.');
+  const paused = { timerRunning: false, timerValue: 42, timerEndsAt: null };
+  if (getTimerRemainingSeconds(paused, now + 999_999) !== 42) throw new Error('En pausa debe usar timerValue.');
+  if (getTimerRemainingSeconds({ timerRunning: true, timerValue: 90, timerEndsAt: null }, now) !== 90) {
+    throw new Error('Sin timerEndsAt válido debe usar timerValue.');
+  }
+  if (getTimerRemainingSeconds(undefined, now) !== 0 || getTimerRemainingSeconds({ timerValue: 'x' }, now) !== 0) {
+    throw new Error('Datos inválidos deben devolver 0.');
+  }
+});
+test('AUD-A1b: el tiempo restante de la audiencia/stage avanza sin nuevos notify() del operador', () => {
+  const realNow = Date.now;
+  const realNotify = appStore.notify;
+  let notifies = 0;
+  let t = 5_000_000;
+  Date.now = () => t;
+  appStore.notify = () => { notifies++; };
+  try {
+    stageManager.startTimer(300);
+    const published = { ...appStore.state }; // único mensaje que recibe el stage
+    if (notifies !== 1) throw new Error(`startTimer debe notificar una sola vez (fueron ${notifies}).`);
+    if (published.timerEndsAt !== 5_000_000 + 300_000) throw new Error('startTimer debe publicar timerEndsAt absoluto.');
+    // El operador está oculto: no hay ticks. El stage calcula solo.
+    t += 30_000;
+    if (getTimerRemainingSeconds(published, t) !== 270) throw new Error('El stage debe mostrar 270 s a los 30 s.');
+    t += 200_000;
+    if (getTimerRemainingSeconds(published, t) !== 70) throw new Error('El stage debe mostrar 70 s a los 230 s.');
+    if (notifies !== 1) throw new Error('No debe haber notify() adicionales sin ticks del operador.');
+  } finally {
+    stageManager.stopTimer();
+    Date.now = realNow;
+    appStore.notify = realNotify;
+  }
+});
+test('AUD-A1c: el tick del operador no llama a notify(); pausa, reanudación y fin publican el estado', () => {
+  const realNow = Date.now;
+  const realNotify = appStore.notify;
+  let notifies = 0;
+  let t = 9_000_000;
+  const ticks = [];
+  Date.now = () => t;
+  appStore.notify = () => { notifies++; };
+  const off = stageManager.onTick((remaining) => ticks.push(remaining));
+  try {
+    stageManager.startTimer(10);
+    t += 3_000;
+    stageManager._tick();
+    stageManager._tick();
+    if (notifies !== 1) throw new Error(`El tick no debe llamar a notify() (notificaciones: ${notifies}).`);
+    if (ticks.join(',') !== '7,7') throw new Error(`El listener local debe recibir 7,7 (recibió ${ticks.join(',')}).`);
+    if (appStore.state.timerValue !== 7) throw new Error('timerValue debe reflejar los segundos restantes.');
+
+    stageManager.pauseTimer();
+    if (appStore.state.timerRunning !== false || appStore.state.timerEndsAt !== null || appStore.state.timerValue !== 7) {
+      throw new Error('Pausar debe congelar timerValue=7 y limpiar timerEndsAt.');
+    }
+    t += 60_000; // pasa el tiempo en pausa
+    stageManager.resumeTimer();
+    if (appStore.state.timerRunning !== true || appStore.state.timerEndsAt !== t + 7_000) {
+      throw new Error('Reanudar debe continuar desde 7 s, sin descontar el tiempo en pausa.');
+    }
+    if (notifies !== 3) throw new Error(`Pausa y reanudación deben notificar una vez cada una (total ${notifies}).`);
+
+    t += 7_000;
+    stageManager._tick();
+    if (appStore.state.timerRunning !== false || appStore.state.timerValue !== 0 || appStore.state.timerEndsAt !== null) {
+      throw new Error('Al llegar a 0 debe detenerse con timerValue=0 y sin timerEndsAt.');
+    }
+    if (notifies !== 4) throw new Error('El fin del timer debe notificar una vez.');
+    if (stageManager.timerInterval !== null) throw new Error('El intervalo debe limpiarse al terminar.');
+  } finally {
+    off();
+    stageManager.stopTimer();
+    Date.now = realNow;
+    appStore.notify = realNotify;
+  }
+});
+test('AUD-A1d: stage.html y app.js usan timerEndsAt/getTimerRemainingSeconds en vez de timerValue directo', () => {
+  const fs = require('node:fs');
+  const stageHtml = fs.readFileSync(path.join(projectRootDir, 'stage.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (!stageHtml.includes('getTimerRemainingSeconds') || !stageHtml.includes('timerEndsAt')) {
+    throw new Error('stage.html debe calcular el timer localmente con timerEndsAt.');
+  }
+  if (/formatTime\(state\.timerValue\)/.test(appSrc)) {
+    throw new Error('app.js no debe formatear state.timerValue directamente (usar getTimerRemainingSeconds).');
+  }
+});
+// ----------------------------------------------------
+// AUD-A2: Fuentes autoalojadas (sin Google Fonts en la ruta de arranque)
+// ----------------------------------------------------
+console.log('\n▶  Grupo 23: Fuentes locales sin dependencia de red (AUD-A2)');
+test('AUD-A2a: ninguna página ni CSS de arranque carga recursos de Google Fonts', () => {
+  const fs = require('node:fs');
+  const files = ['index.html', 'audience.html', 'stage.html', 'videowall.html', 'electron/splash.html', 'src/css/style.css'];
+  for (const rel of files) {
+    const content = fs.readFileSync(path.join(projectRootDir, rel), 'utf8');
+    if (/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content)) {
+      throw new Error(`${rel} no debe cargar fuentes desde Google (bloquea el arranque con red sin salida).`);
+    }
+  }
+  const fontCssDir = path.join(projectRootDir, 'src', 'css', 'fonts');
+  for (const name of fs.readdirSync(fontCssDir)) {
+    if (/googleapis|gstatic|https?:\/\//.test(fs.readFileSync(path.join(fontCssDir, name), 'utf8'))) {
+      throw new Error(`src/css/fonts/${name} no debe referenciar URLs remotas.`);
+    }
+  }
+});
+test('AUD-A2b: cada @font-face apunta a un woff2 existente y hay licencia OFL incluida', () => {
+  const fs = require('node:fs');
+  const fontCssDir = path.join(projectRootDir, 'src', 'css', 'fonts');
+  const cssFiles = fs.readdirSync(fontCssDir).filter(f => f.endsWith('.css'));
+  if (cssFiles.length < 4) throw new Error('Deben existir los CSS de Inter, Plus Jakarta Sans, Montserrat y Fira Code.');
+  const check = (baseDir, content, origin) => {
+    const urls = [...content.matchAll(/url\('([^']+\.woff2)'\)/g)].map(m => m[1]);
+    if (urls.length === 0) throw new Error(`${origin} no declara ningún woff2.`);
+    for (const u of urls) {
+      if (!fs.existsSync(path.resolve(baseDir, u))) throw new Error(`${origin} referencia un archivo inexistente: ${u}`);
+    }
+  };
+  for (const name of cssFiles) check(fontCssDir, fs.readFileSync(path.join(fontCssDir, name), 'utf8'), `src/css/fonts/${name}`);
+  check(path.join(projectRootDir, 'electron'), fs.readFileSync(path.join(projectRootDir, 'electron', 'splash.html'), 'utf8'), 'electron/splash.html');
+  const licenses = fs.readFileSync(path.join(projectRootDir, 'src', 'assets', 'fonts', 'LICENSES.md'), 'utf8');
+  for (const fam of ['Inter', 'Plus Jakarta Sans', 'Montserrat', 'Fira Code']) {
+    if (!licenses.includes(`## ${fam}`)) throw new Error(`Falta la licencia de ${fam} en LICENSES.md.`);
+  }
+});
+test('AUD-A2c: style.css, audience.html y stage.html enlazan las familias que usan', () => {
+  const fs = require('node:fs');
+  const css = fs.readFileSync(path.join(projectRootDir, 'src', 'css', 'style.css'), 'utf8');
+  for (const slug of ['plus-jakarta-sans', 'montserrat', 'inter', 'fira-code']) {
+    if (!css.includes(`./fonts/${slug}.css`)) throw new Error(`style.css debe importar fonts/${slug}.css.`);
+  }
+  const aud = fs.readFileSync(path.join(projectRootDir, 'audience.html'), 'utf8');
+  const stg = fs.readFileSync(path.join(projectRootDir, 'stage.html'), 'utf8');
+  if (!aud.includes('src/css/fonts/inter.css')) throw new Error('audience.html debe enlazar fonts/inter.css.');
+  if (!stg.includes('src/css/fonts/inter.css') || !stg.includes('src/css/fonts/fira-code.css')) {
+    throw new Error('stage.html debe enlazar fonts/inter.css y fonts/fira-code.css.');
+  }
+});
+// ----------------------------------------------------
+// AUD-A3: Carpetas físicas no destructivas ante errores transitorios
+// ----------------------------------------------------
+console.log('\n▶  Grupo 24: Carpetas físicas sin pérdida de datos (AUD-A3)');
+const buildPhysFiles = (dir, names) => names.map(n => ({
+  name: n,
+  filePath: `${dir}\\${n}`,
+  url: `file:///${dir.replace(/\\/g, '/')}/${n}`,
+  type: /\.(png|jpg)$/i.test(n) ? 'image/png' : 'video/mp4'
+}));
+test('AUD-A3a: una carpeta no disponible conserva biblioteca y cola, y al volver recupera los mismos IDs', () => {
+  const store = new Store();
+  const dir = 'E:\\Medios\\Domingo';
+  const files = buildPhysFiles(dir, ['a.png', 'b.png', 'c.mp4']);
+  store.addPhysicalMediaFolder(dir, 'Domingo', files);
+  const before = store.state.mediaLibrary.filter(m => m.physicalFolderPath === dir);
+  if (before.length !== 3) throw new Error('Debe haber 3 medios vinculados.');
+  const idsBefore = before.map(m => m.id).sort();
+  store.enqueueMedia(before[0].id);
+  if (store.state.mediaQueue.length !== 1) throw new Error('La cola debe tener 1 elemento.');
+
+  // Unidad desconectada: no se poda nada, solo se marca sin conexión
+  const changed = store.setPhysicalFolderAvailability(dir, false);
+  if (!changed) throw new Error('setPhysicalFolderAvailability debe informar el cambio.');
+  const during = store.state.mediaLibrary.filter(m => m.physicalFolderPath === dir);
+  if (during.length !== 3) throw new Error('Con la carpeta no disponible no debe borrarse ningún medio.');
+  if (store.state.mediaQueue.length !== 1) throw new Error('Con la carpeta no disponible no debe vaciarse la cola.');
+  if (!during.every(m => m.isOffline === true)) throw new Error('Los medios deben quedar marcados sin conexión.');
+  if (store.state.physicalMediaFolders.find(f => f.path === dir)?.isOffline !== true) {
+    throw new Error('La carpeta debe quedar marcada sin conexión.');
+  }
+  if (!JSON.parse(globalThis.localStorage.getItem('propresenter_media_queue') || '[]').length) {
+    throw new Error('La cola persistida no debe vaciarse.');
+  }
+  if (store.setPhysicalFolderAvailability(dir, false) !== false) {
+    throw new Error('Repetir el mismo estado no debe contar como cambio.');
+  }
+
+  // La unidad vuelve: mismos IDs, cola intacta y sin marcas
+  store.syncPhysicalFolderItems(dir, 'Domingo', files);
+  const after = store.state.mediaLibrary.filter(m => m.physicalFolderPath === dir);
+  if (after.map(m => m.id).sort().join() !== idsBefore.join()) throw new Error('Los IDs deben conservarse al volver la carpeta.');
+  if (store.state.mediaQueue.length !== 1) throw new Error('La cola debe seguir intacta.');
+  if (after.some(m => m.isOffline) || store.state.physicalMediaFolders.find(f => f.path === dir)?.isOffline) {
+    throw new Error('Al volver la carpeta se deben limpiar las marcas sin conexión.');
+  }
+});
+test('AUD-A3b: el ID de un medio físico se deriva de su ruta y es estable entre sesiones', () => {
+  const dir = 'E:\\Medios\\Domingo';
+  const files = buildPhysFiles(dir, ['a.png', 'b.png', 'c.mp4']);
+  const s1 = new Store();
+  s1.addPhysicalMediaFolder(dir, 'Domingo', files);
+  const s2 = new Store();
+  s2.addPhysicalMediaFolder(dir, 'Domingo', files);
+  const ids1 = s1.state.mediaLibrary.filter(m => m.physicalFolderPath === dir).map(m => `${m.name}=${m.id}`).sort();
+  const ids2 = s2.state.mediaLibrary.filter(m => m.physicalFolderPath === dir).map(m => `${m.name}=${m.id}`).sort();
+  if (ids1.join() !== ids2.join()) throw new Error('El mismo archivo debe producir el mismo ID en instancias distintas.');
+  if (new Set(ids1.map(x => x.split('=')[1])).size !== 3) throw new Error('Cada archivo debe tener un ID distinto.');
+  // Baja y alta legítimas del mismo archivo recuperan el ID
+  const idA = s1.state.mediaLibrary.find(m => m.name === 'a.png').id;
+  s1.syncPhysicalFolderItems(dir, 'Domingo', files.filter(f => f.name !== 'a.png'));
+  if (s1.state.mediaLibrary.some(m => m.name === 'a.png')) throw new Error('Un archivo borrado del disco debe podarse.');
+  s1.syncPhysicalFolderItems(dir, 'Domingo', files);
+  if (s1.state.mediaLibrary.find(m => m.name === 'a.png').id !== idA) throw new Error('El ID derivado de la ruta debe repetirse.');
+});
+test('AUD-A3c: una carpeta disponible pero vacía sí poda los medios y la cola (borrado real)', () => {
+  const store = new Store();
+  const dir = 'E:\\Medios\\Domingo';
+  store.addPhysicalMediaFolder(dir, 'Domingo', buildPhysFiles(dir, ['a.png', 'b.png']));
+  store.enqueueMedia(store.state.mediaLibrary.find(m => m.physicalFolderPath === dir).id);
+  store.syncPhysicalFolderItems(dir, 'Domingo', []);
+  if (store.state.mediaLibrary.some(m => m.physicalFolderPath === dir)) throw new Error('Carpeta vacía legítima debe podar medios.');
+  if (store.state.mediaQueue.length !== 0) throw new Error('Carpeta vacía legítima debe podar la cola.');
+});
+await asyncTest('AUD-A3d: scanPhysicalFolder distingue carpeta vacía (arreglo) de carpeta no disponible (null)', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { scanPhysicalFolder } = require('../electron/physical-folder-scan.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-phys-'));
+  const dir = path.join(base, 'Fondos');
+  const renamed = path.join(base, 'Fondos-oculta');
+  try {
+    fs.mkdirSync(dir);
+    if (JSON.stringify(await scanPhysicalFolder(dir)) !== '[]') throw new Error('Carpeta vacía debe devolver [].');
+    fs.writeFileSync(path.join(dir, 'b.png'), 'x');
+    fs.writeFileSync(path.join(dir, 'a10.mp4'), 'x');
+    fs.writeFileSync(path.join(dir, 'a2.mp4'), 'x');
+    fs.writeFileSync(path.join(dir, 'notas.txt'), 'x');
+    const listed = await scanPhysicalFolder(dir);
+    if (listed.map(f => f.name).join() !== 'a2.mp4,a10.mp4,b.png') throw new Error(`Listado inesperado: ${listed.map(f => f.name).join()}`);
+    // Carpeta renombrada (unidad desconectada): null, nunca []
+    fs.renameSync(dir, renamed);
+    if ((await scanPhysicalFolder(dir)) !== null) throw new Error('Carpeta inexistente debe devolver null.');
+    if ((await scanPhysicalFolder('')) !== null || (await scanPhysicalFolder(undefined)) !== null) {
+      throw new Error('Ruta inválida debe devolver null.');
+    }
+    // Restaurada: vuelve a listarse
+    fs.renameSync(renamed, dir);
+    if ((await scanPhysicalFolder(dir)).length !== 3) throw new Error('Carpeta restaurada debe volver a listarse.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+test('AUD-A3e: main.js informa disponibilidad y el renderer no poda cuando la carpeta no está disponible', () => {
+  const fs = require('node:fs');
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (!/available:\s*files\s*!==\s*null/.test(mainSrc)) throw new Error('main.js debe enviar available en physical-folder-updated.');
+  if (/function scanPhysicalFolder/.test(mainSrc)) throw new Error('main.js debe usar el escaneo de electron/physical-folder-scan.js.');
+  if (!/payload\.available === false[\s\S]{0,160}setPhysicalFolderAvailability\([^)]*false\)[\s\S]{0,40}return;/.test(appSrc)) {
+    throw new Error('app.js debe marcar sin conexión y no sincronizar cuando payload.available === false.');
+  }
+  if (!/folderData\.exists === false[\s\S]{0,120}setPhysicalFolderAvailability/.test(appSrc)) {
+    throw new Error('app.js debe respetar exists/available en la sincronización inicial.');
+  }
+});
+// ----------------------------------------------------
+// AUD-QW1: camino caliente (sin lectura de innerHTML) y modo notifyLive()
+// ----------------------------------------------------
+console.log('\n▶  Grupo 25: Camino caliente de notify() y modo en vivo (AUD-QW1)');
+const withSnapshotSpy = (fn) => {
+  let snapshots = 0;
+  const prevWindow = globalThis.window;
+  globalThis.window = { electronAPI: { savePersistentStorageSnapshot: () => { snapshots++; } } };
+  try { fn(() => snapshots); } finally {
+    if (prevWindow === undefined) delete globalThis.window; else globalThis.window = prevWindow;
+  }
+};
+test('AUD-QW1a: los chequeos de caché no serializan el DOM (childElementCount en vez de innerHTML.trim)', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (/innerHTML\.trim\(\)/.test(appSrc)) {
+    throw new Error('app.js no debe leer innerHTML.trim() para decidir si re-renderizar (serializa las miniaturas base64).');
+  }
+  const checks = (appSrc.match(/\.childElementCount\s*(===\s*0|>\s*0)/g) || []).length;
+  if (checks < 4) throw new Error(`Se esperaban 4 chequeos con childElementCount y hay ${checks}.`);
+});
+test('AUD-QW1b: notifyLive() proyecta y renderiza sin persistir; notify() persiste y pide el respaldo en disco', () => {
+  const store = new Store();
+  const originalSend = sync.sendUpdate;
+  let sent = 0;
+  let rendered = 0;
+  sync.sendUpdate = () => { sent++; };
+  store.subscribe(() => { rendered++; });
+  try {
+    withSnapshotSpy((getSnapshots) => {
+      globalThis.localStorage.setItem('propresenter_text_trans', 'antes');
+      store.state.textTransition = 'en-vivo';
+      store.notifyLive();
+      if (sent !== 1 || rendered !== 1) throw new Error('notifyLive debe proyectar y renderizar una vez.');
+      if (globalThis.localStorage.getItem('propresenter_text_trans') !== 'antes') throw new Error('notifyLive no debe persistir el store.');
+      if (getSnapshots() !== 0) throw new Error('notifyLive no debe pedir el respaldo en disco.');
+      store.notify();
+      if (sent !== 2 || rendered !== 2) throw new Error('notify debe proyectar y renderizar.');
+      if (globalThis.localStorage.getItem('propresenter_text_trans') !== 'en-vivo') throw new Error('notify debe persistir el store.');
+      if (getSnapshots() !== 1) throw new Error('notify debe pedir el respaldo en disco una vez.');
+    });
+  } finally {
+    sync.sendUpdate = originalSend;
+  }
+});
+test('AUD-QW1c: notifyLive() aísla errores de proyección y de suscriptores', () => {
+  const store = new Store();
+  const originalSend = sync.sendUpdate;
+  const originalError = console.error;
+  let secondCalled = false;
+  console.error = () => {};
+  sync.sendUpdate = () => { throw new Error('ipc'); };
+  try {
+    store.subscribe(() => { throw new Error('render'); });
+    store.subscribe(() => { secondCalled = true; });
+    store.notifyLive();
+  } finally {
+    sync.sendUpdate = originalSend;
+    console.error = originalError;
+  }
+  if (!secondCalled) throw new Error('Un error en la proyección o en un suscriptor no debe cortar a los demás.');
+});
+test('AUD-QW1d: volumen, fade y seek en vivo no persisten todo el store; sin { live } sí', () => {
+  const store = new Store();
+  const originalSend = sync.sendUpdate;
+  const originalMediaCmd = sync.sendMediaCommand;
+  const cmds = [];
+  sync.sendUpdate = () => {};
+  sync.sendMediaCommand = (cmd) => { cmds.push(cmd); };
+  try {
+    withSnapshotSpy((getSnapshots) => {
+      globalThis.localStorage.setItem('propresenter_text_trans', 'marca');
+      store.state.textTransition = 'cambiado';
+
+      store.setMediaAudioVolume(0.35, { live: true });
+      store.setFadeDuration(420, { live: true });
+      store.seekActiveMedia(12.5, { live: true });
+      if (store.state.mediaAudioVolume !== 0.35 || store.state.fadeDuration !== 420) throw new Error('El estado debe actualizarse en vivo.');
+      if (cmds.length !== 1 || cmds[0].action !== 'seek' || cmds[0].time !== 12.5) throw new Error('El seek en vivo debe enviar el comando a la audiencia.');
+      if (globalThis.localStorage.getItem('propresenter_media_audio_volume') !== '0.35') throw new Error('El volumen debe guardar su propia clave aun en vivo.');
+      if (globalThis.localStorage.getItem('propresenter_fade_duration') !== '420') throw new Error('El fade debe guardar su propia clave aun en vivo.');
+      if (globalThis.localStorage.getItem('propresenter_text_trans') !== 'marca') throw new Error('El modo en vivo no debe persistir el resto del store.');
+      if (getSnapshots() !== 0) throw new Error('El modo en vivo no debe pedir el respaldo en disco.');
+
+      store.setMediaAudioVolume(0.4);
+      if (globalThis.localStorage.getItem('propresenter_text_trans') !== 'cambiado' || getSnapshots() !== 1) {
+        throw new Error('Sin { live } debe persistir el store y pedir el respaldo en disco.');
+      }
+      store.setFadeDuration(300);
+      store.seekActiveMedia(3);
+      if (getSnapshots() !== 3) throw new Error('setFadeDuration y seekActiveMedia sin { live } deben pedir el respaldo.');
+    });
+  } finally {
+    sync.sendUpdate = originalSend;
+    sync.sendMediaCommand = originalMediaCmd;
+  }
+});
+test('AUD-QW1e: app.js usa modo en vivo durante el arrastre y confirma el valor final al soltar', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  // Volumen, fade y velocidad: el arrastre pasa por un throttle en modo en vivo y el `change` lo cancela y confirma
+  const sliders = [
+    { name: 'volumen', live: /throttle\(\(vol\) => store\.setMediaAudioVolume\(vol, \{ live: true \}\), SLIDER_LIVE_MS\)/, commit: /videoVolInput\?\.addEventListener\('change'[\s\S]{0,80}volumeLive\.cancel\(\);[\s\S]{0,40}store\.setMediaAudioVolume\(parseInt/ },
+    { name: 'fade', live: /throttle\(\(val\) => store\.setFadeDuration\(val, \{ live: true \}\), SLIDER_LIVE_MS\)/, commit: /fadeDurInput\?\.addEventListener\('change'[\s\S]{0,80}fadeLive\.cancel\(\);[\s\S]{0,40}store\.setFadeDuration\(parseInt/ },
+    { name: 'velocidad', live: /throttle\(\(rate\) => store\.setMediaPlaybackRate\(rate, \{ live: true \}\), SLIDER_LIVE_MS\)/, commit: /mediaSpeedInput\?\.addEventListener\('change'[\s\S]{0,80}speedLive\.cancel\(\);[\s\S]{0,40}store\.setMediaPlaybackRate\(parseFloat/ }
+  ];
+  for (const s of sliders) {
+    if (!s.live.test(appSrc)) throw new Error(`El arrastre del slider de ${s.name} debe pasar por throttle en modo { live: true }.`);
+    if (!s.commit.test(appSrc)) throw new Error(`El slider de ${s.name} debe cancelar lo pendiente y confirmar el valor en change.`);
+  }
+  if (!/store\.seekActiveMedia\(targetTime, \{ live: true \}\)/.test(appSrc)) throw new Error('El scrub debe usar { live: true }.');
+  if (!/this\.isScrubbingTimeline = false;[\s\S]{0,400}store\.seekActiveMedia\(targetTime\);/.test(appSrc)) {
+    throw new Error('Al soltar el scrub se debe confirmar con seekActiveMedia sin { live }.');
+  }
+});
+// ----------------------------------------------------
+// AUD-BIB: Biblias importadas fuera del espejo general, con respaldo propio
+// ----------------------------------------------------
+console.log('\n▶  Grupo 26: Respaldo propio de Biblias fuera del espejo (AUD-BIB)');
+await asyncTest('AUD-BIB-a: el respaldo de Biblias se escribe en ambos archivos, de forma atómica, y se recupera', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibles-'));
+  const paths = [path.join(base, 'userData', 'capyworship-bibles.json'), path.join(base, 'docs', 'capyworship-bibles-backup.json')];
+  const quiet = { warn: () => {} };
+  try {
+    const bibles = JSON.stringify({ seed: { name: 'Biblia "de prueba"', books: [{ n: 'Génesis ñ', text: 'x'.repeat(5000) }] } });
+    const a = createPersistentBibles({ getPaths: () => paths, getVersion: () => '9.9.9', debounceMs: 5, logger: quiet });
+    if (a.getLength() !== -1) throw new Error('Sin archivos, getLength debe ser -1.');
+    if (a.load() !== null) throw new Error('Sin archivos, load debe devolver null.');
+    if (a.schedule(12345) !== false || a.schedule(null) !== false) throw new Error('Solo se deben aceptar textos.');
+    if (!a.schedule(bibles) || !a.hasPending()) throw new Error('schedule debe dejar la escritura pendiente.');
+    if (a.getLength() !== bibles.length) throw new Error('Con una escritura pendiente, getLength debe usar el valor en memoria.');
+    await new Promise(r => setTimeout(r, 120));
+    for (const p of paths) {
+      if (!fs.existsSync(p)) throw new Error(`No se escribió ${p}.`);
+      if (fs.existsSync(p + '.tmp')) throw new Error(`Quedó un temporal sin renombrar: ${p}.tmp`);
+    }
+    // Una instancia nueva (otro arranque) lee el largo solo desde la cabecera y recupera el contenido idéntico
+    const b = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    if (b.getLength() !== bibles.length) throw new Error('getLength debe leer el largo de la cabecera.');
+    if (b.load() !== bibles) throw new Error('load debe devolver exactamente el texto guardado.');
+    // Si el primer archivo se corrompe, se usa la copia de Documentos
+    fs.writeFileSync(paths[0], '{"length":', 'utf8');
+    const c = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    if (c.load() !== bibles) throw new Error('Con el primer archivo corrupto debe leer la copia.');
+    // flushSync (cierre de la app) escribe lo pendiente de inmediato
+    const d = createPersistentBibles({ getPaths: () => paths, debounceMs: 10_000, logger: quiet });
+    const changed = JSON.stringify({ otra: { name: 'Otra', books: [] } });
+    d.schedule(changed);
+    if (!d.flushSync()) throw new Error('flushSync debe escribir lo pendiente.');
+    if (d.hasPending()) throw new Error('No debe quedar nada pendiente tras flushSync.');
+    if (createPersistentBibles({ getPaths: () => paths, logger: quiet }).load() !== changed) throw new Error('flushSync no persistió el cambio.');
+    if (d.flushSync() !== false) throw new Error('flushSync sin pendientes debe devolver false.');
+    // Vaciar todas las Biblias ("{}") es un valor válido que debe persistirse
+    const e = createPersistentBibles({ getPaths: () => paths, debounceMs: 1, logger: quiet });
+    e.schedule('{}');
+    await new Promise(r => setTimeout(r, 80));
+    if (createPersistentBibles({ getPaths: () => paths, logger: quiet }).getLength() !== 2) throw new Error('"{}" debe persistirse con largo 2.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+test('AUD-BIB-b: el snapshot del espejo excluye la Biblia y esta se guarda por su canal propio', () => {
+  const fs = require('node:fs');
+  const preloadSrc = fs.readFileSync(path.join(projectRootDir, 'preload.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  const bibleSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'bible-data.js'), 'utf8');
+  if (!/key !== BIBLES_KEY && \(key\.startsWith\('propresenter_'\)/.test(preloadSrc)) {
+    throw new Error('preload.js debe excluir propresenter_custom_bibles del snapshot del espejo.');
+  }
+  if (!/savePersistentBibles:/.test(preloadSrc) || !/syncBiblesBackupToDisk\(\);/.test(preloadSrc)) {
+    throw new Error('preload.js debe exponer savePersistentBibles y reconciliar el respaldo al cargar.');
+  }
+  for (const channel of ["'persistent-bibles-length'", "'save-persistent-bibles'", "'load-persistent-storage-sync'"]) {
+    if (!mainSrc.includes(channel)) throw new Error(`main.js debe manejar ${channel}.`);
+  }
+  if (!/persistentBibles\.flushSync\(\)/.test(mainSrc)) throw new Error('main.js debe volcar las Biblias pendientes al cerrar.');
+  if (!/BIBLES_STORAGE_KEY in storageSnapshot/.test(mainSrc)) throw new Error('main.js debe conservar la Biblia del espejo anterior durante la migración.');
+  // Alta y baja pasan por una única función de respaldo que usa el canal propio de Biblias (nunca el snapshot completo)
+  if (!/window\.electronAPI\.savePersistentBibles\(/.test(bibleSrc) || /savePersistentStorageSnapshot/.test(bibleSrc)) {
+    throw new Error('bible-data.js debe usar savePersistentBibles en alta y baja, sin pedir el snapshot completo.');
+  }
+  if (!/persistBibleAdded\(customBibleObj\)/.test(bibleSrc) || !/persistBibleDeleted\(versionId\)/.test(bibleSrc)) {
+    throw new Error('Alta y baja de Biblias deben persistir mediante persistBibleAdded / persistBibleDeleted.');
+  }
+});
+// ----------------------------------------------------
+// AUD-CO5: Respaldo a disco atómico y serializado  |  AUD-PV5: ventanas de salida sin tocar localStorage
+// ----------------------------------------------------
+console.log('\n▶  Grupo 27: Escritura atómica y serializada del respaldo (AUD-CO5) y preload (AUD-PV5)');
+await asyncTest('AUD-CO5a: writeFileAtomic escribe sin dejar temporales y reintenta el renombrado ante EPERM/EBUSY', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { writeFileAtomic, writeFileAtomicSync } = require('../electron/atomic-write.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-atomic-'));
+  const target = path.join(base, 'sub', 'db.json');
+  const realRename = fs.promises.rename;
+  const realRenameSync = fs.renameSync;
+  try {
+    await writeFileAtomic(target, '{"v":1}');
+    if (fs.readFileSync(target, 'utf8') !== '{"v":1}' || fs.existsSync(target + '.tmp')) throw new Error('Escritura básica inválida.');
+
+    // Antivirus bloqueando el renombrado dos veces: debe reintentar y terminar bien
+    let failures = 0;
+    fs.promises.rename = async (...args) => {
+      if (failures < 2) { failures++; const e = new Error('locked'); e.code = 'EPERM'; throw e; }
+      return realRename(...args);
+    };
+    await writeFileAtomic(target, '{"v":2}', { delayMs: 1 });
+    if (failures !== 2 || fs.readFileSync(target, 'utf8') !== '{"v":2}') throw new Error('Debe reintentar el renombrado y completar.');
+
+    // Error no reintentable (o reintentos agotados): el archivo previo queda intacto y se limpia el temporal
+    fs.promises.rename = async () => { const e = new Error('boom'); e.code = 'EIO'; throw e; };
+    let threw = false;
+    try { await writeFileAtomic(target, '{"v":3}', { delayMs: 1 }); } catch (_) { threw = true; }
+    if (!threw) throw new Error('Un error real debe propagarse.');
+    if (fs.readFileSync(target, 'utf8') !== '{"v":2}') throw new Error('El archivo anterior no debe alterarse si falla el renombrado.');
+    if (fs.existsSync(target + '.tmp')) throw new Error('Debe limpiarse el temporal tras un fallo.');
+    fs.promises.rename = realRename;
+
+    // Variante síncrona (volcado de cierre)
+    let syncFailures = 0;
+    fs.renameSync = (...args) => {
+      if (syncFailures < 1) { syncFailures++; const e = new Error('busy'); e.code = 'EBUSY'; throw e; }
+      return realRenameSync(...args);
+    };
+    writeFileAtomicSync(target, '{"v":4}', { delayMs: 1 });
+    if (syncFailures !== 1 || fs.readFileSync(target, 'utf8') !== '{"v":4}' || fs.existsSync(target + '.tmp')) {
+      throw new Error('La variante síncrona debe reintentar y no dejar temporales.');
+    }
+  } finally {
+    fs.promises.rename = realRename;
+    fs.renameSync = realRenameSync;
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+await asyncTest('AUD-CO5b: createSerialRunner nunca solapa escrituras y agrupa los pedidos intermedios', async () => {
+  const { createSerialRunner } = require('../electron/atomic-write.js');
+  const errors = [];
+  const runner = createSerialRunner({ onError: (e) => errors.push(e.message) });
+  let running = 0;
+  let maxRunning = 0;
+  let runs = 0;
+  const job = async () => {
+    runs++;
+    running++;
+    maxRunning = Math.max(maxRunning, running);
+    await new Promise(r => setTimeout(r, 25));
+    running--;
+    if (runs === 2) throw new Error('fallo simulado');
+  };
+  const first = runner.request(job);
+  if (!runner.isBusy()) throw new Error('Debe estar ocupado tras el primer pedido.');
+  runner.request(job);
+  runner.request(job);
+  runner.request(job);
+  await first;
+  await runner.idle();
+  if (maxRunning !== 1) throw new Error(`Nunca debe haber dos escrituras en vuelo (máximo ${maxRunning}).`);
+  if (runs !== 2) throw new Error(`Los pedidos intermedios deben agruparse en una vuelta extra (corridas: ${runs}).`);
+  if (errors.join() !== 'fallo simulado' || runner.isBusy()) throw new Error('Un error del job no debe frenar al ejecutor.');
+});
+await asyncTest('AUD-CO5c: matar el proceso en plena escritura nunca deja el archivo truncado', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { spawn } = require('node:child_process');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-kill-'));
+  const target = path.join(base, 'db.json');
+  const modulePath = path.resolve(projectRootDir, 'electron', 'atomic-write.js');
+  const childCode = `
+    const { writeFileAtomicSync } = require(${JSON.stringify(modulePath)});
+    const blob = 'x'.repeat(3 * 1024 * 1024);
+    for (let i = 1; ; i++) writeFileAtomicSync(${JSON.stringify(target)}, JSON.stringify({ i, blob }));
+  `;
+  try {
+    fs.writeFileSync(target, JSON.stringify({ i: 0, blob: '' }));
+    const trials = 10;
+    let lastSeen = 0;
+    for (let k = 0; k < trials; k++) {
+      const child = spawn(process.execPath, ['-e', childCode], { stdio: 'ignore' });
+      await new Promise(r => setTimeout(r, 120 + (k * 37) % 160));
+      child.kill('SIGKILL');
+      await new Promise(r => child.once('exit', r));
+      let parsed;
+      try { parsed = JSON.parse(fs.readFileSync(target, 'utf8')); }
+      catch (err) { throw new Error(`Tras matar el proceso (intento ${k + 1}) el archivo no parsea: ${err.message}`); }
+      if (typeof parsed.i !== 'number') throw new Error('El contenido del archivo es inválido.');
+      lastSeen = Math.max(lastSeen, parsed.i);
+    }
+    if (lastSeen < 1) throw new Error('El proceso hijo no llegó a escribir nada; la prueba no es concluyente.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+test('AUD-CO5d: main.js escribe el espejo de forma atómica, serializada y espera la escritura en vuelo al cerrar', () => {
+  const fs = require('node:fs');
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  if (/fs\.writeFileSync\(filePath, serialized/.test(mainSrc) || /fs\.promises\.writeFile\(filePath, serialized/.test(mainSrc)) {
+    throw new Error('main.js no debe escribir el espejo directamente sobre el destino.');
+  }
+  if (!/writeFileAtomicSync\(filePath, serialized\)/.test(mainSrc) || !/writeFileAtomic\(filePath, serialized\)/.test(mainSrc)) {
+    throw new Error('main.js debe usar writeFileAtomic / writeFileAtomicSync para el espejo.');
+  }
+  if (!/persistentStorageRunner\.request\(/.test(mainSrc)) throw new Error('main.js debe serializar el espejo con createSerialRunner.');
+  if (!/will-quit', \(event\)[\s\S]{0,700}event\.preventDefault\(\)[\s\S]{0,500}persistentStorageRunner\.idle\(\)/.test(mainSrc)) {
+    throw new Error('will-quit debe esperar la escritura en vuelo antes del volcado final.');
+  }
+});
+test('AUD-PV5: preload.js decide por la ventana antes de tocar localStorage', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(path.join(projectRootDir, 'preload.js'), 'utf8');
+  const sync = src.slice(src.indexOf('function syncLocalStorageWithDiskOnBoot'), src.indexOf('let snapshotDebounceTimer'));
+  const idxView = sync.indexOf('isMainOperatorView()');
+  const idxStorage = sync.search(/window\.localStorage/);
+  if (idxView < 0 || idxStorage < 0 || idxView > idxStorage) {
+    throw new Error('syncLocalStorageWithDiskOnBoot debe comprobar isMainOperatorView() antes de acceder a window.localStorage.');
+  }
+  const bibles = src.slice(src.indexOf('async function syncBiblesBackupToDisk'), src.indexOf('let snapshotDebounceTimer'));
+  if (bibles.indexOf('isMainOperatorView()') > bibles.indexOf('window.localStorage.getItem')) {
+    throw new Error('syncBiblesBackupToDisk debe comprobar isMainOperatorView() antes de leer localStorage.');
+  }
+});
+// ----------------------------------------------------
+// AUD-A5: pipeline de miniaturas  |  AUD-A4: vista previa pausable del operador
+// ----------------------------------------------------
+console.log('\n▶  Grupo 28: Pipeline de miniaturas (AUD-A5) y vista previa pausable (AUD-A4)');
+const { MediaCache } = await import('../src/js/media-cache.js');
+await asyncTest('AUD-A5a: un pedido de miniatura en vuelo devuelve la MISMA promesa y el mismo resultado real (no null)', async () => {
+  const realGenerate = MediaCache.generateThumbnail;
+  let generations = 0;
+  let active = 0;
+  let maxActive = 0;
+  MediaCache.generateThumbnail = async (url) => {
+    generations++;
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise(r => setTimeout(r, 15));
+    active--;
+    return `data:image/jpeg;base64,REAL-${url}`;
+  };
+  try {
+    const first = MediaCache.enqueueThumbnailGeneration('m-1', 'file:///a.png', 'image/png');
+    const dup1 = MediaCache.enqueueThumbnailGeneration('m-1', 'file:///a.png', 'image/png');
+    const dup2 = MediaCache.enqueueThumbnailGeneration('m-1', 'file:///a.png', 'image/png');
+    if (first !== dup1 || first !== dup2) throw new Error('Los pedidos duplicados deben devolver la misma promesa.');
+    const others = ['m-2', 'm-3', 'm-4', 'm-5'].map(id => MediaCache.enqueueThumbnailGeneration(id, `file:///${id}.png`, 'image/png'));
+    const results = await Promise.all([first, dup1, dup2, ...others]);
+    if (results.slice(0, 3).some(r => r !== 'data:image/jpeg;base64,REAL-file:///a.png')) throw new Error('Los duplicados deben recibir la miniatura real, no null.');
+    if (generations !== 5) throw new Error(`Debe generarse una sola vez por medio (generaciones: ${generations}).`);
+    if (maxActive > MediaCache._maxConcurrency) throw new Error(`No debe superarse la concurrencia (${maxActive}).`);
+    if (MediaCache._inFlight.size !== 0) throw new Error('No deben quedar pedidos en vuelo al terminar.');
+    // Terminado el pedido, uno nuevo (p. ej. reintento posterior) vuelve a generarse
+    await MediaCache.enqueueThumbnailGeneration('m-1', 'file:///a.png', 'image/png');
+    if (generations !== 6) throw new Error('Un pedido posterior a la finalización debe poder regenerar.');
+  } finally {
+    MediaCache.generateThumbnail = realGenerate;
+  }
+});
+await asyncTest('AUD-A5b: las miniaturas genéricas se guardan marcadas y caducan; las reales no', async () => {
+  const rows = new Map();
+  const fakeStore = () => ({
+    put: (row) => rows.set(row.id, row),
+    getAll: () => { const req = {}; setTimeout(() => { req.result = [...rows.values()]; req.onsuccess && req.onsuccess(); }, 0); return req; },
+    get: (key) => { const req = {}; setTimeout(() => { req.result = rows.get(key); req.onsuccess && req.onsuccess(); }, 0); return req; }
+  });
+  const fakeDb = { transaction: () => ({ objectStore: () => fakeStore() }), objectStoreNames: { contains: () => true } };
+  const prevIdb = globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => { const req = {}; setTimeout(() => { req.result = fakeDb; req.onsuccess && req.onsuccess(); }, 0); return req; } };
+  // El módulo cachea la promesa de la BD: usar una instancia limpia
+  const fresh = (await import('../src/js/media-cache.js?fresh=' + Date.now())).MediaCache;
+  try {
+    const generic = fresh.getFallbackVideoThumb();
+    await fresh.saveThumbnailForItem({ id: 'g1', url: 'file:///g1.mp4' }, generic, { generic: true });
+    await fresh.saveThumbnailForItem({ id: 'r1', url: 'file:///r1.png' }, 'data:image/jpeg;base64,REAL');
+    if (rows.get('g1').generic !== true || rows.get('r1').generic) throw new Error('Solo la genérica debe quedar marcada.');
+    let map = await fresh.getAllThumbnailsMap();
+    if (!map.has('g1') || !map.has('r1')) throw new Error('Una genérica reciente y una real deben hidratarse.');
+    // Pasadas 25 h, la genérica caduca (se reintenta); la real no
+    rows.get('g1').updatedAt = Date.now() - 25 * 3600 * 1000;
+    rows.get('r1').updatedAt = Date.now() - 400 * 24 * 3600 * 1000;
+    map = await fresh.getAllThumbnailsMap();
+    if (map.has('g1')) throw new Error('Una genérica caducada no debe hidratarse como definitiva.');
+    if (!map.has('r1')) throw new Error('Una miniatura real nunca debe caducar.');
+    if ((await fresh.getThumbnail('g1')) !== null) throw new Error('getThumbnail debe ignorar la genérica caducada.');
+    if ((await fresh.getThumbnail('r1')) !== 'data:image/jpeg;base64,REAL') throw new Error('getThumbnail debe devolver la real.');
+    // Filas antiguas (sin marca) cuyo contenido es el SVG genérico también caducan
+    rows.set('old', { id: 'old', dataUrl: generic, updatedAt: Date.now() - 48 * 3600 * 1000 });
+    if ((await fresh.getAllThumbnailsMap()).has('old')) throw new Error('Una genérica heredada sin marca también debe caducar.');
+  } finally {
+    if (prevIdb === undefined) delete globalThis.indexedDB; else globalThis.indexedDB = prevIdb;
+  }
+});
+test('AUD-A5c: updateMediaItemThumbnailsBatch aplica un lote con un solo refresco, sin persistir ni difundir', () => {
+  const store = new Store();
+  store.state.mediaLibrary = ['a', 'b', 'c'].map(id => ({ id, name: id, url: `file:///${id}.png`, type: 'image/png', folder: 'General', thumbnail: '' }));
+  const originalSend = sync.sendUpdate;
+  let sent = 0;
+  let renders = 0;
+  sync.sendUpdate = () => { sent++; };
+  store.subscribe(() => { renders++; });
+  try {
+    withSnapshotSpy((getSnapshots) => {
+      globalThis.localStorage.setItem('propresenter_text_trans', 'sin-tocar');
+      store.state.textTransition = 'cambiado';
+      const changed = store.updateMediaItemThumbnailsBatch(new Map([['a', 'T-A'], ['b', 'T-B'], ['zzz', 'T-Z'], ['c', '']]));
+      if (changed !== 2) throw new Error(`Se esperaban 2 cambios (ids existentes con miniatura), hubo ${changed}.`);
+      if (renders !== 1) throw new Error('Un lote debe refrescar la UI una sola vez.');
+      if (sent !== 0 || getSnapshots() !== 0) throw new Error('Las miniaturas no viajan en la proyección ni se persisten.');
+      if (globalThis.localStorage.getItem('propresenter_text_trans') !== 'sin-tocar') throw new Error('No debe persistir el store.');
+      if (store.updateMediaItemThumbnailsBatch(new Map([['a', 'T-A']])) !== 0 || renders !== 1) throw new Error('Sin cambios no debe refrescar.');
+      if (store.updateMediaItemThumbnailsBatch(new Map()) !== 0 || store.updateMediaItemThumbnailsBatch(null) !== 0) throw new Error('Entradas vacías deben ignorarse.');
+    });
+  } finally {
+    sync.sendUpdate = originalSend;
+  }
+});
+test('AUD-A5d: el render ya no dispara pedidos por reconstrucción ni reconstruye la grilla por cada miniatura', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (/MediaCache\.getThumbnail\(item\.id, stableKey\)\.then/.test(appSrc) || /store\.updateMediaItemThumbnail\(item\.id, finalThumb\)/.test(appSrc)) {
+    throw new Error('renderMediaDock no debe pedir ni asignar miniaturas por su cuenta.');
+  }
+  if (!/this\.requestMediaThumbnails\(filteredMedia\)/.test(appSrc)) throw new Error('renderMediaDock debe usar requestMediaThumbnails.');
+  if (/thumbnail \? 1 : 0|thumbnail \? 'thumb'/.test(appSrc.slice(appSrc.indexOf('const mainGridCacheKey'), appSrc.indexOf('const mainGridCacheKey') + 700))
+      || /m\.folder \+ \(m\.thumbnail/.test(appSrc)) {
+    throw new Error('Las claves de caché de las grillas no deben incluir la presencia de miniatura.');
+  }
+  const patches = (appSrc.match(/this\.patchCardThumbnails\(/g) || []).length;
+  if (patches !== 3) throw new Error(`Se esperaban 3 parches en el lugar (medios y dos de stage), hay ${patches}.`);
+  if (!/saveThumbnailForItem\(item, thumb, \{ generic \}\)/.test(appSrc)) throw new Error('La miniatura genérica debe guardarse marcada.');
+});
+test('AUD-A4a: la vista previa del operador se suspende solo con Preview OFF y la Audiencia abierta', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(projectRootDir, 'index.html'), 'utf8');
+  if (!/isOperatorPreviewSuspended\(\) \{\s*return !this\.operatorPreviewEnabled && !!this\.isAudienceOpen;/.test(appSrc)) {
+    throw new Error('La suspensión debe exigir Preview OFF y la Audiencia abierta.');
+  }
+  if (!htmlSrc.includes('id="btn-toggle-operator-preview"') || !htmlSrc.includes('id="monitor-preview-text"')) {
+    throw new Error('index.html debe incluir el interruptor de vista previa.');
+  }
+  if (!/propresenter_operator_preview/.test(appSrc)) throw new Error('La preferencia debe persistirse con prefijo propresenter_.');
+  if (!/playPromise = this\.isOperatorPreviewSuspended\(\) \? undefined : incomingMedia\.video\.play\(\)/.test(appSrc)) {
+    throw new Error('El render no debe arrancar el video local mientras esté suspendida.');
+  }
+  if (!/bgA\.autoplay = !this\.isOperatorPreviewSuspended\(\)/.test(appSrc)) throw new Error('autoplay también debe respetar la suspensión.');
+  if (!/updateAudienceStatusUI\(isOpen\) \{\s*this\.isAudienceOpen = Boolean\(isOpen\);\s*this\.refreshOperatorPreviewMode\(\);/.test(appSrc)) {
+    throw new Error('Abrir o cerrar la Audiencia debe reaplicar el modo de la vista previa.');
+  }
+  if (!/if \(this\.isOperatorPreviewSuspended\(\)\) \{\s*\/\/ El <video> local está pausado a propósito[\s\S]{0,200}store\.setMediaPaused\(!store\.state\.isMediaPaused\)/.test(appSrc)) {
+    throw new Error('Con la vista previa suspendida, play/pausa debe actuar sobre el estado compartido.');
+  }
+});
+// ----------------------------------------------------
+// AUD-QW7: índice de búsqueda fuera del deck y bien invalidado
+// ----------------------------------------------------
+console.log('\n▶  Grupo 29: Índice de búsqueda fuera del deck (AUD-QW7)');
+const deckSearch = await import('../src/js/deck-search.js');
+const buildSearchDecks = (n) => Array.from({ length: n }, (_, d) => ({
+  id: `song-${d}`, title: `Canción ${d}`, category: 'Alabanza', type: 'song',
+  groups: Array.from({ length: 4 }, (_, g) => ({ name: `Estrofa ${g}`, slides: Array.from({ length: 3 }, (_, s) => ({ id: `s-${d}-${g}-${s}`, text: `Cuan grande es Él (${d}.${g}.${s})` })) }))
+}));
+test('AUD-QW7a: buscar no agrega campos al deck ni cambia su tamaño serializado', () => {
+  const decks = buildSearchDecks(30);
+  const before = JSON.stringify(decks).length;
+  decks.forEach(d => deckSearch.deckMatchesQuery(d, 'grande'));
+  if (JSON.stringify(decks).length !== before) throw new Error('La búsqueda no debe modificar lo que se serializa del deck.');
+  if (decks.some(d => '_searchIndex' in d || '_searchSnapshot' in d)) throw new Error('El índice no debe guardarse dentro del deck.');
+});
+test('AUD-QW7b: editar una slide INTERMEDIA invalida el índice (antes quedaba obsoleto)', () => {
+  const decks = buildSearchDecks(5);
+  const deck = decks[2];
+  if (deckSearch.deckMatchesQuery(deck, 'zarzaparrilla')) throw new Error('El texto aún no existe.');
+  deck.groups[1].slides[1].text = 'Texto nuevo con la palabra zarzaparrilla';
+  if (!deckSearch.deckMatchesQuery(deck, 'zarzaparrilla')) throw new Error('La edición de una slide intermedia debe encontrarse.');
+  if (deckSearch.deckMatchesQuery(deck, '(2.1.1)')) throw new Error('El texto reemplazado ya no debe coincidir.');
+  deck.title = 'Título distinto';
+  if (!deckSearch.deckMatchesQuery(deck, 'titulo distinto')) throw new Error('El cambio de título debe reflejarse (sin tildes).');
+  deck.groups.push({ name: 'Puente', slides: [{ id: 'x', text: 'Final inesperado' }] });
+  if (!deckSearch.deckMatchesQuery(deck, 'inesperado')) throw new Error('Agregar un grupo debe reflejarse.');
+});
+test('AUD-QW7c: la búsqueda ignora tildes y mayúsculas, exige todos los términos y tolera consultas vacías', () => {
+  const deck = buildSearchDecks(1)[0];
+  if (!deckSearch.deckMatchesQuery(deck, 'CANCION   grande')) throw new Error('Sin tildes ni mayúsculas, con varios términos.');
+  if (deckSearch.deckMatchesQuery(deck, 'grande inexistente')) throw new Error('Deben cumplirse todos los términos.');
+  if (!deckSearch.deckMatchesQuery(deck, '') || !deckSearch.deckMatchesQuery(deck, '   ')) throw new Error('Consulta vacía acepta todo.');
+  if (deckSearch.deckMatchesQuery(null, 'x') !== false) throw new Error('Un deck nulo no coincide.');
+});
+test('AUD-QW7d: el Store limpia el índice heredado de decks guardados por versiones anteriores', () => {
+  const legacy = buildSearchDecks(3).map(d => ({ ...d, _searchIndex: 'x'.repeat(5000), _searchSnapshot: 'snap' }));
+  globalThis.localStorage.setItem('propresenter_decks', JSON.stringify(legacy));
+  const store = new Store();
+  if (store.decks.some(d => '_searchIndex' in d || '_searchSnapshot' in d)) throw new Error('Los campos heredados deben desaparecer al cargar.');
+  store.notify();
+  if (/_searchIndex|_searchSnapshot/.test(globalThis.localStorage.getItem('propresenter_decks') || '')) {
+    throw new Error('Tras guardar, propresenter_decks no debe contener el índice heredado.');
+  }
+});
+await asyncTest('AUD-QW7e: debounce agrupa las ráfagas y permite cancelar; app.js usa el índice compartido', async () => {
+  let calls = [];
+  const d = deckSearch.debounce((v) => calls.push(v), 20);
+  d('a'); d('ab'); d('abc');
+  d.cancel();
+  if (calls.length !== 0) throw new Error('cancel debe impedir la ejecución.');
+  d('x'); d('xy');
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (/deck\._searchIndex|deck\._searchSnapshot/.test(appSrc)) throw new Error('app.js no debe usar campos de índice dentro del deck.');
+  if (!/applyShowsSearchDebounced\(e\.target\.value, this\.dockSearchInput\)/.test(appSrc) || !/applyProjectSidebarSearchDebounced\(e\.target\.value\)/.test(appSrc)) {
+    throw new Error('Los campos de búsqueda de decks deben usar debounce.');
+  }
+  await new Promise(r => setTimeout(r, 60));
+  if (calls.join() !== 'xy') throw new Error(`Debe ejecutarse una sola vez con el último valor (recibió: ${calls.join()}).`);
+});
+// ----------------------------------------------------
+// AUD-CO4: Lucide con imports nombrados
+// ----------------------------------------------------
+console.log('\n▶  Grupo 30: Registro de iconos Lucide (AUD-CO4)');
+test('AUD-CO4a: todo icono usado en el código existe en el registro local', () => {
+  const fs = require('node:fs');
+  const registry = require('node:fs').readFileSync(path.join(projectRootDir, 'src', 'js', 'lucide-registry.js'), 'utf8');
+  const exported = new Set([...registry.slice(registry.indexOf('export const icons')).matchAll(/^\s+([A-Z][A-Za-z0-9]*),?\s*$/gm)].map(m => m[1]));
+  const toPascal = (s) => s.split('-').map(x => x.charAt(0).toUpperCase() + x.slice(1)).join('');
+  const jsDir = path.join(projectRootDir, 'src', 'js');
+  const sources = fs.readdirSync(jsDir).filter(f => f.endsWith('.js') && f !== 'lucide-registry.js').map(f => fs.readFileSync(path.join(jsDir, f), 'utf8'));
+  for (const rel of ['index.html', 'audience.html', 'stage.html', 'videowall.html']) sources.push(fs.readFileSync(path.join(projectRootDir, rel), 'utf8'));
+  const used = new Set();
+  for (const src of sources) {
+    for (const m of src.matchAll(/iconSvg\(([^)]*)\)/g)) for (const l of m[1].matchAll(/['"`]([a-z][a-z0-9-]*)['"`]/g)) used.add(l[1]);
+    for (const m of src.matchAll(/data-lucide=["']([a-z0-9-]+)["']/g)) used.add(m[1]);
+    for (const m of src.matchAll(/(?:icon|iconName)\s*[:=]\s*['"]([a-z][a-z0-9-]*)['"]/g)) used.add(m[1]);
+  }
+  const iconsSrc = fs.readFileSync(path.join(jsDir, 'icons.js'), 'utf8');
+  for (const m of iconsSrc.matchAll(/:\s*'([a-z][a-z0-9-]*)'/g)) used.add(m[1]);
+  for (const m of iconsSrc.matchAll(/iconName = '([a-z][a-z0-9-]*)'/g)) used.add(m[1]);
+  // Valores no-icono que el patrón anterior puede capturar (clases CSS, tipos, etc.): se ignoran si no son iconos conocidos de Lucide
+  const notIcons = new Set(['image', 'film'].filter(() => false));
+  const missing = [...used].filter(n => /^[a-z]/.test(n) && !exported.has(toPascal(n)));
+  const lucideAll = require('node:fs').readFileSync(path.join(projectRootDir, 'node_modules', 'lucide', 'dist', 'esm', 'lucide.mjs'), 'utf8');
+  const realMissing = missing.filter(n => new RegExp(`\\b${toPascal(n)}\\b`).test(lucideAll) && !notIcons.has(n));
+  if (realMissing.length > 0) throw new Error(`Íconos usados que faltan en src/js/lucide-registry.js: ${realMissing.join(', ')}`);
+  if (exported.size < 60) throw new Error(`El registro parece incompleto (${exported.size} íconos).`);
+});
+test('AUD-CO4b: icons.js usa el registro local y no importa el conjunto completo de Lucide', () => {
+  const fs = require('node:fs');
+  const iconsSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'icons.js'), 'utf8');
+  if (/import\s*\{[^}]*\bicons\b[^}]*\}\s*from\s*'lucide'/.test(iconsSrc)) throw new Error('icons.js no debe importar `icons` desde lucide (trae los ~2.350 íconos).');
+  if (!/import \{ icons \} from '\.\/lucide-registry\.js'/.test(iconsSrc)) throw new Error('icons.js debe importar el registro local.');
+  if (!/import\.meta\.env\.DEV/.test(iconsSrc)) throw new Error('Debe avisarse en desarrollo cuando falta un ícono.');
+});
+await asyncTest('AUD-CO4c: iconSvg y createIcons renderizan un ícono del registro y devuelven vacío para uno desconocido', async () => {
+  const mod = await import('../src/js/icons.js');
+  const svg = mod.iconSvg('play', { size: 12 });
+  if (!svg.startsWith('<svg') || !svg.includes('width="12"') || !svg.includes('<polygon') && !svg.includes('<path')) throw new Error('iconSvg("play") debe devolver un SVG válido.');
+  if (mod.iconSvg('icono-que-no-existe') !== '') throw new Error('Un ícono desconocido debe devolver cadena vacía.');
+  if (mod.getSectionIconSvg('chorus-1') === '' || mod.getCategoryIconSvg('Alabanza') === '' || mod.getCategoryIconSvg('Otra') === '') {
+    throw new Error('Los íconos de sección y categoría deben resolverse.');
+  }
+});
+// ----------------------------------------------------
+// AUD-CO6: entrega redundante sin doble procesamiento (secuencia por emisor)
+// ----------------------------------------------------
+console.log('\n▶  Grupo 31: Entrega por dos vías sin doble procesamiento (AUD-CO6)');
+const makeReceiver = () => {
+  const prevWindow = globalThis.window;
+  let ipcCallback = null;
+  globalThis.window = { electronAPI: { onBroadcastUpdate: (cb) => { ipcCallback = cb; return () => {}; } }, addEventListener: () => {} };
+  const receiver = new BroadcastSync(false);
+  if (prevWindow === undefined) delete globalThis.window; else globalThis.window = prevWindow;
+  const received = [];
+  receiver.onUpdate((s) => received.push(s));
+  return {
+    receiver,
+    received,
+    viaBroadcastChannel: (payload) => receiver.channel.onmessage({ data: { type: 'STATE_UPDATE', payload } }),
+    viaIpc: (payload) => ipcCallback(payload)
+  };
+};
+const makeSender = () => {
+  const prevWindow = globalThis.window;
+  const ipcSent = [];
+  globalThis.window = { electronAPI: { sendBroadcast: (s) => ipcSent.push(s) }, addEventListener: () => {} };
+  const sender = new BroadcastSync(true);
+  const bcSent = [];
+  sender.channel = { postMessage: (m) => bcSent.push(m), close: () => {} };
+  return { sender, ipcSent, bcSent, restore: () => { if (prevWindow === undefined) delete globalThis.window; else globalThis.window = prevWindow; } };
+};
+test('AUD-CO6a: sendUpdate agrega emisor y secuencia crecientes, igual en ambas vías, sin mutar el estado original', () => {
+  const { sender, ipcSent, bcSent, restore } = makeSender();
+  try {
+    const state = { liveText: 'hola', timerValue: 5 };
+    sender.sendUpdate(state);
+    sender.sendUpdate({ ...state, liveText: 'adios' });
+    if ('__seq' in state || '__sid' in state) throw new Error('No debe mutarse el estado original.');
+    if (ipcSent.length !== 2 || bcSent.length !== 2) throw new Error('Cada actualización debe viajar por ambas vías.');
+    if (bcSent[0].payload.__seq !== 1 || bcSent[1].payload.__seq !== 2) throw new Error('La secuencia debe crecer de 1 en 1.');
+    if (ipcSent[0].__seq !== bcSent[0].payload.__seq || ipcSent[0].__sid !== bcSent[0].payload.__sid) throw new Error('Ambas vías deben llevar el mismo emisor y secuencia.');
+    if (ipcSent[1].liveText !== 'adios') throw new Error('El contenido debe conservarse.');
+  } finally { restore(); }
+});
+test('AUD-CO6b: el receptor procesa cada actualización UNA vez aunque llegue por las dos vías, en cualquier orden', () => {
+  const { receiver, received, viaBroadcastChannel, viaIpc } = makeReceiver();
+  const u = (seq, text, sid = 'S1') => ({ __sid: sid, __seq: seq, liveText: text });
+  viaBroadcastChannel(u(1, 'uno')); viaIpc(u(1, 'uno'));          // misma actualización por las dos vías
+  viaIpc(u(2, 'dos')); viaBroadcastChannel(u(2, 'dos'));          // orden inverso
+  viaBroadcastChannel(u(4, 'cuatro')); viaIpc(u(3, 'tres'));      // una vía adelantada: la anterior llega tarde y se descarta
+  viaIpc(u(4, 'cuatro'));
+  if (received.map(s => s.liveText).join() !== 'uno,dos,cuatro') throw new Error(`Entregas inesperadas: ${received.map(s => s.liveText).join()}`);
+  if (receiver.stats.delivered !== 3 || receiver.stats.duplicatesDropped !== 4) throw new Error(`Contadores inesperados: ${JSON.stringify(receiver.stats)}`);
+  if (receiver.lastReceivedState.liveText !== 'cuatro') throw new Error('El último estado debe ser el más reciente.');
+});
+test('AUD-CO6c: un emisor nuevo (operador recargado) o un mensaje sin secuencia siempre se entregan', () => {
+  const { received, viaBroadcastChannel, viaIpc } = makeReceiver();
+  viaBroadcastChannel({ __sid: 'S1', __seq: 50, liveText: 'a' });
+  viaIpc({ __sid: 'S2', __seq: 1, liveText: 'b' });               // operador recargado: secuencia reinicia con otro id
+  viaIpc({ liveText: 'c' }); viaBroadcastChannel({ liveText: 'c' }); // sin metadatos (SSE o emisor antiguo): no se deduplica
+  viaBroadcastChannel({ __sid: 'S2', __seq: 1, liveText: 'b' });  // copia de S2 repetida: descartada
+  if (received.map(s => s.liveText).join() !== 'a,b,c,c') throw new Error(`Entregas inesperadas: ${received.map(s => s.liveText).join()}`);
+});
+test('AUD-CO6d: de extremo a extremo, un emisor real y un receptor real procesan cada cambio una sola vez', () => {
+  const { sender, ipcSent, bcSent, restore } = makeSender();
+  try {
+    const { received, viaBroadcastChannel, viaIpc, receiver } = makeReceiver();
+    for (let i = 1; i <= 50; i++) sender.sendUpdate({ liveText: `slide ${i}` });
+    // Entrega alternando cuál vía llega primero, como ocurre en la práctica
+    for (let i = 0; i < 50; i++) {
+      if (i % 2) { viaIpc(ipcSent[i]); viaBroadcastChannel(bcSent[i].payload); }
+      else { viaBroadcastChannel(bcSent[i].payload); viaIpc(ipcSent[i]); }
+    }
+    if (received.length !== 50) throw new Error(`Se esperaban 50 procesamientos y hubo ${received.length}.`);
+    if (receiver.stats.duplicatesDropped !== 50) throw new Error(`Se esperaban 50 copias descartadas y hubo ${receiver.stats.duplicatesDropped}.`);
+    if (received[49].liveText !== 'slide 50') throw new Error('El último estado debe ser el último enviado.');
+  } finally { restore(); }
+});
+// ----------------------------------------------------
+// AUD-AR2: Biblias en IndexedDB (un registro por Biblia) con migración verificada
+// ----------------------------------------------------
+console.log('\n▶  Grupo 32: Biblias en IndexedDB con migración segura (AUD-AR2)');
+// IndexedDB mínimo en memoria: soporta getAll/get/put/delete con transacciones y permite inyectar fallos
+const makeFakeIdb = ({ failPutIds = [], corruptOnPut = false } = {}) => {
+  const stores = new Map(); // dbName -> Map(storeName -> Map(key -> record))
+  const log = { puts: [], deletes: [] };
+  const open = (dbName) => {
+    const req = {};
+    setTimeout(() => {
+      if (!stores.has(dbName)) stores.set(dbName, new Map());
+      const dbStores = stores.get(dbName);
+      const db = {
+        objectStoreNames: { contains: (n) => dbStores.has(n) },
+        createObjectStore: (n) => { dbStores.set(n, new Map()); },
+        close: () => {},
+        transaction: (storeName) => {
+          const data = dbStores.get(storeName);
+          const tx = {};
+          const pending = [];
+          const finish = () => setTimeout(() => { tx.error ? (tx.onerror && tx.onerror()) : (tx.oncomplete && tx.oncomplete()); }, 0);
+          const objectStore = {
+            getAll: () => { const r = {}; pending.push(() => { r.result = [...data.values()]; r.onsuccess && r.onsuccess(); }); return r; },
+            get: (k) => { const r = {}; pending.push(() => { r.result = data.get(k); r.onsuccess && r.onsuccess(); }); return r; },
+            put: (rec) => { pending.push(() => { if (failPutIds.includes(rec.id)) { tx.error = new Error('QuotaExceededError'); return; } log.puts.push(rec.id); data.set(rec.id, corruptOnPut ? { ...rec, books: {} } : rec); }); },
+            delete: (k) => { pending.push(() => { log.deletes.push(k); data.delete(k); }); }
+          };
+          tx.objectStore = () => objectStore;
+          setTimeout(() => { pending.forEach(fn => fn()); finish(); }, 0);
+          return tx;
+        }
+      };
+      if (!dbStores.has('bibles')) { req.result = db; req.onupgradeneeded && req.onupgradeneeded(); }
+      req.result = db;
+      req.onsuccess && req.onsuccess();
+    }, 0);
+    return req;
+  };
+  return { idb: { open: (name) => open(name), databases: async () => [] }, stores, log };
+};
+const sampleBible = (id, text = 'En el principio') => ({ id, name: `Biblia ${id}`, tag: 'ES', sourceUrl: '', books: { GEN: { name: 'Génesis', chapters: { 1: [{ number: 1, text }, { number: 2, text: 'La tierra estaba desordenada' }] } } } });
+const freshBibleModule = async () => {
+  const stamp = `?v=${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return import(`../src/js/bible-data.js${stamp}`);
+};
+await asyncTest('AUD-AR2a: migra la clave heredada a IndexedDB, VERIFICA la copia y solo entonces la borra', async () => {
+  const prevIdb = globalThis.indexedDB;
+  const { idb, stores } = makeFakeIdb();
+  globalThis.indexedDB = idb;
+  globalThis.localStorage.setItem('propresenter_custom_bibles', JSON.stringify({ RVR: sampleBible('RVR'), NVI: sampleBible('NVI', 'Otro texto') }));
+  try {
+    const mod = await freshBibleModule();
+    mod.ensureCustomBiblesLoaded();
+    await mod.whenCustomBiblesReady();
+    if (Object.keys(mod.CUSTOM_BIBLES).sort().join() !== 'NVI,RVR') throw new Error('Las Biblias heredadas deben quedar disponibles en memoria.');
+    const dbStore = stores.get('CapyWorshipBiblesDB').get('bibles');
+    if (!dbStore || dbStore.size !== 2 || !dbStore.has('RVR') || !dbStore.has('NVI')) throw new Error('Cada Biblia debe quedar como un registro propio en IndexedDB.');
+    if (globalThis.localStorage.getItem('propresenter_custom_bibles') !== null) throw new Error('Tras verificar la copia debe borrarse la clave heredada.');
+    if (mod.getChapterVerses('GEN', 1, 'NVI')[0].text !== 'Otro texto') throw new Error('Las lecturas síncronas deben seguir funcionando.');
+    if (mod.getAllBibleVersions().filter(v => v.isCustom).length !== 2) throw new Error('getAllBibleVersions debe listar las dos Biblias.');
+  } finally {
+    globalThis.indexedDB = prevIdb; if (prevIdb === undefined) delete globalThis.indexedDB;
+    globalThis.localStorage.removeItem('propresenter_custom_bibles');
+  }
+});
+await asyncTest('AUD-AR2b: si falla la copia o la verificación, la clave heredada NO se borra y las Biblias siguen disponibles', async () => {
+  for (const scenario of [{ failPutIds: ['NVI'] }, { corruptOnPut: true }]) {
+    const prevIdb = globalThis.indexedDB;
+    const { idb } = makeFakeIdb(scenario);
+    globalThis.indexedDB = idb;
+    const original = JSON.stringify({ RVR: sampleBible('RVR'), NVI: sampleBible('NVI') });
+    globalThis.localStorage.setItem('propresenter_custom_bibles', original);
+    const prevError = console.error; console.error = () => {};
+    try {
+      const mod = await freshBibleModule();
+      mod.ensureCustomBiblesLoaded();
+      await mod.whenCustomBiblesReady();
+      if (globalThis.localStorage.getItem('propresenter_custom_bibles') !== original) throw new Error(`La clave heredada debe conservarse intacta ante el fallo ${JSON.stringify(scenario)}.`);
+      if (Object.keys(mod.CUSTOM_BIBLES).sort().join() !== 'NVI,RVR') throw new Error('Las Biblias deben seguir disponibles en memoria aunque falle la migración.');
+    } finally {
+      console.error = prevError;
+      globalThis.indexedDB = prevIdb; if (prevIdb === undefined) delete globalThis.indexedDB;
+      globalThis.localStorage.removeItem('propresenter_custom_bibles');
+    }
+  }
+});
+await asyncTest('AUD-AR2c: importar y borrar tocan solo el registro de esa Biblia y piden el respaldo en disco', async () => {
+  const prevIdb = globalThis.indexedDB;
+  const prevWindow = globalThis.window;
+  const { idb, stores, log } = makeFakeIdb();
+  globalThis.indexedDB = idb;
+  const backups = [];
+  globalThis.window = { electronAPI: { savePersistentBibles: (s) => backups.push(JSON.parse(s)) }, addEventListener: () => {} };
+  try {
+    const mod = await freshBibleModule();
+    mod.ensureCustomBiblesLoaded();
+    await mod.whenCustomBiblesReady();
+    const wait = () => new Promise(r => setTimeout(r, 40));
+    const json = (abbr) => ({ local_abbreviation: abbr, local_title: `Biblia ${abbr}`, language: { iso_639_1: 'es' }, books: [{ book_usfm: 'GEN', name: 'Génesis', chapters: [{ items: [{ type: 'verse', verse_numbers: [1], lines: ['En el principio'] }] }] }] });
+    mod.parseAndAddCustomBible(json('AAA'), 'u1'); await wait();
+    mod.parseAndAddCustomBible(json('BBB'), 'u2'); await wait();
+    if (log.puts.join() !== 'AAA,BBB') throw new Error(`Cada importación debe escribir solo su registro (puts: ${log.puts.join()}).`);
+    if (backups.length !== 2 || Object.keys(backups[1]).sort().join() !== 'AAA,BBB') throw new Error('El respaldo en disco debe reflejar todas las Biblias tras cada cambio.');
+    if (mod.deleteCustomBible('AAA') !== true) throw new Error('Borrar una Biblia existente debe devolver true.');
+    await wait();
+    if (log.deletes.join() !== 'AAA' || stores.get('CapyWorshipBiblesDB').get('bibles').has('AAA')) throw new Error('El borrado debe afectar solo a ese registro.');
+    if (Object.keys(backups[2]).join() !== 'BBB') throw new Error('El respaldo tras borrar debe contener solo las restantes.');
+    if (mod.deleteCustomBible('NOEXISTE') !== false) throw new Error('Borrar una Biblia inexistente devuelve false.');
+    if (globalThis.localStorage.getItem('propresenter_custom_bibles') !== null) throw new Error('En modo IndexedDB no debe escribirse la clave heredada.');
+  } finally {
+    globalThis.indexedDB = prevIdb; if (prevIdb === undefined) delete globalThis.indexedDB;
+    globalThis.window = prevWindow; if (prevWindow === undefined) delete globalThis.window;
+  }
+});
+await asyncTest('AUD-AR2d: IndexedDB vacía y sin clave heredada restaura las Biblias desde el respaldo en disco', async () => {
+  const prevIdb = globalThis.indexedDB;
+  const prevWindow = globalThis.window;
+  const { idb, stores } = makeFakeIdb();
+  globalThis.indexedDB = idb;
+  globalThis.window = { electronAPI: { loadPersistentBibles: async () => JSON.stringify({ RVR: sampleBible('RVR') }), savePersistentBibles: () => {} }, addEventListener: () => {} };
+  try {
+    const mod = await freshBibleModule();
+    mod.ensureCustomBiblesLoaded();
+    await mod.whenCustomBiblesReady();
+    if (!mod.CUSTOM_BIBLES.RVR) throw new Error('Debe restaurarse la Biblia desde el respaldo.');
+    await new Promise(r => setTimeout(r, 40));
+    if (!stores.get('CapyWorshipBiblesDB').get('bibles').has('RVR')) throw new Error('La restaurada debe volver a guardarse en IndexedDB.');
+  } finally {
+    globalThis.indexedDB = prevIdb; if (prevIdb === undefined) delete globalThis.indexedDB;
+    globalThis.window = prevWindow; if (prevWindow === undefined) delete globalThis.window;
+  }
+});
+test('AUD-AR2e: sin IndexedDB (modo heredado) el comportamiento anterior se conserva, y el cableado nuevo existe', () => {
+  const fs = require('node:fs');
+  const dataSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'bible-data.js'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(projectRootDir, 'preload.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (!/loadPersistentBibles: \(\) => ipcRenderer\.invoke\('persistent-bibles-load'\)/.test(preloadSrc) || !/ipcMain\.handle\('persistent-bibles-load'/.test(mainSrc)) {
+    throw new Error('Debe existir el canal para restaurar Biblias desde el respaldo.');
+  }
+  if (!/whenCustomBiblesReady\(\)\.then\(\(\) => \{[\s\S]{0,200}lastBibleSidebarCacheKey = null[\s\S]{0,120}store\.notifyLive\(\)/.test(appSrc)) {
+    throw new Error('app.js debe repintar el panel bíblico cuando terminen de cargarse las Biblias.');
+  }
+  if ((dataSrc.match(/localStorage\.setItem/g) || []).length !== 1) throw new Error('Solo el camino de respaldo heredado puede escribir en localStorage.');
+  // Modo heredado real (esta suite corre sin IndexedDB): la API síncrona original sigue funcionando
+  const added = parseAndAddCustomBible({ local_abbreviation: 'LEG', local_title: 'Legado', books: [{ book_usfm: 'GEN', name: 'Génesis', chapters: [{ items: [{ type: 'verse', verse_numbers: [1], lines: ['x'] }] }] }] }, 'u');
+  const stored = JSON.parse(globalThis.localStorage.getItem('propresenter_custom_bibles') || '{}');
+  if (!added || !stored.LEG) throw new Error('Sin IndexedDB debe seguir guardándose en localStorage como antes.');
+  globalThis.localStorage.removeItem('propresenter_custom_bibles');
+});
+// ----------------------------------------------------
+// AUD-AR3: archivo de Biblias sin re-escapar el contenido (menos trabajo en el hilo principal)
+// ----------------------------------------------------
+console.log('\n▶  Grupo 33: Formato del respaldo de Biblias (AUD-AR3)');
+await asyncTest('AUD-AR3a: el formato v2 guarda el contenido crudo, lo recupera idéntico y detecta archivos truncados', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibv2-'));
+  const paths = [path.join(base, 'a', 'bibles.json'), path.join(base, 'b', 'bibles-backup.json')];
+  const quiet = { warn: () => {} };
+  try {
+    // Contenido con comillas, saltos de línea, barras invertidas, Unicode y emoji (lo que un escape descuidado rompería)
+    const content = JSON.stringify({ X: { name: 'Biblia "ñandú"\nlínea 2 \\ barra', books: { GEN: { name: 'Génesis 🙏', chapters: { 1: [{ number: 1, text: 'En el principio\r\ncreó "Dios"' }] } } } } });
+    const writer = createPersistentBibles({ getPaths: () => paths, debounceMs: 1, getVersion: () => '1.2.3', logger: quiet });
+    writer.schedule(content);
+    await new Promise(r => setTimeout(r, 120));
+    const raw = fs.readFileSync(paths[0], 'utf8');
+    const headerLine = raw.slice(0, raw.indexOf('\n'));
+    const header = JSON.parse(headerLine);
+    if (header.format !== 2 || header.length !== content.length || header.version !== '1.2.3') throw new Error(`Cabecera inesperada: ${headerLine}`);
+    if (raw.slice(raw.indexOf('\n') + 1) !== content) throw new Error('El contenido debe guardarse crudo, sin re-escapar.');
+    if (fs.readFileSync(paths[0]).equals(fs.readFileSync(paths[1])) === false) throw new Error('Ambos destinos deben recibir exactamente los mismos bytes.');
+    const reader = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    if (reader.getLength() !== content.length) throw new Error('getLength debe leer el largo de la cabecera.');
+    if (reader.load() !== content) throw new Error('La recuperación debe ser idéntica al original.');
+    // Archivo truncado (cierre a medio escribir de una versión sin renombrado): se descarta y se usa la copia
+    fs.writeFileSync(paths[0], raw.slice(0, raw.length - 25), 'utf8');
+    const afterTruncate = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    if (afterTruncate.load() !== content) throw new Error('Con el primer archivo truncado debe usarse la copia íntegra.');
+    // Ambos truncados: sin respaldo válido (null), nunca un contenido parcial
+    fs.writeFileSync(paths[1], raw.slice(0, raw.length - 25), 'utf8');
+    if (createPersistentBibles({ getPaths: () => paths, logger: quiet }).load() !== null) throw new Error('Un archivo truncado no debe devolverse como válido.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+await asyncTest('AUD-AR3b: los archivos escritos por la versión anterior (JSON con `bibles`) se siguen leyendo', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibv1-'));
+  const file = path.join(base, 'old.json');
+  try {
+    const content = JSON.stringify({ Y: { name: 'Antigua', books: {} } });
+    fs.writeFileSync(file, JSON.stringify({ updatedAt: 'x', version: '3.1.0', length: content.length, bibles: content }), 'utf8');
+    const r = createPersistentBibles({ getPaths: () => [file], logger: { warn: () => {} } });
+    if (r.getLength() !== content.length) throw new Error('El largo del formato anterior debe leerse de su cabecera.');
+    if (r.load() !== content) throw new Error('El formato anterior debe seguir leyéndose.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+// ----------------------------------------------------
+// AUD-R: correcciones de la revisión post-implementación
+// ----------------------------------------------------
+console.log('\n▶  Grupo 34: Correcciones de la revisión post-implementación (AUD-R)');
+test('AUD-R1a: la cola no guarda miniaturas: ni en la entrada, ni persistida, ni en la proyección (QW-2)', () => {
+  const prevQueue = globalThis.localStorage.getItem('propresenter_media_queue');
+  try {
+    const store = new Store();
+    store.state.mediaLibrary.push({ id: 'qw2-a', name: 'A.mp4', url: 'file:///C:/qw2/a.mp4', type: 'video/mp4', thumbnail: 'data:image/jpeg;base64,AAAA' });
+    const entry = store.enqueueMedia('qw2-a');
+    if (!entry || 'thumbnail' in entry) throw new Error('La entrada de cola no debe copiar la miniatura.');
+    // Una entrada con miniatura (de una versión anterior) no viaja a las salidas ni se persiste, sin mutar el estado
+    store.state.mediaQueue.push({ queueId: 'q-old', id: 'qw2-a', name: 'A.mp4', url: 'file:///C:/qw2/a.mp4', thumbnail: 'data:image/jpeg;base64,BBBB' });
+    const payload = store.getProjectionPayload();
+    if (payload.mediaQueue.some(q => 'thumbnail' in q)) throw new Error('La proyección no debe llevar miniaturas de la cola.');
+    if (!store.state.mediaQueue[1].thumbnail) throw new Error('Filtrar la proyección no debe mutar el estado.');
+    store.notify();
+    const persisted = JSON.parse(globalThis.localStorage.getItem('propresenter_media_queue'));
+    if (persisted.length !== 2 || persisted.some(q => 'thumbnail' in q)) throw new Error('La cola persistida no debe llevar miniaturas.');
+    // Una cola guardada por la versión anterior se limpia al cargar
+    globalThis.localStorage.setItem('propresenter_media_queue', JSON.stringify([{ queueId: 'q1', id: 'x', url: 'file:///x.mp4', thumbnail: 'data:image/jpeg;base64,CCCC' }]));
+    const reloaded = new Store();
+    if (reloaded.state.mediaQueue.length !== 1 || 'thumbnail' in reloaded.state.mediaQueue[0]) throw new Error('La cola heredada debe cargarse sin miniaturas.');
+  } finally {
+    if (prevQueue === null) globalThis.localStorage.removeItem('propresenter_media_queue');
+    else globalThis.localStorage.setItem('propresenter_media_queue', prevQueue);
+  }
+});
+test('AUD-R1b: advanceMediaQueue saltea (y quita) los medios sin conexión; si no queda ninguno, vacía la cola y notifica', () => {
+  const store = new Store();
+  store.state.mediaQueue = [];
+  const lib = ['a', 'b', 'c'].map(k => ({ id: `off-${k}`, name: `${k}.mp4`, url: `file:///C:/off/${k}.mp4`, type: 'video/mp4' }));
+  store.state.mediaLibrary.push(...lib);
+  lib.forEach(item => store.enqueueMedia(item.id));
+  store.state.mediaLibrary.find(m => m.id === 'off-b').isOffline = true;
+  if (!store.isMediaEntryOffline(store.state.mediaQueue[1]) || store.isMediaEntryOffline(store.state.mediaQueue[0])) {
+    throw new Error('isMediaEntryOffline debe resolver la entrada contra la biblioteca.');
+  }
+  const first = store.advanceMediaQueue();
+  if (!first || first.id !== 'off-a') throw new Error('Debe reproducir el primero disponible.');
+  const second = store.advanceMediaQueue();
+  if (!second || second.id !== 'off-c' || store.state.activeVideoUrl !== lib[2].url) throw new Error('Debe saltear el medio sin conexión y pasar al siguiente.');
+  if (store.state.mediaQueue.length !== 0) throw new Error('El salteado sale de la cola.');
+  // Solo quedan medios sin conexión: la cola se vacía, no cambia el medio activo y la UI se entera
+  store.enqueueMedia('off-b');
+  let notified = 0;
+  store.subscribe(() => { notified++; });
+  if (store.advanceMediaQueue() !== null) throw new Error('Sin medios disponibles no debe avanzar.');
+  if (store.state.mediaQueue.length !== 0 || store.state.activeVideoUrl !== lib[2].url || notified !== 1) {
+    throw new Error('Sin medios disponibles: cola vacía, medio activo intacto y una notificación.');
+  }
+});
+test('AUD-R1c: la cola del módulo Stage saltea los medios sin conexión y con Loop no gira sin fin', () => {
+  const store = new Store();
+  store.clearStageSelections();
+  const [m1, m2, m3] = store.addStageMediaBatch('main', [
+    { id: 'off-st-1', name: '1.mp4', url: 'file:///C:/st/1.mp4', duration: 10 },
+    { id: 'off-st-2', name: '2.mp4', url: 'file:///C:/st/2.mp4', duration: 10 },
+    { id: 'off-st-3', name: '3.mp4', url: 'file:///C:/st/3.mp4', duration: 10 }
+  ]);
+  const [s1] = store.addStageMediaBatch('secondary', [{ id: 'off-st-s', name: 's.mp4', url: 'file:///C:/st/s.mp4', duration: 10 }]);
+  store.selectStageMainVideo(m1.id);
+  store.toggleStageMainQueueItem(m2.id);
+  store.toggleStageMainQueueItem(m3.id);
+  store.selectStageSecondaryVideo(s1.id);
+  store.dispatchStageToScreens();
+  const setOffline = (id) => { store.state.stageMainLibrary.find(m => m.id === id).isOffline = true; };
+  setOffline(m2.id);
+  store.advanceStageMainQueue();
+  if (store.state.stageMedia.mainVideo?.src !== m3.url || store.state.stageActiveQueueIndex !== 2) throw new Error('Debe saltear el #2 sin conexión y pasar al #3.');
+  // Con Loop: el único disponible es el actual (#3) -> vuelve a empezar #3 en vez de reproducir uno inaccesible
+  store.setStageMainLoop(true);
+  setOffline(m1.id);
+  store.advanceStageMainQueue();
+  if (store.state.stageMedia.mainVideo?.src !== m3.url || store.state.stageActiveQueueIndex !== 2) throw new Error('Con Loop debe dar la vuelta salteando los sin conexión.');
+  // Con Loop y ninguno disponible: termina la cola (sin bucle infinito)
+  setOffline(m3.id);
+  const result = store.advanceStageMainQueue();
+  if (result !== null || store.state.stageMedia.mainVideo !== null || store.state.stageQueueFinished !== true) {
+    throw new Error('Con Loop y todos sin conexión, la cola debe terminar.');
+  }
+});
+await asyncTest('AUD-R1d: el aviso de fin de medio avanza una sola vez por medio, ignora copias y deja pasar fallos seguidos', async () => {
+  const { shouldAdvanceOnMediaEnded } = await import('../src/js/media-ended.js');
+  const base = { activeUrl: 'u1', now: 10000, lastAdvanceTime: 0, lastAdvanceUrl: '', dedupMs: 750 };
+  if (!shouldAdvanceOnMediaEnded({ ...base, endedUrl: 'u1' })) throw new Error('El fin del medio activo debe avanzar.');
+  if (shouldAdvanceOnMediaEnded({ ...base, endedUrl: 'u0' })) throw new Error('El aviso de un medio que ya no es el activo (copia por la otra vía) se ignora.');
+  const afterAdvance = { ...base, activeUrl: 'u1', lastAdvanceTime: 9900, lastAdvanceUrl: 'u1' };
+  if (shouldAdvanceOnMediaEnded({ ...afterAdvance, endedUrl: 'u1' })) throw new Error('El mismo medio dentro de la ventana es duplicado (mismo video dos veces seguidas).');
+  if (shouldAdvanceOnMediaEnded({ ...afterAdvance, endedUrl: '' })) throw new Error('Un aviso sin URL (vista previa) dentro de la ventana es duplicado.');
+  if (!shouldAdvanceOnMediaEnded({ ...afterAdvance, activeUrl: 'u2', lastAdvanceUrl: 'u1', endedUrl: 'u2' })) {
+    throw new Error('El fallo inmediato de OTRO medio (varios archivos inaccesibles seguidos) debe avanzar.');
+  }
+  if (!shouldAdvanceOnMediaEnded({ ...afterAdvance, now: 10700, endedUrl: '' })) throw new Error('Pasada la ventana, un aviso sin URL avanza como antes.');
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (!/sync\.onMediaEnded\(\(url\) => \{\s*this\.handleActiveVideoEnded\(url\);/.test(appSrc)) throw new Error('El operador debe pasar la URL del aviso.');
+  if (!/shouldAdvanceOnMediaEnded\(\{/.test(appSrc)) throw new Error('handleActiveVideoEnded debe usar shouldAdvanceOnMediaEnded.');
+  const audienceSrc = fs.readFileSync(path.join(projectRootDir, 'audience.html'), 'utf8');
+  if (!/bgVideoA\.addEventListener\('error', \(\) => handleVideoError\(bgVideoA\)\)/.test(audienceSrc) || !/bgVideoB\.addEventListener\('error', \(\) => handleVideoError\(bgVideoB\)\)/.test(audienceSrc)) {
+    throw new Error('La audiencia debe escuchar el error de carga de ambos videos.');
+  }
+  if (!/const handleVideoError = \(videoEl\) => \{[\s\S]{0,200}getAttribute\('src'\)[\s\S]{0,400}handleVideoEnded\(videoEl\)/.test(audienceSrc)) {
+    throw new Error('Un error de carga con src asignado debe informarse como fin del medio.');
+  }
+});
+await asyncTest('AUD-R4a: throttle ejecuta el primer valor enseguida, agrupa los intermedios en el último y cancel descarta lo pendiente', async () => {
+  const { throttle } = await import('../src/js/rate-limit.js');
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const calls = [];
+  const t = throttle((v) => calls.push(v), 40);
+  t(1); t(2); t(3); t(4);
+  if (calls.join() !== '1') throw new Error(`La primera llamada debe ejecutarse enseguida (calls: ${calls.join()}).`);
+  await wait(110); // el último valor sale a los ~40 ms; después pasa otro intervalo completo sin llamadas
+  if (calls.join() !== '1,4') throw new Error(`Los intermedios se agrupan y se ejecuta solo el último (calls: ${calls.join()}).`);
+  t(5); t(6); t.cancel();
+  await wait(70);
+  if (calls.join() !== '1,4,5') throw new Error(`cancel debe descartar lo pendiente (calls: ${calls.join()}).`);
+  t(7); t(8); t.flush();
+  if (calls.join() !== '1,4,5,7,8') throw new Error(`flush debe ejecutar lo pendiente de inmediato (calls: ${calls.join()}).`);
+});
+test('AUD-R4b: la velocidad en vivo proyecta sin persistir; sin { live } hace la notificación completa', () => {
+  const store = new Store();
+  const originalSend = sync.sendUpdate;
+  let sent = 0;
+  sync.sendUpdate = () => { sent++; };
+  try {
+    withSnapshotSpy((getSnapshots) => {
+      store.setMediaPlaybackRate(1.5, { live: true });
+      if (store.state.mediaPlaybackRate !== 1.5 || sent !== 1 || getSnapshots() !== 0) throw new Error('En vivo: estado y proyección, sin respaldo.');
+      store.setMediaPlaybackRate(1.25);
+      if (store.state.mediaPlaybackRate !== 1.25 || sent !== 2 || getSnapshots() !== 1) throw new Error('Sin { live }: notificación completa.');
+    });
+  } finally {
+    sync.sendUpdate = originalSend;
+  }
+});
+await asyncTest('AUD-R2a: isBusy() del respaldo de Biblias cubre la escritura en vuelo y will-quit lo espera', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibbusy-'));
+  try {
+    const pb = createPersistentBibles({ getPaths: () => [path.join(base, 'a.json'), path.join(base, 'b.json')], logger: { warn: () => {} }, debounceMs: 5 });
+    pb.schedule(JSON.stringify({ X: { name: 'X' } }));
+    const flushing = pb.flush();
+    if (pb.hasPending()) throw new Error('Al empezar la escritura, lo pendiente se vacía (por eso hasPending no alcanza).');
+    if (!pb.isBusy()) throw new Error('isBusy debe ser true mientras la escritura está en vuelo.');
+    await flushing;
+    if (pb.isBusy()) throw new Error('isBusy debe volver a false al terminar.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  if (!/will-quit', \(event\)[\s\S]{0,800}persistentBibles\.isBusy\(\)/.test(mainSrc)) throw new Error('will-quit debe esperar también la escritura de Biblias en vuelo.');
+});
+await asyncTest('AUD-R3a: la cabecera del respaldo guarda la huella y getInfo la lee sin cargar el contenido', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createPersistentBibles } = require('../electron/persistent-bibles.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-bibfp-'));
+  const paths = [path.join(base, 'a.json'), path.join(base, 'b.json')];
+  const quiet = { warn: () => {} };
+  try {
+    const content = JSON.stringify({ X: { name: 'X', books: {} } });
+    const writer = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    writer.schedule(content, 'v1-1-abc');
+    await writer.flush();
+    const reader = createPersistentBibles({ getPaths: () => paths, logger: quiet });
+    const info = reader.getInfo();
+    if (info.length !== content.length || info.fingerprint !== 'v1-1-abc') throw new Error(`getInfo debe devolver largo y huella (${JSON.stringify(info)}).`);
+    if (reader.load() !== content) throw new Error('La huella no debe alterar el contenido.');
+    // Sin archivo: largo -1 y sin huella
+    const none = createPersistentBibles({ getPaths: () => [path.join(base, 'no-existe.json')], logger: quiet }).getInfo();
+    if (none.length !== -1 || none.fingerprint !== '') throw new Error('Sin respaldo: { length: -1, fingerprint: "" }.');
+    // Respaldo escrito sin huella (versión anterior): se informa vacía y el renderer lo reescribe
+    const legacy = createPersistentBibles({ getPaths: () => [path.join(base, 'c.json')], logger: quiet });
+    legacy.schedule(content);
+    await legacy.flush();
+    if (createPersistentBibles({ getPaths: () => [path.join(base, 'c.json')], logger: quiet }).getInfo().fingerprint !== '') throw new Error('Un respaldo sin huella debe informarse sin huella.');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+await asyncTest('AUD-R3b: al arrancar se repara el respaldo si no coincide con IndexedDB, sin tocarlo si coincide ni pisarlo con una lista vacía', async () => {
+  const { fingerprintBibles } = await import('../src/js/bible-store.js');
+  if (fingerprintBibles({ A: sampleBible('A') }) === fingerprintBibles({ A: sampleBible('A', 'Texto distinto y más largo') })) {
+    throw new Error('La huella debe cambiar si cambia el contenido de una Biblia.');
+  }
+  if (fingerprintBibles({ A: sampleBible('A'), B: sampleBible('B') }) !== fingerprintBibles({ B: sampleBible('B'), A: sampleBible('A') })) {
+    throw new Error('La huella no debe depender del orden de las claves.');
+  }
+  const prevIdb = globalThis.indexedDB;
+  const prevWindow = globalThis.window;
+  const { idb } = makeFakeIdb();
+  globalThis.indexedDB = idb;
+  const saves = [];
+  let diskInfo = { length: -1, fingerprint: '' };
+  globalThis.window = {
+    electronAPI: {
+      savePersistentBibles: (s, fp) => saves.push({ keys: Object.keys(JSON.parse(s)).sort().join(), fp }),
+      getPersistentBiblesInfo: async () => diskInfo
+    },
+    addEventListener: () => {}
+  };
+  try {
+    const mod = await freshBibleModule();
+    mod.ensureCustomBiblesLoaded();
+    await mod.whenCustomBiblesReady();
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'empty' || saves.length !== 0) throw new Error('Sin Biblias no debe escribirse ningún respaldo (nunca se pisa con una lista vacía).');
+    const json = { local_abbreviation: 'RVR', local_title: 'Biblia RVR', language: { iso_639_1: 'es' }, books: [{ book_usfm: 'GEN', name: 'Génesis', chapters: [{ items: [{ type: 'verse', verse_numbers: [1], lines: ['En el principio'] }] }] }] };
+    mod.parseAndAddCustomBible(json, 'u');
+    await new Promise(r => setTimeout(r, 40));
+    const expectedFp = fingerprintBibles(mod.CUSTOM_BIBLES);
+    if (saves.length !== 1 || saves[0].keys !== 'RVR' || saves[0].fp !== expectedFp) throw new Error('Cada respaldo debe enviar la huella del contenido.');
+    diskInfo = { length: 10, fingerprint: expectedFp };
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'ok' || saves.length !== 1) throw new Error('Con la huella igual no debe reescribirse.');
+    diskInfo = { length: 10, fingerprint: 'v1-0-viejo' };
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'repaired' || saves.length !== 2 || saves[1].fp !== expectedFp) throw new Error('Con la huella distinta debe reescribirse.');
+    diskInfo = { length: -1, fingerprint: '' };
+    if ((await mod.verifyBiblesBackupOnDisk()) !== 'repaired' || saves.length !== 3) throw new Error('Sin archivo en disco debe reescribirse.');
+  } finally {
+    globalThis.indexedDB = prevIdb; if (prevIdb === undefined) delete globalThis.indexedDB;
+    globalThis.window = prevWindow; if (prevWindow === undefined) delete globalThis.window;
+  }
+});
+await asyncTest('AUD-R5a: las descargas de Biblias tienen tiempo máximo (QW-3)', async () => {
+  const mod = await import('../src/js/bible-data.js');
+  const prevFetch = globalThis.fetch;
+  try {
+    // Red colgada: fetch nunca responde salvo que se aborte
+    let sawSignal = false;
+    globalThis.fetch = (url, opts = {}) => new Promise((resolve, reject) => {
+      sawSignal = Boolean(opts.signal);
+      opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    });
+    const t0 = Date.now();
+    let error = null;
+    try { await mod.fetchWithTimeout('https://ejemplo.invalid/b.json', 60, (r) => r.json()); } catch (err) { error = err; }
+    if (!sawSignal || !error || error.code !== 'TIMEOUT' || Date.now() - t0 > 1000) throw new Error('Una red colgada debe cortarse con un error TIMEOUT.');
+    // Respuesta normal: devuelve el cuerpo y no deja timers colgados
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: 1 }), text: async () => '' });
+    const body = await mod.fetchWithTimeout('https://ejemplo.invalid/b.json', 60, (r) => r.json());
+    if (!body || body.ok !== 1) throw new Error('Con respuesta normal debe devolver el cuerpo.');
+    // El índice online cae al catálogo integrado ante un error
+    globalThis.fetch = async () => { throw new Error('sin red'); };
+    const prevWarn = console.warn; console.warn = () => {};
+    try {
+      const list = await mod.fetchAvailableSnapshotBibles();
+      if (list !== mod.DEFAULT_SNAPSHOT_BIBLES) throw new Error('Sin red debe usarse el catálogo integrado.');
+    } finally { console.warn = prevWarn; }
+    if (mod.BIBLE_INDEX_TIMEOUT_MS !== 30000 || mod.BIBLE_DOWNLOAD_TIMEOUT_MS !== 120000) throw new Error('Los tiempos máximos deben ser 30 s (índice) y 120 s (Biblia).');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+  const fs = require('node:fs');
+  const src = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'bible-data.js'), 'utf8');
+  if (/await fetch\(/.test(src.replace(/export async function fetchWithTimeout[\s\S]*?\n\}/, ''))) throw new Error('Toda descarga de bible-data.js debe pasar por fetchWithTimeout.');
+});
+test('AUD-R6a: el árbol de carpetas físicas del dock de medios escapa nombre y ruta', () => {
+  const fs = require('node:fs');
+  const appSrc = fs.readFileSync(path.join(projectRootDir, 'src', 'js', 'app.js'), 'utf8');
+  // Toda interpolación de phys.path / phys.name dentro de HTML (atributos o texto) debe escaparse.
+  // La única forma cruda permitida es la clave interna `phys:${phys.path}` (no es HTML).
+  const raw = appSrc.split('\n').filter(line => /\$\{phys\.(path|name)\}/.test(line) && !/const folderKey = `phys:\$\{phys\.path\}`;/.test(line));
+  if (raw.length) throw new Error(`phys.path y phys.name deben pasar por escapeHtml:\n${raw.map(l => l.trim().slice(0, 120)).join('\n')}`);
+});
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

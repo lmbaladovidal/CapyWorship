@@ -1,4 +1,6 @@
-import { icons, createIcons } from 'lucide';
+import { createIcons } from 'lucide';
+// Registro local con solo los iconos usados (evita empaquetar los ~2.350 de Lucide). Ver lucide-registry.js
+import { icons } from './lucide-registry.js';
 
 /**
  * Convierte un nombre en kebab-case a PascalCase (ej: 'volume-2' -> 'Volume2', 'trash-2' -> 'Trash2')
@@ -39,6 +41,10 @@ export function iconSvg(name, {
   const pascal = toPascalCase(name);
   const iconNode = icons[pascal] || icons[name];
   if (!iconNode) {
+    // Si falta un icono en el registro aparece vacío: avisar en desarrollo para detectarlo rápido
+    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) {
+      console.warn(`[icons] Icono "${name}" no está en src/js/lucide-registry.js`);
+    }
     _iconSvgCache.set(cacheKey, '');
     return '';
   }

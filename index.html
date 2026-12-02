@@ -327,10 +327,16 @@
               <span class="badge-live">LIVE PROGRAM</span>
               <span style="font-size: 0.68rem; color: var(--text-muted)">AUDIENCE SCREEN</span>
             </div>
-            <button id="btn-toggle-video-sound" class="btn-monitor-sound" title="Habilitar/Silenciar Sonido de Videos (Mute/Unmute)">
-              <span id="monitor-sound-icon"><i data-lucide="volume-2"></i></span>
-              <span id="monitor-sound-text">Sonido ON</span>
-            </button>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <button id="btn-toggle-operator-preview" class="btn-monitor-sound" aria-pressed="true" title="Vista previa de video del operador. Con OFF y la Audiencia abierta, el video del monitor se pausa (ahorra CPU); la Audiencia sigue reproduciendo normalmente.">
+                <span id="monitor-preview-icon"><i data-lucide="eye"></i></span>
+                <span id="monitor-preview-text">Preview ON</span>
+              </button>
+              <button id="btn-toggle-video-sound" class="btn-monitor-sound" title="Habilitar/Silenciar Sonido de Videos (Mute/Unmute)">
+                <span id="monitor-sound-icon"><i data-lucide="volume-2"></i></span>
+                <span id="monitor-sound-text">Sonido ON</span>
+              </button>
+            </div>
           </div>
           
           <div class="monitor-screen-row">

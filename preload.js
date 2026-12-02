@@ -21,8 +21,11 @@ function isMainOperatorView() {
 
 function syncLocalStorageWithDiskOnBoot() {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (typeof window === 'undefined') return;
+    // Primero decidir por la ventana: las salidas (audiencia, stage, videowall, splash) no deben tocar
+    // localStorage, porque acceder a él las suscribe a los eventos `storage` del operador (hasta ~461 KB por edición).
     if (!isMainOperatorView()) return;
+    if (!window.localStorage) return;
 
     // Fast path: si localStorage ya está poblado con los decks del usuario, evitar lectura síncrona pesada de disco
     const hasCustomDecksInLocal = Boolean(window.localStorage.getItem('propresenter_decks'));
@@ -43,6 +46,24 @@ function syncLocalStorageWithDiskOnBoot() {
   }
 }
 
+// Las Biblias importadas (~90 % del tamaño del espejo) no viajan en el snapshot: tienen su propio respaldo en
+// disco, que solo se escribe cuando cambian (ver electron/persistent-bibles.js).
+const BIBLES_KEY = 'propresenter_custom_bibles';
+
+// Migración / reparación: si el respaldo de Biblias en disco no coincide con la Biblia local, enviarla una vez.
+// El largo del respaldo se consulta sin leer el archivo completo.
+async function syncBiblesBackupToDisk() {
+  try {
+    if (typeof window === 'undefined' || !isMainOperatorView() || !window.localStorage) return;
+    const local = window.localStorage.getItem(BIBLES_KEY);
+    if (typeof local !== 'string') return;
+    const diskLength = await ipcRenderer.invoke('persistent-bibles-length');
+    if (diskLength !== local.length) {
+      ipcRenderer.send('save-persistent-bibles', local);
+    }
+  } catch (_) {}
+}
+
 let snapshotDebounceTimer = null;
 
 function pushLocalStorageSnapshotToDisk(immediate = false) {
@@ -60,7 +81,7 @@ function pushLocalStorageSnapshotToDisk(immediate = false) {
     const snapshot = {};
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key && (key.startsWith('propresenter_') || key.startsWith('freepresenter_') || key.startsWith('capyworship_'))) {
+      if (key && key !== BIBLES_KEY && (key.startsWith('propresenter_') || key.startsWith('freepresenter_') || key.startsWith('capyworship_'))) {
         snapshot[key] = window.localStorage.getItem(key);
       }
     }
@@ -73,6 +94,7 @@ function pushLocalStorageSnapshotToDisk(immediate = false) {
 syncLocalStorageWithDiskOnBoot();
 if (typeof window !== 'undefined' && isMainOperatorView()) {
   window.addEventListener('DOMContentLoaded', () => {
+    syncBiblesBackupToDisk();
     pushLocalStorageSnapshotToDisk(false);
   });
   window.addEventListener('beforeunload', () => {
@@ -164,6 +186,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   getAudienceServerInfo: () => ipcRenderer.invoke('get-audience-server-info'),
-  savePersistentStorageSnapshot: () => pushLocalStorageSnapshotToDisk()
+  savePersistentStorageSnapshot: () => pushLocalStorageSnapshotToDisk(),
+  loadPersistentBibles: () => ipcRenderer.invoke('persistent-bibles-load'),
+  getPersistentBiblesInfo: () => ipcRenderer.invoke('persistent-bibles-info'),
+  savePersistentBibles: (serializedBibles, fingerprint = '') => {
+    if (typeof serializedBibles === 'string') {
+      ipcRenderer.send('save-persistent-bibles', serializedBibles, typeof fingerprint === 'string' ? fingerprint : '');
+    }
+  }
 });
 
