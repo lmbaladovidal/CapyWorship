@@ -2838,6 +2838,75 @@ test('AUD-R6a: el árbol de carpetas físicas del dock de medios escapa nombre y
   const raw = appSrc.split('\n').filter(line => /\$\{phys\.(path|name)\}/.test(line) && !/const folderKey = `phys:\$\{phys\.path\}`;/.test(line));
   if (raw.length) throw new Error(`phys.path y phys.name deben pasar por escapeHtml:\n${raw.map(l => l.trim().slice(0, 120)).join('\n')}`);
 });
+
+await asyncTest('LAN-01: LocalAudienceServer expone solo la pantalla normal en red local (0.0.0.0) y bloquea otras vistas a clientes remotos', async () => {
+  const settings = loadAppSettings(projectRootDir);
+  if (settings?.AudienceServer?.Host !== '0.0.0.0') {
+    throw new Error(`appsettings.json debe usar Host=0.0.0.0, se obtuvo ${settings?.AudienceServer?.Host}`);
+  }
+  const server = new LocalAudienceServer({
+    host: '0.0.0.0',
+    port: 0,
+    rootDir: projectRootDir,
+    heartbeatIntervalMs: 0
+  });
+  const started = await server.start();
+  if (!started.listening) throw new Error(`No pudo iniciar en 0.0.0.0: ${started.error}`);
+  try {
+    const info = server.getInfo();
+    if (!info.lanExposed || info.localHost !== '127.0.0.1') {
+      throw new Error(`getInfo() inválido para 0.0.0.0: ${JSON.stringify(info)}`);
+    }
+    if (!info.url.startsWith('http://127.0.0.1:')) {
+      throw new Error(`URL OBS local debe usar 127.0.0.1, se obtuvo ${info.url}`);
+    }
+    if (info.lanUrl && !info.lanUrl.endsWith('/audience.html')) {
+      throw new Error(`lanUrl debe apuntar solo a /audience.html normal, se obtuvo ${info.lanUrl}`);
+    }
+    // Simular solicitud remota (no loopback) contra handleRequest
+    const runMockReq = async (reqUrl) => {
+      let status = 0;
+      let headers = {};
+      const res = {
+        headersSent: false,
+        writeHead(code, hdrs = {}) { status = code; headers = hdrs; this.headersSent = true; },
+        end() {}
+      };
+      const req = { method: 'GET', url: reqUrl, headers: {}, socket: { remoteAddress: '192.168.1.99' } };
+      await server.handleRequest(req, res);
+      return { status, headers };
+    };
+    const redirectTransparent = await runMockReq('/audience.html?transparent=1');
+    if (redirectTransparent.status !== 302 || redirectTransparent.headers.Location !== '/audience.html') {
+      throw new Error(`Cliente remoto en modo transparente debe redirigir a /audience.html, respondió ${redirectTransparent.status}`);
+    }
+    const blockedStage = await runMockReq('/stage.html');
+    if (blockedStage.status !== 403) {
+      throw new Error(`Cliente remoto no debe acceder a /stage.html, respondió ${blockedStage.status}`);
+    }
+    const blockedIndex = await runMockReq('/index.html');
+    if (blockedIndex.status !== 403) {
+      throw new Error(`Cliente remoto no debe acceder a /index.html, respondió ${blockedIndex.status}`);
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+test('COMB-01: Módulo Combinación muestra shows de canciones arriba y ambos docks lado a lado', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(projectRootDir, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(projectRootDir, 'src', 'css', 'style.css'), 'utf8');
+  if (!html.includes('class="stage-docks-row"') || !html.includes('id="stage-workspace-resizer"')) {
+    throw new Error('index.html debe contener .stage-docks-row y #stage-workspace-resizer');
+  }
+  if (!css.includes('.stage-docks-row') || !css.includes('grid-template-columns: 1fr 1fr')) {
+    throw new Error('style.css debe disponer los docks de Combinación lado a lado (1fr 1fr)');
+  }
+  if (/#app\.stage-mode-active\s+\.main-workspace\s*>\s*\.center-column\s*\{\s*display:\s*none/.test(css)) {
+    throw new Error('style.css no debe ocultar .center-column en modo Combinación');
+  }
+});
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

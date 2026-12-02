@@ -2564,6 +2564,38 @@ class ProPresenterApp {
     this.stageMainSearchQuery = "";
     this.stageSecondarySearchQuery = "";
 
+    const stageResizer = document.getElementById('stage-workspace-resizer');
+    const mainWorkspaceEl = document.querySelector('.main-workspace');
+    if (stageResizer && mainWorkspaceEl) {
+      const savedPct = Number.parseFloat(localStorage.getItem('capyworship_stage_top_height') || '');
+      if (Number.isFinite(savedPct) && savedPct >= 22 && savedPct <= 72) {
+        mainWorkspaceEl.style.setProperty('--stage-top-height', `${savedPct}%`);
+      }
+      stageResizer.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        stageResizer.classList.add('resizing');
+        const onMouseMove = (moveEvent) => {
+          const rect = mainWorkspaceEl.getBoundingClientRect();
+          if (!rect.height) return;
+          const relY = moveEvent.clientY - rect.top;
+          const pct = Math.max(22, Math.min(72, (relY / rect.height) * 100));
+          mainWorkspaceEl.style.setProperty('--stage-top-height', `${pct.toFixed(1)}%`);
+        };
+        const onMouseUp = () => {
+          stageResizer.classList.remove('resizing');
+          document.removeEventListener('mousemove', onMouseMove);
+          document.removeEventListener('mouseup', onMouseUp);
+          const currentVal = mainWorkspaceEl.style.getPropertyValue('--stage-top-height');
+          const parsed = Number.parseFloat(currentVal);
+          if (Number.isFinite(parsed)) {
+            localStorage.setItem('capyworship_stage_top_height', parsed.toFixed(1));
+          }
+        };
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+      });
+    }
+
     const btnAddMain = document.getElementById('btn-stage-add-main-video');
     const btnAddSec = document.getElementById('btn-stage-add-secondary-video');
     const inputMainFiles = document.getElementById('input-stage-main-files');
@@ -6826,6 +6858,10 @@ class ProPresenterApp {
     const btnOpen = document.getElementById('btn-quick-settings');
     const btnClose = document.getElementById('btn-close-obs-settings');
     const btnCancel = document.getElementById('btn-cancel-obs-settings');
+    const btnCopyLan = document.getElementById('btn-copy-lan-audience-url');
+    const inputLanUrl = document.getElementById('input-lan-audience-url');
+    const badgeLanStatus = document.getElementById('badge-lan-audience-status');
+    const lanExtraUrlsEl = document.getElementById('lan-audience-extra-urls');
     const btnCopyMixed = document.getElementById('btn-copy-obs-url');
     const btnCopyForce = document.getElementById('btn-copy-obs-force-url');
     const inputMixedUrl = document.getElementById('input-obs-mixed-url');
@@ -6856,21 +6892,85 @@ class ProPresenterApp {
       if (inputResolumeHost) inputResolumeHost.value = cfg.host || '127.0.0.1';
       if (inputResolumePort) inputResolumePort.value = String(cfg.port || 8080);
 
+      let serverInfo = null;
       if (window.electronAPI?.getAudienceServerInfo) {
         try {
-          const info = await window.electronAPI.getAudienceServerInfo();
-          if (info) {
-            if (inputMixedUrl && info.url) inputMixedUrl.value = info.url;
-            if (inputForceUrl && info.forceUrl) inputForceUrl.value = info.forceUrl;
-            if (statusBadge) {
-              statusBadge.textContent = info.running ? `Activo :${info.port}` : `Inactivo (:${info.port})`;
-              statusBadge.style.color = info.running ? '#34d399' : '#fbbf24';
-              statusBadge.style.background = info.running ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)';
-            }
-          }
+          serverInfo = await window.electronAPI.getAudienceServerInfo();
         } catch (_) { }
+      }
+      if (!serverInfo || !serverInfo.lanUrl) {
+        const probeUrls = ['/api/network-info', 'http://127.0.0.1:3456/api/network-info'];
+        for (const probeUrl of probeUrls) {
+          try {
+            const res = await fetch(probeUrl, { cache: 'no-store' });
+            if (res.ok) {
+              const data = await res.json();
+              if (data && typeof data === 'object') {
+                serverInfo = serverInfo ? { ...serverInfo, ...data } : data;
+                if (serverInfo.lanUrl) break;
+              }
+            }
+          } catch (_) { }
+        }
+      }
+
+      if (serverInfo) {
+        if (inputMixedUrl && serverInfo.url) inputMixedUrl.value = serverInfo.url;
+        if (inputForceUrl && serverInfo.forceUrl) inputForceUrl.value = serverInfo.forceUrl;
+        if (inputLanUrl) {
+          if (serverInfo.lanUrl) {
+            inputLanUrl.value = serverInfo.lanUrl;
+            inputLanUrl.placeholder = '';
+          } else {
+            inputLanUrl.value = '';
+            inputLanUrl.placeholder = 'No se detectó IP de red local (conectate a Wi-Fi o Ethernet)';
+          }
+        }
+        if (btnCopyLan) {
+          btnCopyLan.disabled = !serverInfo.lanUrl;
+        }
+        if (badgeLanStatus) {
+          if (serverInfo.running && serverInfo.lanExposed && serverInfo.lanUrl) {
+            badgeLanStatus.textContent = `Red Local Activa :${serverInfo.port}`;
+            badgeLanStatus.style.color = '#34d399';
+            badgeLanStatus.style.background = 'rgba(16, 185, 129, 0.16)';
+          } else if (serverInfo.running && serverInfo.lanExposed) {
+            badgeLanStatus.textContent = `Sin IP de Red :${serverInfo.port}`;
+            badgeLanStatus.style.color = '#fbbf24';
+            badgeLanStatus.style.background = 'rgba(245, 158, 11, 0.16)';
+          } else {
+            badgeLanStatus.textContent = serverInfo.running ? 'Solo Local (reiniciá la app)' : `Inactivo (:${serverInfo.port || 3456})`;
+            badgeLanStatus.style.color = '#fbbf24';
+            badgeLanStatus.style.background = 'rgba(245, 158, 11, 0.16)';
+          }
+        }
+        if (lanExtraUrlsEl) {
+          const extraUrls = Array.isArray(serverInfo.lanUrls) ? serverInfo.lanUrls.slice(1) : [];
+          if (extraUrls.length > 0) {
+            lanExtraUrlsEl.style.display = 'block';
+            lanExtraUrlsEl.innerHTML = `Otras interfaces de red: ${extraUrls.map(u => `<code style="color:#93c5fd;">${this.escapeHtml(u)}</code>`).join(' · ')}`;
+          } else {
+            lanExtraUrlsEl.style.display = 'none';
+            lanExtraUrlsEl.innerHTML = '';
+          }
+        }
+        if (statusBadge) {
+          statusBadge.textContent = serverInfo.running ? `Activo :${serverInfo.port}` : `Inactivo (:${serverInfo.port || 3456})`;
+          statusBadge.style.color = serverInfo.running ? '#34d399' : '#fbbf24';
+          statusBadge.style.background = serverInfo.running ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)';
+        }
       } else if (statusBadge) {
         const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:3456';
+        const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+        if (inputLanUrl) {
+          inputLanUrl.value = isLocalOrigin ? '' : `${origin}/audience.html`;
+          if (isLocalOrigin) {
+            inputLanUrl.placeholder = 'Iniciá la app de escritorio para detectar la IP de red local';
+          }
+        }
+        if (btnCopyLan) btnCopyLan.disabled = isLocalOrigin;
+        if (badgeLanStatus) badgeLanStatus.textContent = isLocalOrigin ? 'Sin IP de Red' : 'Red Local';
+        if (lanExtraUrlsEl) lanExtraUrlsEl.style.display = 'none';
         if (inputMixedUrl) inputMixedUrl.value = `${origin}/audience.html?transparent=1`;
         if (inputForceUrl) inputForceUrl.value = `${origin}/audience.html?transparent=force`;
         statusBadge.textContent = 'Modo Navegador';
@@ -6899,12 +6999,17 @@ class ProPresenterApp {
       this.closeAllModals();
       await syncModalFields();
       modal.classList.add('open');
-      this.ensureModalInteractive(modal, inputMixedUrl);
+      this.ensureModalInteractive(modal, inputLanUrl || inputMixedUrl);
+    });
+
+    inputLanUrl?.addEventListener('click', () => {
+      if (inputLanUrl.value) inputLanUrl.select();
     });
 
     const closeObsModal = () => modal?.classList.remove('open');
     btnClose?.addEventListener('click', closeObsModal);
     btnCancel?.addEventListener('click', closeObsModal);
+    btnCopyLan?.addEventListener('click', () => copyUrlInput(inputLanUrl, 'URL Audiencia Red Local (LAN)'));
     btnCopyMixed?.addEventListener('click', () => copyUrlInput(inputMixedUrl, 'URL Modo Mixto OBS'));
     btnCopyForce?.addEventListener('click', () => copyUrlInput(inputForceUrl, 'URL Fondo Forzado OBS'));
 

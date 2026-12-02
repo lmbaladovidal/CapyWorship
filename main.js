@@ -930,7 +930,7 @@ app.whenReady().then(() => {
   const rawPort = appSettings?.AudienceServer?.Port ?? appSettings?.audienceServer?.port ?? appSettings?.httpPort;
   const parsedPort = Number.parseInt(rawPort, 10);
   const audienceServerPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 3456;
-  const audienceServerHost = appSettings?.AudienceServer?.Host || '127.0.0.1';
+  const audienceServerHost = appSettings?.AudienceServer?.Host || '0.0.0.0';
 
   const distDir = path.join(__dirname, 'dist');
   const preferDist = !isDev || app.isPackaged || !fs.existsSync(path.join(__dirname, 'audience.html'));

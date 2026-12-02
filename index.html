@@ -107,7 +107,7 @@
           </button>
         </div>
 
-        <button id="btn-quick-settings" class="btn-icon" title="Ajustes de Salida OBS / Resolume">
+        <button id="btn-quick-settings" class="btn-icon" title="Red Local (Audiencia LAN) y Ajustes OBS / Resolume">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -178,61 +178,11 @@
         </div>
       </section>
 
-      <!-- Vista Módulo Combinación (Stage): Reproductor Dual Sincronizado con Árbol de Carpetas -->
+      <!-- Vista Módulo Combinación (Stage): Reproductor Dual Sincronizado (Lado a Lado) bajo los Shows de Canciones -->
       <section id="view-stage-dual" class="stage-dual-view" style="display: none;">
-        <!-- 1. Dock Superior: Videos / Imágenes Pantalla Principal (audience.html) -->
-        <div id="stage-dock-main" class="stage-dock stage-dock-upper">
-          <div class="stage-dock-header">
-            <div class="stage-dock-title-group">
-              <span class="stage-dock-badge badge-stage-main"><i data-lucide="tv"></i> SALIDA 1 — PANTALLA PRINCIPAL (AUDIENCIA)</span>
-              <div class="stage-monitor-target-pill" title="Elige a qué monitor físico se enviará el video o imagen de este dock">
-                <span class="stage-monitor-target-label"><i data-lucide="monitor"></i> Enviar a:</span>
-                <select id="select-stage-main-display" class="select-stage-dock-display" title="Monitor de destino para el Dock Superior (Pantalla Principal)">
-                  <option value="">Monitor 2</option>
-                </select>
-              </div>
-              <span class="stage-dock-hint">
-                <strong>Clic:</strong> Selección única • <strong>Botón "+ Cola" / Alt+Click / Ctrl+Click:</strong> Armar cola (1, 2, 3...)
-              </span>
-            </div>
-            <div class="stage-dock-actions">
-              <button type="button" id="btn-stage-main-loop" class="btn-output btn-stage-loop-toggle" aria-pressed="false" title="Habilitar o deshabilitar el Loop (repetición en bucle) de los videos o la cola de la Pantalla Principal">
-                <i data-lucide="repeat"></i>
-                <span id="lbl-stage-main-loop">Loop Principal: OFF</span>
-              </button>
-              <div class="stage-dock-search-box">
-                <i data-lucide="search"></i>
-                <input type="text" id="input-stage-main-search" placeholder="Buscar en carpeta..." autocomplete="off" />
-                <button type="button" id="btn-clear-stage-main-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
-              </div>
-              <span id="lbl-stage-main-folder-info" class="stage-folder-info-tag">Carpeta: General</span>
-              <button type="button" id="btn-stage-add-main-video" class="btn-create-show-dock btn-stage-import-main" title="Importar videos o imágenes a la carpeta seleccionada">
-                <i data-lucide="plus"></i>
-                <span>Cargar Video / Imagen</span>
-              </button>
-              <input type="file" id="input-stage-main-files" accept="video/*,image/*" multiple style="display: none;" />
-            </div>
-          </div>
-          <div class="stage-dock-split-body">
-            <aside class="stage-folder-tree-sidebar">
-              <div class="folders-header-row">
-                <span class="folders-header">Carpetas de Medios</span>
-                <div style="display: flex; align-items: center; gap: 4px;">
-                  <button type="button" id="btn-stage-main-add-phys-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
-                  <button type="button" id="btn-stage-main-add-virt-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
-                </div>
-              </div>
-              <div id="stage-main-folders-list" class="folder-list">
-                <!-- Dynamically populated folder tree for Dock Superior -->
-              </div>
-            </aside>
-            <div id="stage-main-grid" class="stage-video-grid">
-              <!-- Dynamically populated main video/image cards for selected folder -->
-            </div>
-          </div>
-        </div>
+        <div id="stage-workspace-resizer" class="stage-workspace-resizer" title="Arrastra hacia arriba o abajo para ajustar la altura entre Canciones y Combinación"></div>
 
-        <!-- Barra de Acción Central del Módulo Combinación -->
+        <!-- Barra de Acción Superior del Módulo Combinación -->
         <div class="stage-dual-action-bar">
           <div class="stage-selection-summary" id="stage-selection-summary">
             <div class="stage-summary-item">
@@ -256,63 +206,112 @@
             </button>
             <button type="button" id="btn-stage-clear-selection" class="btn-output btn-stage-clear" title="Resetear selección de ambos docks y vaciar la cola">
               <i data-lucide="rotate-ccw"></i>
-              <span>Limpiar selección / Cola</span>
+              <span>Limpiar</span>
             </button>
             <button type="button" id="btn-stage-stop-playback" class="btn-output btn-stage-stop" style="display: none;" title="Detener reproducción dual de Combinación">
               <i data-lucide="square"></i>
-              <span>Detener Combinación</span>
+              <span>Detener</span>
             </button>
-            <button type="button" id="btn-stage-send-screens" class="btn-stage-send" disabled title="Selecciona al menos 1 video/imagen en el Dock Superior y 1 video/imagen en el Dock Inferior para habilitar">
+            <button type="button" id="btn-stage-send-screens" class="btn-stage-send" disabled title="Selecciona al menos 1 video/imagen en Salida 1 y 1 video/imagen en Salida 2 para habilitar">
               <i data-lucide="play"></i>
               <span>Enviar a pantallas</span>
             </button>
           </div>
         </div>
 
-        <!-- 2. Dock Inferior: Videos / Imágenes Pantalla Secundaria / Columnas (videowall.html) -->
-        <div id="stage-dock-secondary" class="stage-dock stage-dock-lower">
-          <div class="stage-dock-header">
-            <div class="stage-dock-title-group">
-              <span class="stage-dock-badge badge-stage-secondary"><i data-lucide="film"></i> SALIDA 2 — PANTALLA SECUNDARIA (COLUMNAS)</span>
-              <div class="stage-monitor-target-pill stage-monitor-target-secondary" title="Elige a qué monitor físico se enviará el video o imagen de este dock">
-                <span class="stage-monitor-target-label"><i data-lucide="monitor"></i> Enviar a:</span>
-                <select id="select-stage-secondary-display" class="select-stage-dock-display" title="Monitor de destino para el Dock Inferior (Columnas / Videowall)">
-                  <option value="">Monitor 3</option>
-                </select>
-              </div>
-              <span class="stage-dock-hint">
-                <strong>Clic:</strong> Seleccionar video o imagen acompañante para este monitor
-              </span>
-            </div>
-            <div class="stage-dock-actions">
-              <div class="stage-dock-search-box">
-                <i data-lucide="search"></i>
-                <input type="text" id="input-stage-secondary-search" placeholder="Buscar en carpeta..." autocomplete="off" />
-                <button type="button" id="btn-clear-stage-secondary-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
-              </div>
-              <span id="lbl-stage-secondary-folder-info" class="stage-folder-info-tag">Carpeta: General</span>
-              <button type="button" id="btn-stage-add-secondary-video" class="btn-create-show-dock btn-stage-import-videowall" title="Importar videos o imágenes a la carpeta seleccionada">
-                <i data-lucide="plus"></i>
-                <span>Cargar Video / Imagen</span>
-              </button>
-              <input type="file" id="input-stage-secondary-files" accept="video/*,image/*" multiple style="display: none;" />
-            </div>
-          </div>
-          <div class="stage-dock-split-body">
-            <aside class="stage-folder-tree-sidebar">
-              <div class="folders-header-row">
-                <span class="folders-header">Carpetas de Medios</span>
-                <div style="display: flex; align-items: center; gap: 4px;">
-                  <button type="button" id="btn-stage-sec-add-phys-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
-                  <button type="button" id="btn-stage-sec-add-virt-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
+        <!-- Fila Horizontal de Docks: Salida 1 (Izquierda) junto a Salida 2 (Derecha) -->
+        <div class="stage-docks-row">
+          <!-- 1. Dock Izquierdo: Videos / Imágenes Pantalla Principal (audience.html) -->
+          <div id="stage-dock-main" class="stage-dock stage-dock-upper">
+            <div class="stage-dock-header">
+              <div class="stage-dock-title-group">
+                <span class="stage-dock-badge badge-stage-main"><i data-lucide="tv"></i> SALIDA 1 — PRINCIPAL</span>
+                <div class="stage-monitor-target-pill" title="Elige a qué monitor físico se enviará el video o imagen de este dock">
+                  <span class="stage-monitor-target-label"><i data-lucide="monitor"></i></span>
+                  <select id="select-stage-main-display" class="select-stage-dock-display" title="Monitor de destino para Salida 1 (Pantalla Principal)">
+                    <option value="">Monitor 2</option>
+                  </select>
                 </div>
               </div>
-              <div id="stage-secondary-folders-list" class="folder-list">
-                <!-- Dynamically populated folder tree for Dock Inferior -->
+              <div class="stage-dock-actions">
+                <button type="button" id="btn-stage-main-loop" class="btn-output btn-stage-loop-toggle" aria-pressed="false" title="Habilitar o deshabilitar el Loop (repetición en bucle) de los videos o la cola de la Pantalla Principal">
+                  <i data-lucide="repeat"></i>
+                  <span id="lbl-stage-main-loop">Loop: OFF</span>
+                </button>
+                <div class="stage-dock-search-box">
+                  <i data-lucide="search"></i>
+                  <input type="text" id="input-stage-main-search" placeholder="Buscar..." autocomplete="off" />
+                  <button type="button" id="btn-clear-stage-main-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
+                </div>
+                <span id="lbl-stage-main-folder-info" class="stage-folder-info-tag">General</span>
+                <button type="button" id="btn-stage-add-main-video" class="btn-create-show-dock btn-stage-import-main" title="Importar videos o imágenes a la carpeta seleccionada">
+                  <i data-lucide="plus"></i>
+                  <span>Cargar</span>
+                </button>
+                <input type="file" id="input-stage-main-files" accept="video/*,image/*" multiple style="display: none;" />
               </div>
-            </aside>
-            <div id="stage-secondary-grid" class="stage-video-grid">
-              <!-- Dynamically populated secondary video/image cards for selected folder -->
+            </div>
+            <div class="stage-dock-split-body">
+              <aside class="stage-folder-tree-sidebar">
+                <div class="folders-header-row">
+                  <span class="folders-header">Carpetas</span>
+                  <div style="display: flex; align-items: center; gap: 4px;">
+                    <button type="button" id="btn-stage-main-add-phys-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
+                    <button type="button" id="btn-stage-main-add-virt-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
+                  </div>
+                </div>
+                <div id="stage-main-folders-list" class="folder-list">
+                  <!-- Dynamically populated folder tree for Dock Izquierdo -->
+                </div>
+              </aside>
+              <div id="stage-main-grid" class="stage-video-grid">
+                <!-- Dynamically populated main video/image cards for selected folder -->
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Dock Derecho: Videos / Imágenes Pantalla Secundaria / Columnas (videowall.html) -->
+          <div id="stage-dock-secondary" class="stage-dock stage-dock-lower">
+            <div class="stage-dock-header">
+              <div class="stage-dock-title-group">
+                <span class="stage-dock-badge badge-stage-secondary"><i data-lucide="film"></i> SALIDA 2 — COLUMNAS</span>
+                <div class="stage-monitor-target-pill stage-monitor-target-secondary" title="Elige a qué monitor físico se enviará el video o imagen de este dock">
+                  <span class="stage-monitor-target-label"><i data-lucide="monitor"></i></span>
+                  <select id="select-stage-secondary-display" class="select-stage-dock-display" title="Monitor de destino para Salida 2 (Columnas / Videowall)">
+                    <option value="">Monitor 3</option>
+                  </select>
+                </div>
+              </div>
+              <div class="stage-dock-actions">
+                <div class="stage-dock-search-box">
+                  <i data-lucide="search"></i>
+                  <input type="text" id="input-stage-secondary-search" placeholder="Buscar..." autocomplete="off" />
+                  <button type="button" id="btn-clear-stage-secondary-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
+                </div>
+                <span id="lbl-stage-secondary-folder-info" class="stage-folder-info-tag">General</span>
+                <button type="button" id="btn-stage-add-secondary-video" class="btn-create-show-dock btn-stage-import-videowall" title="Importar videos o imágenes a la carpeta seleccionada">
+                  <i data-lucide="plus"></i>
+                  <span>Cargar</span>
+                </button>
+                <input type="file" id="input-stage-secondary-files" accept="video/*,image/*" multiple style="display: none;" />
+              </div>
+            </div>
+            <div class="stage-dock-split-body">
+              <aside class="stage-folder-tree-sidebar">
+                <div class="folders-header-row">
+                  <span class="folders-header">Carpetas</span>
+                  <div style="display: flex; align-items: center; gap: 4px;">
+                    <button type="button" id="btn-stage-sec-add-phys-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
+                    <button type="button" id="btn-stage-sec-add-virt-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
+                  </div>
+                </div>
+                <div id="stage-secondary-folders-list" class="folder-list">
+                  <!-- Dynamically populated folder tree for Dock Derecho -->
+                </div>
+              </aside>
+              <div id="stage-secondary-grid" class="stage-video-grid">
+                <!-- Dynamically populated secondary video/image cards for selected folder -->
+              </div>
             </div>
           </div>
         </div>
@@ -2044,11 +2043,24 @@
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 8px;">
           <i data-lucide="layers" class="icon-cyan" style="width: 18px; height: 18px;"></i>
-          <h3 style="margin: 0; font-size: 0.95rem;">Integración OBS / Spout / Resolume Arena</h3>
+          <h3 style="margin: 0; font-size: 0.95rem;">Red Local (Audiencia) e Integración OBS / Resolume</h3>
         </div>
         <button id="btn-close-obs-settings" class="modal-close-btn">&times;</button>
       </div>
       <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+            <strong style="font-size: 0.8rem; color: #f8fafc;">Pantalla de Audiencia Normal en Red Local (LAN)</strong>
+            <span id="badge-lan-audience-status" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; font-size: 0.68rem;">Verificando...</span>
+          </div>
+          <label style="font-size: 0.74rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Abrí esta dirección en cualquier dispositivo conectado a la misma red (celular, tablet, TV o PC):</label>
+          <div style="display: flex; gap: 6px;">
+            <input type="text" id="input-lan-audience-url" readonly value="" placeholder="Detectando dirección de red local..." style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #34d399; padding: 6px 8px; border-radius: 6px;" />
+            <button type="button" id="btn-copy-lan-audience-url" class="btn-output" style="white-space: nowrap;"><i data-lucide="copy"></i> <span>Copiar</span></button>
+          </div>
+          <div id="lan-audience-extra-urls" style="display: none; margin-top: 8px; font-size: 0.72rem; color: var(--text-muted);"></div>
+        </div>
+
         <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
             <strong style="font-size: 0.8rem; color: #f8fafc;">Browser Source de OBS (Canal Alpha + SSE)</strong>

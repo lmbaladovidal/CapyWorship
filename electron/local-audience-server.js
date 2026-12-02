@@ -5,13 +5,14 @@
  */
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { fileURLToPath } = require('url');
 
 const DEFAULT_APP_SETTINGS = {
   AudienceServer: {
-    Host: '127.0.0.1',
+    Host: '0.0.0.0',
     Port: 3456
   },
   resolume: {
@@ -20,6 +21,55 @@ const DEFAULT_APP_SETTINGS = {
     port: 8080
   }
 };
+
+function isWildcardHost(host) {
+  const normalized = String(host || '').trim().toLowerCase();
+  return normalized === '' || normalized === '0.0.0.0' || normalized === '::' || normalized === '*';
+}
+
+function isLoopbackAddress(addr) {
+  const normalized = String(addr || '').trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized === 'localhost' || normalized === '::1' || normalized === '127.0.0.1') return true;
+  if (normalized.startsWith('127.')) return true;
+  if (normalized.startsWith('::ffff:127.')) return true;
+  return false;
+}
+
+function getLanIPv4Addresses() {
+  const interfaces = os.networkInterfaces();
+  const candidates = [];
+
+  for (const [ifaceName, entries] of Object.entries(interfaces || {})) {
+    if (!Array.isArray(entries)) continue;
+    const lowerName = ifaceName.toLowerCase();
+    const isVirtual = /vethernet|wsl|virtualbox|vmware|docker|hyper-v|vbox|loopback|tailscale|zerotier/.test(lowerName);
+
+    for (const entry of entries) {
+      if (!entry || entry.internal) continue;
+      const isIPv4 = entry.family === 'IPv4' || entry.family === 4;
+      if (!isIPv4 || !entry.address) continue;
+      const ip = entry.address;
+      if (isLoopbackAddress(ip)) continue;
+
+      let priority = 50;
+      if (ip.startsWith('192.168.')) priority = 10;
+      else if (ip.startsWith('10.')) priority = 20;
+      else if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) priority = 30;
+      else if (ip.startsWith('169.254.')) priority = 90;
+
+      if (isVirtual) priority += 40;
+      candidates.push({ ip, priority });
+    }
+  }
+
+  candidates.sort((a, b) => a.priority - b.priority || a.ip.localeCompare(b.ip));
+  const unique = [];
+  for (const c of candidates) {
+    if (!unique.includes(c.ip)) unique.push(c.ip);
+  }
+  return unique;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -113,14 +163,14 @@ function fileUrlToLocalPath(rawUrl) {
 
 class LocalAudienceServer {
   constructor({
-    host = '127.0.0.1',
+    host = '0.0.0.0',
     port = 3456,
     rootDir = process.cwd(),
     fallbackRootDir = null,
     heartbeatIntervalMs = 25000
   } = {}) {
     const parsedPort = Number(port);
-    this.host = host || '127.0.0.1';
+    this.host = host || '0.0.0.0';
     this.port = Number.isInteger(parsedPort) && parsedPort >= 0 && parsedPort <= 65535 ? parsedPort : 3456;
     this.actualPort = this.port;
     this.rootDir = path.resolve(rootDir);
@@ -444,9 +494,10 @@ class LocalAudienceServer {
       return;
     }
 
+    let parsed;
     let pathname;
     try {
-      const parsed = new URL(rawUrl, `http://${this.host}`);
+      parsed = new URL(rawUrl, 'http://127.0.0.1');
       pathname = decodeURIComponent(parsed.pathname);
     } catch {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -454,8 +505,41 @@ class LocalAudienceServer {
       return;
     }
 
+    // Clientes externos de la red local (no loopback): exponer únicamente la pantalla normal de Audiencia
+    const isRemoteClient = !isLoopbackAddress(req.socket?.remoteAddress);
+    if (isRemoteClient) {
+      const lowerPath = pathname.toLowerCase();
+      if (lowerPath === '/' || lowerPath === '/audience.html') {
+        if (parsed.searchParams.has('transparent') || parsed.searchParams.has('mode')) {
+          res.writeHead(302, { Location: '/audience.html' });
+          res.end();
+          return;
+        }
+      } else if (lowerPath.endsWith('.html')) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden');
+        return;
+      }
+    }
+
     if (pathname === '/events') {
       this.handleSseRequest(req, res);
+      return;
+    }
+
+    if (pathname === '/api/network-info') {
+      if (isRemoteClient) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden');
+        return;
+      }
+      const body = JSON.stringify(this.getInfo());
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(req.method === 'HEAD' ? '' : body);
       return;
     }
 
@@ -537,7 +621,11 @@ class LocalAudienceServer {
         this.actualPort = addr && typeof addr === 'object' ? addr.port : this.port;
         this.isListening = true;
         this.startHeartbeat();
-        console.log(`[AudienceServer] Escuchando en http://${this.host}:${this.actualPort}/audience.html?transparent=1`);
+        const info = this.getInfo();
+        console.log(`[AudienceServer] Escuchando en ${info.url}`);
+        if (info.lanUrl) {
+          console.log(`[AudienceServer] Audiencia normal en red local (LAN): ${info.lanUrl}`);
+        }
         if (!settled) {
           settled = true;
           resolve({ listening: true, host: this.host, port: this.actualPort });
@@ -578,12 +666,24 @@ class LocalAudienceServer {
 
   getInfo() {
     const port = this.actualPort || this.port;
+    const localHost = isWildcardHost(this.host) ? '127.0.0.1' : this.host;
+    const lanExposed = isWildcardHost(this.host) || !isLoopbackAddress(this.host);
+    const lanAddresses = lanExposed
+      ? (isWildcardHost(this.host) ? getLanIPv4Addresses() : [this.host])
+      : [];
+    const lanUrls = lanAddresses.map((ip) => `http://${ip}:${port}/audience.html`);
     return {
       running: this.isListening,
       host: this.host,
+      localHost,
       port,
-      url: `http://${this.host}:${port}/audience.html?transparent=1`,
-      forceUrl: `http://${this.host}:${port}/audience.html?transparent=force`
+      url: `http://${localHost}:${port}/audience.html?transparent=1`,
+      forceUrl: `http://${localHost}:${port}/audience.html?transparent=force`,
+      normalLocalUrl: `http://${localHost}:${port}/audience.html`,
+      lanExposed,
+      lanAddresses,
+      lanUrl: lanUrls[0] || null,
+      lanUrls
     };
   }
 }
@@ -598,5 +698,8 @@ module.exports = {
   LocalAudienceServer,
   createLocalAudienceServer,
   getMimeType,
-  fileUrlToLocalPath
+  fileUrlToLocalPath,
+  getLanIPv4Addresses,
+  isLoopbackAddress,
+  isWildcardHost
 };

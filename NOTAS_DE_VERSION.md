@@ -4,6 +4,27 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🚀 Versión 3.2.0 (Pantalla de Audiencia en Red Local LAN y Rediseño del Módulo Combinación con Shows Arriba) — *2 de Diciembre, 2026*
+
+Esta actualización menor (**v3.2.0**) expone la pantalla normal de **Audiencia** en toda la red local (**LAN**) para visualizar la proyección desde cualquier dispositivo conectado a la misma red, y rediseña por completo el espacio de trabajo de **Combinación** con los shows de canciones arriba y ambos docks de video lado a lado abajo.
+
+### ✨ Novedades Principales
+
+#### 🌐 Pantalla de Audiencia Normal en Red Local (LAN)
+- **Servidor HTTP/SSE abierto a la red (`0.0.0.0:3456`):** `LocalAudienceServer` y `appsettings.json` ahora escuchan en todas las interfaces de red para que celulares, tablets, televisores u otras PCs en la misma red abran `http://<IP_LOCAL>:3456/audience.html` y vean la proyección sincronizada en tiempo real (letras, fondos, imágenes, videos y lower thirds).
+- **Exposición exclusiva de la pantalla normal:** Los clientes externos de la red (no loopback) acceden únicamente a la pantalla normal de Audiencia; cualquier intento de abrir otras vistas (`index.html`, `stage.html`, `videowall.html`) responde `403`, y los parámetros de transparencia (`?transparent=...` / `?mode=...`) se redirigen automáticamente a `/audience.html`. En el equipo local (`127.0.0.1`), las URLs de OBS/Resolume en modo mixto y fondo forzado siguen funcionando sin cambios.
+- **URL LAN dinámica en Configuraciones:** El modal de configuraciones (`#btn-quick-settings`) incorpora la tarjeta **Pantalla de Audiencia Normal en Red Local (LAN)** con detección automática y en vivo de la IP local del equipo (`os.networkInterfaces()`, priorizando Wi-Fi/Ethernet real sobre adaptadores virtuales), botón **Copiar**, selección automática al hacer clic y respaldo vía `GET /api/network-info` también en modo desarrollo (`vite.config.js`).
+
+#### 🎛️ Rediseño Completo del Área de Combinación
+- **Shows de canciones siempre visibles arriba:** Al activar **Combinación**, el panel izquierdo de **Projects** (lista de canciones) y el área central con las **filminas del show activo** permanecen visibles en la mitad superior, mientras el monitor **LIVE PROGRAM** y los controles se mantienen a altura completa en la columna derecha.
+- **Docks lado a lado abajo:** La barra de acción de Combinación pasa a la parte superior del módulo y los dos docks (**Salida 1 — Principal** a la izquierda y **Salida 2 — Columnas** a la derecha) se disponen horizontalmente uno junto al otro (`1fr 1fr`), con cabeceras, árboles de carpetas y grillas optimizadas para el formato en paralelo.
+- **Divisor redimensionable persistente:** Nueva barra deslizante (`#stage-workspace-resizer`) entre las canciones y los docks de Combinación que permite ajustar la altura de cada zona y guarda la proporción elegida en `localStorage`.
+
+### 🧪 Verificación
+- Suite ampliada a **98 pruebas automatizadas** (nuevas pruebas `LAN-01` y `COMB-01`), `eslint` limpio y build de producción verificado.
+
+---
+
 ## 🛠️ Versión 3.1.1 (Auditoria de Performance, Filtrado Estricto de Carpetas, Imágenes en Combinación y Coexistencia con Shows) — *2 de Diciembre, 2026*
 
 Esta actualización de parche (**v3.1.1**) integra las mejoras de la auditoría integral de rendimiento (`perf/auditoria-v3.1.0`), corrige el filtrado del árbol de carpetas, la visualización de imágenes y la tecla `F3` en el módulo **Combinación**, y garantiza la coexistencia transparente entre fondos combinados y la proyección de letras o shows en vivo.
