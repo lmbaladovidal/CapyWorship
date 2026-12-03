@@ -4,6 +4,32 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🛠️ Versión 3.2.1 (Streaming LAN Rápido de Fondos, Mayúsculas y Fuentes del Sistema en Templates, Ajustes Limpios y Numeración Real de Monitores) — *3 de Diciembre, 2026*
+
+Esta actualización de parche (**v3.2.1**) corrige la carga lenta o bloqueada de fondos en dispositivos de la red local, agrega formato en mayúsculas y fuentes del sistema a los **Templates**, simplifica el modal de **Ajustes** dejando únicamente la exposición en red local, y respeta la numeración real de monitores del sistema operativo en todos los selectores.
+
+### 🔧 Mejoras y Correcciones Incluidas
+
+#### 🌐 Carga Rápida y Confiable de Fondos en Red Local (LAN)
+- **Streaming HTTP por Chunks y Caché (`LocalAudienceServer`):** Las peticiones `Range` abiertas (`bytes=0-`) de video ahora se acotan a chunks de **4 MB** con buffer de lectura de `256 KB`, se destruyen inmediatamente los streams de disco cuando el cliente cancela una petición Range, y se agregan cabeceras `Cache-Control`, `ETag`, `Last-Modified` y respuesta `304 Not Modified` para reutilizar fondos sin volver a descargarlos por Wi-Fi/LAN.
+- **Autoplay sin Bloqueos en Navegadores Remotos (`audience.html`):** Los clientes externos (fuera de Electron) arrancan silenciados con `preload="auto"` y mantienen el silencio protegido ante cada cambio de filmina (`resolveEffectiveMuted`) hasta la interacción del usuario, disparando el crossfade apenas llega el primer frame (`loadeddata`).
+- **Rutas con Caracteres Especiales y Formatos Adicionales:** `fileUrlToLocalPath` conserva nombres con `#` o `?` sin codificar y se añadieron los MIME `.m4v`, `.ogv`, `.avif` y `.jfif`.
+
+#### 🎨 Templates: Mayúsculas y Fuentes del Sistema
+- **Formateo en MAYÚSCULAS (`#check-tpl-uppercase`):** Nueva casilla en el editor de plantillas para proyectar todo el texto en mayúsculas (`textTransform: 'uppercase'`) con actualización en tiempo real en vista previa, filminas, monitor de operador y pantalla de Audiencia.
+- **Fuentes Instaladas del Sistema (`electron/system-info.js`):** Nuevo IPC `get-system-fonts` que detecta todas las familias tipográficas instaladas en el sistema operativo y las carga en el grupo **Fuentes del Sistema** tanto en **Templates** como en el editor de canciones.
+
+#### ⚙️ Ajustes Simplificados (Solo Red Local)
+- Se retiraron del modal de **Ajustes** todas las configuraciones de OBS y Resolume Arena, dejando un panel limpio enfocado exclusivamente en la exposición de la pantalla de Audiencia en la red local (LAN) y su URL dinámica para copiar.
+
+#### 🖥️ Numeración Real de Monitores del Sistema Operativo
+- **`get-displays` con Mapeo Windows (`DISPLAY1`, `DISPLAY2`, `DISPLAY3`...):** `electron/system-info.js` empareja cada pantalla detectada por Electron contra los monitores reales de Windows por coordenadas/resolución (incluyendo escalado DPI) y los ordena por su número real del sistema. Todos los selectores de monitor (barra superior y Combinación) ahora muestran exactamente el número que indica Windows.
+
+### 🧪 Verificación
+- Suite ampliada a **101 pruebas automatizadas** (nuevas pruebas `LAN-02`, `UI-01` y `MON-01`), `eslint` limpio y empaquetado de producción verificado.
+
+---
+
 ## 🚀 Versión 3.2.0 (Pantalla de Audiencia en Red Local LAN y Rediseño del Módulo Combinación con Shows Arriba) — *2 de Diciembre, 2026*
 
 Esta actualización menor (**v3.2.0**) expone la pantalla normal de **Audiencia** en toda la red local (**LAN**) para visualizar la proyección desde cualquier dispositivo conectado a la misma red, y rediseña por completo el espacio de trabajo de **Combinación** con los shows de canciones arriba y ambos docks de video lado a lado abajo.

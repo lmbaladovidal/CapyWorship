@@ -10,6 +10,7 @@ const { LocalAudienceServer, loadAppSettings } = require('./electron/local-audie
 const { scanPhysicalFolder } = require('./electron/physical-folder-scan');
 const { createPersistentBibles, BIBLES_STORAGE_KEY } = require('./electron/persistent-bibles');
 const { writeFileAtomic, writeFileAtomicSync, createSerialRunner } = require('./electron/atomic-write');
+const { getSystemFonts, getWindowsScreensInfo, mapDisplaysWithOsNumbers } = require('./electron/system-info');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
 // ejecutables portables y versiones instaladas compartan y conserven el 100% de canciones, biblias y medios.
@@ -600,13 +601,19 @@ ipcMain.on('window-maximize', () => {
 });
 ipcMain.on('window-close', () => app.quit());
 
-ipcMain.handle('get-displays', () => {
-  return screen.getAllDisplays().map((d, index) => ({
-    id: d.id,
-    index: index + 1,
-    bounds: d.bounds,
-    isPrimary: d.id === screen.getPrimaryDisplay().id
-  }));
+ipcMain.handle('get-displays', async () => {
+  const allDisplays = screen.getAllDisplays();
+  const primaryId = screen.getPrimaryDisplay().id;
+  const winScreens = await getWindowsScreensInfo();
+  return mapDisplaysWithOsNumbers(allDisplays, primaryId, winScreens);
+});
+
+ipcMain.handle('get-system-fonts', async () => {
+  try {
+    return await getSystemFonts();
+  } catch {
+    return [];
+  }
 });
 
 // Native Windows File Selector Dialog

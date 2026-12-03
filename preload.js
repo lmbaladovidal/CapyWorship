@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('physical-folder-updated', handler);
   },
   getDisplays: () => ipcRenderer.invoke('get-displays'),
+  getSystemFonts: () => ipcRenderer.invoke('get-system-fonts'),
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),

@@ -81,21 +81,28 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.jfif': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.bmp': 'image/bmp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.ttf': 'font/ttf',
   '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
   '.webm': 'video/webm',
+  '.ogv': 'video/ogg',
   '.mov': 'video/quicktime',
   '.mkv': 'video/x-matroska',
   '.avi': 'video/x-msvideo',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav'
 };
+
+const OPEN_ENDED_VIDEO_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB por chunk para arranque rápido en LAN
+const MEDIA_STREAM_HIGH_WATER_MARK = 256 * 1024; // 256 KB por lectura de disco
 
 function loadAppSettings(baseDir, extraPaths = []) {
   const candidates = Array.from(
@@ -143,12 +150,28 @@ function getMimeType(filePath) {
 }
 
 function fileUrlToLocalPath(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('file:')) return null;
+  if (typeof rawUrl !== 'string') return null;
+  if (/^[a-zA-Z]:[\\/]/.test(rawUrl)) {
+    return path.normalize(rawUrl);
+  }
+  if (!rawUrl.startsWith('file:')) return null;
+  // main.js y app.js construyen `file:///C:/ruta/archivo #1.mp4` sin codificar `#`, `?` o `%`.
+  // Si hay `#` o `?` sin codificar, fileURLToPath truncaría el nombre como fragmento/query.
+  if (/[#?]/.test(rawUrl)) {
+    try {
+      let stripped = rawUrl.replace(/^file:\/{2,3}/i, '');
+      try { stripped = decodeURIComponent(stripped); } catch { /* conservar literal si tiene % suelto */ }
+      if (/^\/[a-zA-Z]:\//.test(stripped)) stripped = stripped.slice(1);
+      const normalized = path.normalize(stripped);
+      if (fs.existsSync(normalized)) return normalized;
+    } catch { /* seguir con fileURLToPath */ }
+  }
   try {
     return fileURLToPath(rawUrl);
   } catch {
     try {
-      let decoded = decodeURIComponent(rawUrl.replace(/^file:\/{2,3}/i, ''));
+      let decoded = rawUrl.replace(/^file:\/{2,3}/i, '');
+      try { decoded = decodeURIComponent(decoded); } catch { /* conservar literal */ }
       if (/^\/[a-zA-Z]:\//.test(decoded)) {
         decoded = decoded.slice(1);
       } else if (process.platform === 'win32' && !/^[a-zA-Z]:/.test(decoded) && !decoded.startsWith('/')) {
@@ -335,7 +358,34 @@ class LocalAudienceServer {
 
     const contentType = getMimeType(filePath);
     const totalSize = stat.size;
+    const etag = `W/"${totalSize.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+    const lastModified = stat.mtime.toUTCString();
+    const commonHeaders = {
+      'Accept-Ranges': 'bytes',
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=3600',
+      'ETag': etag,
+      'Last-Modified': lastModified,
+      'Access-Control-Allow-Origin': '*'
+    };
     const rangeHeader = req.headers.range;
+
+    const pipeFileStream = (stream) => {
+      const destroyStream = () => {
+        if (!stream.destroyed) {
+          stream.destroy();
+        }
+      };
+      req.on('close', destroyStream);
+      res.on('close', destroyStream);
+      res.on('error', destroyStream);
+      stream.on('error', () => {
+        destroyStream();
+        if (!res.headersSent) res.writeHead(500);
+        try { res.end(); } catch {}
+      });
+      stream.pipe(res);
+    };
 
     if (rangeHeader && /^bytes=/.test(rangeHeader)) {
       const rangeSpec = rangeHeader.replace(/^bytes=/, '').split(',')[0].trim();
@@ -354,7 +404,15 @@ class LocalAudienceServer {
         end = totalSize - 1;
       } else {
         start = Number.parseInt(startStr, 10);
-        end = endStr ? Number.parseInt(endStr, 10) : totalSize - 1;
+        if (endStr) {
+          end = Number.parseInt(endStr, 10);
+        } else if (contentType.startsWith('video/') && totalSize - start > OPEN_ENDED_VIDEO_CHUNK_BYTES) {
+          // Limitar chunks abiertos (`bytes=0-`) para que navegadores remotos en LAN encuentren el átomo moov
+          // y comiencen la reproducción rápido sin descargar todo el archivo en una sola respuesta.
+          end = start + OPEN_ENDED_VIDEO_CHUNK_BYTES - 1;
+        } else {
+          end = totalSize - 1;
+        }
       }
 
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalSize) {
@@ -367,11 +425,9 @@ class LocalAudienceServer {
       const chunkSize = end - start + 1;
 
       res.writeHead(206, {
+        ...commonHeaders,
         'Content-Range': `bytes ${start}-${end}/${totalSize}`,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': chunkSize,
-        'Content-Type': contentType,
-        'Access-Control-Allow-Origin': '*'
+        'Content-Length': chunkSize
       });
 
       if (req.method === 'HEAD') {
@@ -379,20 +435,24 @@ class LocalAudienceServer {
         return;
       }
 
-      const stream = fs.createReadStream(filePath, { start, end });
-      stream.on('error', () => {
-        if (!res.headersSent) res.writeHead(500);
-        res.end();
+      const stream = fs.createReadStream(filePath, {
+        start,
+        end,
+        highWaterMark: MEDIA_STREAM_HIGH_WATER_MARK
       });
-      stream.pipe(res);
+      pipeFileStream(stream);
+      return;
+    }
+
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, commonHeaders);
+      res.end();
       return;
     }
 
     res.writeHead(200, {
-      'Content-Length': totalSize,
-      'Accept-Ranges': 'bytes',
-      'Content-Type': contentType,
-      'Access-Control-Allow-Origin': '*'
+      ...commonHeaders,
+      'Content-Length': totalSize
     });
 
     if (req.method === 'HEAD') {
@@ -400,12 +460,8 @@ class LocalAudienceServer {
       return;
     }
 
-    const stream = fs.createReadStream(filePath);
-    stream.on('error', () => {
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
-    });
-    stream.pipe(res);
+    const stream = fs.createReadStream(filePath, { highWaterMark: MEDIA_STREAM_HIGH_WATER_MARK });
+    pipeFileStream(stream);
   }
 
   async resolveStaticFile(relFromUrl) {
@@ -599,6 +655,8 @@ class LocalAudienceServer {
       });
 
       this.server = server;
+      server.keepAliveTimeout = 65000;
+      server.headersTimeout = 66000;
       let settled = false;
 
       server.on('error', (err) => {

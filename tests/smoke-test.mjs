@@ -2907,6 +2907,108 @@ test('COMB-01: Módulo Combinación muestra shows de canciones arriba y ambos do
     throw new Error('style.css no debe ocultar .center-column en modo Combinación');
   }
 });
+
+await asyncTest('LAN-02: Streaming /local-media usa caché ETag/304, chunks acotados para Range abierto y audience.html arranca silenciado en navegadores remotos', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmpFile = path.join(os.tmpdir(), `capyworship-lan-test-${Date.now()}.mp4`);
+  // Crear archivo temporal de 5 MB para verificar el tope de chunk en Range abierto (`bytes=0-`)
+  fs.writeFileSync(tmpFile, Buffer.alloc(5 * 1024 * 1024, 0x41));
+  const server = new LocalAudienceServer({
+    host: '127.0.0.1',
+    port: 0,
+    rootDir: projectRootDir,
+    heartbeatIntervalMs: 0
+  });
+  const started = await server.start();
+  if (!started.listening) throw new Error(`No pudo iniciar servidor de prueba: ${started.error}`);
+  try {
+    const mediaPath = server.registerLocalMediaUrl(pathToFileURL(tmpFile).href);
+    const baseUrl = `http://127.0.0.1:${started.port}`;
+
+    // 1. Range abierto (`bytes=0-`) en video de 5 MB debe devolver chunk <= 4 MB con ETag y Cache-Control
+    const rangeRes = await fetch(`${baseUrl}${mediaPath}`, { headers: { Range: 'bytes=0-' } });
+    await rangeRes.arrayBuffer();
+    if (rangeRes.status !== 206) throw new Error(`Se esperaba 206, se obtuvo ${rangeRes.status}`);
+    const contentLen = Number(rangeRes.headers.get('content-length'));
+    if (!Number.isFinite(contentLen) || contentLen > 4 * 1024 * 1024) {
+      throw new Error(`Range abierto debió acotarse a <= 4 MB, devolvió ${contentLen}`);
+    }
+    const etag = rangeRes.headers.get('etag');
+    if (!etag || !rangeRes.headers.get('cache-control')?.includes('max-age=')) {
+      throw new Error('La respuesta /local-media debe incluir ETag y Cache-Control');
+    }
+
+    // 2. If-None-Match debe responder 304 Not Modified
+    const cachedRes = await fetch(`${baseUrl}${mediaPath}`, { headers: { 'If-None-Match': etag } });
+    if (cachedRes.status !== 304) {
+      throw new Error(`If-None-Match debió devolver 304, devolvió ${cachedRes.status}`);
+    }
+
+    // 3. audience.html debe iniciar videos remotos con muted + preload="auto" + resolveEffectiveMuted
+    const audHtml = fs.readFileSync(path.join(projectRootDir, 'audience.html'), 'utf8');
+    if (!audHtml.includes('muted playsinline preload="auto"') || !audHtml.includes('resolveEffectiveMuted')) {
+      throw new Error('audience.html debe iniciar videos silenciados con preload="auto" y proteger el mute en navegadores remotos');
+    }
+  } finally {
+    await server.stop();
+    try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
+  }
+});
+
+test('UI-01: Templates tienen opción de mayúsculas y fuentes del sistema, y Ajustes solo expone red local (sin OBS/Resolume)', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(projectRootDir, 'index.html'), 'utf8');
+  if (!html.includes('id="check-tpl-uppercase"')) {
+    throw new Error('index.html debe incluir el checkbox #check-tpl-uppercase en Templates');
+  }
+  if (!html.includes('id="optgroup-tpl-system-fonts"')) {
+    throw new Error('index.html debe incluir el grupo #optgroup-tpl-system-fonts en Templates');
+  }
+  if (!html.includes('id="input-lan-audience-url"')) {
+    throw new Error('index.html debe conservar #input-lan-audience-url en Ajustes');
+  }
+  const forbiddenIds = [
+    'input-obs-mixed-url',
+    'input-obs-force-url',
+    'check-modal-alpha-bg',
+    'check-resolume-enabled',
+    'input-resolume-host',
+    'btn-save-resolume-settings'
+  ];
+  for (const id of forbiddenIds) {
+    if (html.includes(`id="${id}"`)) {
+      throw new Error(`El modal de Ajustes no debe contener el control OBS/Resolume #${id}`);
+    }
+  }
+});
+
+test('MON-01: mapDisplaysWithOsNumbers respeta el número real de monitor del sistema operativo', () => {
+  const { mapDisplaysWithOsNumbers } = require('../electron/system-info.js');
+  // Electron devuelve la pantalla LED en 3er lugar, pero en Windows es DISPLAY2
+  const electronDisplays = [
+    { id: 100, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, label: 'Principal' },
+    { id: 200, bounds: { x: 3840, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, label: 'Monitor Aux' },
+    { id: 300, bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, label: 'Pantalla LED' }
+  ];
+  const winScreens = [
+    { deviceName: '\\\\.\\DISPLAY1', osIndex: 1, primary: true, x: 0, y: 0, width: 1920, height: 1080 },
+    { deviceName: '\\\\.\\DISPLAY2', osIndex: 2, primary: false, x: 1920, y: 0, width: 1920, height: 1080 },
+    { deviceName: '\\\\.\\DISPLAY3', osIndex: 3, primary: false, x: 3840, y: 0, width: 1920, height: 1080 }
+  ];
+  const mapped = mapDisplaysWithOsNumbers(electronDisplays, 100, winScreens);
+  const led = mapped.find((d) => d.id === 300);
+  const aux = mapped.find((d) => d.id === 200);
+  if (!led || led.index !== 2) {
+    throw new Error(`La pantalla LED (id=300) debía tener index=2 según Windows, se obtuvo ${led?.index}`);
+  }
+  if (!aux || aux.index !== 3) {
+    throw new Error(`El monitor auxiliar (id=200) debía tener index=3 según Windows, se obtuvo ${aux?.index}`);
+  }
+  if (mapped.map((d) => d.index).join(',') !== '1,2,3') {
+    throw new Error(`Los monitores debían ordenarse por número de sistema 1,2,3, se obtuvo ${mapped.map((d) => d.index).join(',')}`);
+  }
+});
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

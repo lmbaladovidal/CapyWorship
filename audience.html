@@ -153,8 +153,8 @@
   <div id="bg-fallback"></div>
 
   <!-- Dual Layer Media for Smooth Crossfade Transitions (Video & Image Support) -->
-  <video id="bg-video-a" class="bg-media-layer" autoplay loop playsinline></video>
-  <video id="bg-video-b" class="bg-media-layer" autoplay loop playsinline></video>
+  <video id="bg-video-a" class="bg-media-layer" autoplay loop muted playsinline preload="auto"></video>
+  <video id="bg-video-b" class="bg-media-layer" autoplay loop muted playsinline preload="auto"></video>
   <img id="bg-img-a" class="bg-media-layer" style="display:none;" />
   <img id="bg-img-b" class="bg-media-layer" style="display:none;" />
 
@@ -173,6 +173,17 @@
     import { BroadcastSync } from './src/js/broadcast.js';
 
     const sync = new BroadcastSync(false);
+    const isRemoteBrowser = typeof window !== 'undefined' && !window.electronAPI;
+    let hasUserGestureForAudio = !isRemoteBrowser;
+    let autoplayMutedFallback = isRemoteBrowser;
+    let lastRequestedAudioMuted = false;
+
+    const resolveEffectiveMuted = (requestedMuted) => {
+      lastRequestedAudioMuted = !!requestedMuted;
+      if (lastRequestedAudioMuted) return true;
+      if (isRemoteBrowser && !hasUserGestureForAudio) return true;
+      return autoplayMutedFallback;
+    };
     const urlParams = new URLSearchParams(window.location.search);
     const transparentParam = (urlParams.get('transparent') || '').trim().toLowerCase();
     const modeParam = (urlParams.get('mode') || '').trim().toLowerCase();
@@ -411,14 +422,15 @@
         }
 
         const isAudioMuted = !!state.isMediaAudioMuted;
+        const effectiveMuted = resolveEffectiveMuted(isAudioMuted);
         const audioVolume = typeof state.mediaAudioVolume === 'number' ? state.mediaAudioVolume : 1.0;
         const playbackRate = typeof state.mediaPlaybackRate === 'number'
           ? Math.max(0.25, Math.min(2.0, state.mediaPlaybackRate))
           : 1.0;
         const shouldLoopStageMain = Boolean(stageMedia.mainVideo?.loop);
 
-        bgVideoA.muted = isAudioMuted;
-        bgVideoB.muted = isAudioMuted;
+        bgVideoA.muted = effectiveMuted;
+        bgVideoB.muted = effectiveMuted;
         bgVideoA.volume = audioVolume;
         bgVideoB.volume = audioVolume;
         bgVideoA.playbackRate = playbackRate;
@@ -490,9 +502,8 @@
             incomingMedia.img.style.display = 'none';
             const incomingVideo = incomingMedia.video;
             incomingVideo.src = mainSrc;
-            incomingVideo.currentTime = 0;
             incomingVideo.loop = shouldLoopStageMain;
-            incomingVideo.muted = isAudioMuted;
+            incomingVideo.muted = effectiveMuted;
             incomingVideo.volume = audioVolume;
             incomingVideo.playbackRate = playbackRate;
             incomingVideo.style.display = 'block';
@@ -507,6 +518,7 @@
               if (playPromise !== undefined) {
                 playPromise.catch(() => {
                   if (opToken !== mediaOperationToken) return;
+                  autoplayMutedFallback = true;
                   incomingVideo.muted = true;
                   incomingVideo.play().catch(() => { });
                 });
@@ -545,6 +557,7 @@
       // 2. Video / Media Background Layer (Dual Layer Crossfade for Videos & Images)
       const mediaMode = state.mediaTransition || 'fade';
       const isAudioMuted = !!state.isMediaAudioMuted;
+      const effectiveMuted = resolveEffectiveMuted(isAudioMuted);
       const audioVolume = typeof state.mediaAudioVolume === 'number' ? state.mediaAudioVolume : 1.0;
       const playbackRate = typeof state.mediaPlaybackRate === 'number'
         ? Math.max(0.25, Math.min(2.0, state.mediaPlaybackRate))
@@ -553,8 +566,8 @@
       const shouldLoop = !hasQueuedMedia;
 
       // Real-time synchronization of audio mute state, volume, playback rate, and loop mode on currently active video
-      bgVideoA.muted = isAudioMuted;
-      bgVideoB.muted = isAudioMuted;
+      bgVideoA.muted = effectiveMuted;
+      bgVideoB.muted = effectiveMuted;
       bgVideoA.volume = audioVolume;
       bgVideoB.volume = audioVolume;
       bgVideoA.playbackRate = playbackRate;
@@ -639,9 +652,8 @@
           incomingMedia.video.pause();
         } else {
           incomingMedia.video.src = currentVideoUrl;
-          incomingMedia.video.currentTime = 0;
           incomingMedia.video.loop = shouldLoop;
-          incomingMedia.video.muted = isAudioMuted;
+          incomingMedia.video.muted = effectiveMuted;
           incomingMedia.video.volume = audioVolume;
           incomingMedia.video.playbackRate = playbackRate;
           incomingMedia.video.style.display = 'block';
@@ -652,7 +664,10 @@
           clearTimeout(window.audienceMediaFadeTimeout);
         }
 
+        let crossfadeDone = false;
         const performCrossfade = () => {
+          if (crossfadeDone) return;
+          crossfadeDone = true;
           if (opToken !== mediaOperationToken || isBackgroundForceHidden) {
             incomingMedia.video.pause();
             return;
@@ -663,7 +678,7 @@
             outgoingMedia.video.style.transition = 'none';
             outgoingMedia.img.style.transition = 'none';
             void incomingMedia.video.offsetWidth;
-            void incomingMedia.img.offsetWidth;
+            void incomingMedia.img.style.offsetWidth;
             void outgoingMedia.video.offsetWidth;
             void outgoingMedia.img.offsetWidth;
             outgoingMedia.video.pause();
@@ -688,6 +703,13 @@
         } else {
           if (mediaMode === 'cut') {
             performCrossfade();
+          } else {
+            // Mostrar el video apenas llega el primer frame en red local sin esperar buffer completo
+            incomingMedia.video.addEventListener('loadeddata', () => {
+              if (opToken === mediaOperationToken && !isBackgroundForceHidden) {
+                performCrossfade();
+              }
+            }, { once: true });
           }
           const playPromise = incomingMedia.video.play();
           if (playPromise !== undefined) {
@@ -705,6 +727,7 @@
                   return;
                 }
                 console.warn("[Audience] Autoplay with audio restricted, trying muted first:", err);
+                autoplayMutedFallback = true;
                 incomingMedia.video.muted = true;
                 incomingMedia.video.play()
                   .then(() => {
@@ -746,11 +769,13 @@
     // Unmute on first user gesture if restricted by browser autoplay policy
     ['click', 'keydown', 'touchstart'].forEach(evt => {
       window.addEventListener(evt, () => {
+        hasUserGestureForAudio = true;
+        autoplayMutedFallback = false;
         if (!bgVideoA.dataset.manuallyMuted) {
-          bgVideoA.muted = false;
+          bgVideoA.muted = lastRequestedAudioMuted;
         }
         if (!bgVideoB.dataset.manuallyMuted) {
-          bgVideoB.muted = false;
+          bgVideoB.muted = lastRequestedAudioMuted;
         }
       }, { once: true });
     });

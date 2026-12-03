@@ -5915,6 +5915,7 @@ class ProPresenterApp {
     const leading = parseFloat(document.getElementById('input-tpl-leading')?.value || 1.25);
     const color = document.getElementById('input-tpl-color')?.value || '#ffffff';
     const align = document.getElementById('select-tpl-align')?.value || 'center';
+    const textTransform = document.getElementById('check-tpl-uppercase')?.checked ? 'uppercase' : 'none';
     const maxlines = parseInt(document.getElementById('select-tpl-maxlines')?.value || 0);
     const posy = parseInt(document.getElementById('input-tpl-posy')?.value || 50);
     const bgHex = document.getElementById('input-tpl-bgcolor-hex')?.value || '#000000';
@@ -5941,6 +5942,7 @@ class ProPresenterApp {
       lineHeight: leading,
       color,
       textAlign: align,
+      textTransform,
       maxLines: maxlines,
       posY: posy,
       bgColor: rgbaBg,
@@ -5962,6 +5964,7 @@ class ProPresenterApp {
     const valLeadingEl = document.getElementById('val-tpl-leading');
     const colorEl = document.getElementById('input-tpl-color');
     const alignEl = document.getElementById('select-tpl-align');
+    const uppercaseEl = document.getElementById('check-tpl-uppercase');
     const maxlinesEl = document.getElementById('select-tpl-maxlines');
     const posyEl = document.getElementById('input-tpl-posy');
     const valPosyEl = document.getElementById('val-tpl-posy');
@@ -5975,7 +5978,18 @@ class ProPresenterApp {
     const bgImageEl = document.getElementById('input-tpl-bgimage');
 
     if (nameEl) nameEl.value = tpl.name || "";
-    if (fontEl) fontEl.value = tpl.fontFamily || "Inter, sans-serif";
+    if (fontEl) {
+      const targetFont = tpl.fontFamily || "Inter, sans-serif";
+      const hasOption = Array.from(fontEl.options).some(opt => opt.value === targetFont);
+      if (!hasOption && targetFont) {
+        const opt = document.createElement('option');
+        opt.value = targetFont;
+        opt.textContent = targetFont.replace(/['"]/g, '').split(',')[0].trim() || targetFont;
+        const sysGroup = document.getElementById('optgroup-tpl-system-fonts');
+        (sysGroup || fontEl).appendChild(opt);
+      }
+      fontEl.value = targetFont;
+    }
     if (sizeEl) sizeEl.value = tpl.fontSize || 52;
     if (valSizeEl) valSizeEl.textContent = (tpl.fontSize || 52) + "px";
     if (kerningEl) kerningEl.value = tpl.letterSpacing || 0;
@@ -5984,6 +5998,7 @@ class ProPresenterApp {
     if (valLeadingEl) valLeadingEl.textContent = tpl.lineHeight || 1.25;
     if (colorEl) colorEl.value = tpl.color || "#ffffff";
     if (alignEl) alignEl.value = tpl.textAlign || "center";
+    if (uppercaseEl) uppercaseEl.checked = tpl.textTransform === 'uppercase';
     if (maxlinesEl) maxlinesEl.value = tpl.maxLines !== undefined ? tpl.maxLines : 0;
     if (posyEl) posyEl.value = tpl.posY !== undefined ? tpl.posY : 50;
     if (valPosyEl) valPosyEl.textContent = (tpl.posY !== undefined ? tpl.posY : 50) + "%";
@@ -6030,6 +6045,7 @@ class ProPresenterApp {
     textPreview.style.lineHeight = tpl.lineHeight;
     textPreview.style.color = tpl.color;
     textPreview.style.textAlign = tpl.textAlign;
+    textPreview.style.textTransform = tpl.textTransform || 'none';
     textPreview.style.backgroundColor = tpl.bgColor;
     textPreview.style.padding = Math.round(tpl.padding * 0.5) + 'px';
     textPreview.style.borderRadius = Math.round(tpl.borderRadius * 0.5) + 'px';
@@ -6045,12 +6061,78 @@ class ProPresenterApp {
     }
   }
 
+  async populateSystemFonts() {
+    let fontNames = [];
+    if (window.electronAPI && typeof window.electronAPI.getSystemFonts === 'function') {
+      try {
+        const list = await window.electronAPI.getSystemFonts();
+        if (Array.isArray(list)) fontNames = list;
+      } catch (_) { }
+    } else if (typeof window !== 'undefined' && typeof window.queryLocalFonts === 'function') {
+      try {
+        const localFonts = await window.queryLocalFonts();
+        fontNames = Array.from(new Set(localFonts.map(f => f.family).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      } catch (_) { }
+    }
+
+    if (fontNames.length === 0) return;
+
+    const builtinLower = new Set(['inter', 'outfit', 'montserrat', 'roboto', 'georgia', 'monospace']);
+    const filtered = fontNames.filter(name => typeof name === 'string' && name.trim() && !builtinLower.has(name.trim().toLowerCase()));
+
+    const tplSelect = document.getElementById('select-tpl-font');
+    const tplSysGroup = document.getElementById('optgroup-tpl-system-fonts');
+    if (tplSelect && tplSysGroup) {
+      const currentVal = tplSelect.value;
+      tplSysGroup.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (const name of filtered) {
+        const safeVal = `'${name.replace(/'/g, "\\'")}', sans-serif`;
+        const opt = document.createElement('option');
+        opt.value = safeVal;
+        opt.textContent = name;
+        opt.style.fontFamily = safeVal;
+        frag.appendChild(opt);
+      }
+      tplSysGroup.appendChild(frag);
+      if (currentVal && Array.from(tplSelect.options).some(o => o.value === currentVal)) {
+        tplSelect.value = currentVal;
+      }
+    }
+
+    const edFontSelect = document.getElementById('ed-font-family');
+    if (edFontSelect) {
+      const currentEdVal = edFontSelect.value;
+      let edGroup = edFontSelect.querySelector('optgroup[data-system-fonts="true"]');
+      if (!edGroup) {
+        edGroup = document.createElement('optgroup');
+        edGroup.label = 'Fuentes del Sistema';
+        edGroup.setAttribute('data-system-fonts', 'true');
+        edFontSelect.appendChild(edGroup);
+      }
+      edGroup.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (const name of filtered) {
+        const safeVal = `'${name.replace(/'/g, "\\'")}', sans-serif`;
+        const opt = document.createElement('option');
+        opt.value = safeVal;
+        opt.textContent = name;
+        frag.appendChild(opt);
+      }
+      edGroup.appendChild(frag);
+      if (currentEdVal && Array.from(edFontSelect.options).some(o => o.value === currentEdVal)) {
+        edFontSelect.value = currentEdVal;
+      }
+    }
+  }
+
   bindTemplateEvents() {
+    this.populateSystemFonts();
     const inputs = [
       'input-tpl-name', 'select-tpl-font', 'input-tpl-size', 'input-tpl-kerning',
-      'input-tpl-leading', 'input-tpl-color', 'select-tpl-align', 'select-tpl-maxlines',
-      'input-tpl-posy', 'input-tpl-bgcolor-hex', 'input-tpl-bgopacity', 'input-tpl-padding',
-      'input-tpl-radius', 'input-tpl-bgimage'
+      'input-tpl-leading', 'input-tpl-color', 'select-tpl-align', 'check-tpl-uppercase',
+      'select-tpl-maxlines', 'input-tpl-posy', 'input-tpl-bgcolor-hex', 'input-tpl-bgopacity',
+      'input-tpl-padding', 'input-tpl-radius', 'input-tpl-bgimage'
     ];
 
     inputs.forEach(id => {
@@ -6959,7 +7041,7 @@ class ProPresenterApp {
           statusBadge.style.color = serverInfo.running ? '#34d399' : '#fbbf24';
           statusBadge.style.background = serverInfo.running ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)';
         }
-      } else if (statusBadge) {
+      } else {
         const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:3456';
         const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
         if (inputLanUrl) {
@@ -6973,7 +7055,7 @@ class ProPresenterApp {
         if (lanExtraUrlsEl) lanExtraUrlsEl.style.display = 'none';
         if (inputMixedUrl) inputMixedUrl.value = `${origin}/audience.html?transparent=1`;
         if (inputForceUrl) inputForceUrl.value = `${origin}/audience.html?transparent=force`;
-        statusBadge.textContent = 'Modo Navegador';
+        if (statusBadge) statusBadge.textContent = 'Modo Navegador';
       }
     };
 
