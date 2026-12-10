@@ -42,6 +42,8 @@ import { LiveCoderEngine } from '../src/js/live-coder.js';
 import { ensureCustomBiblesLoaded, getAllBibleVersions, parseAndAddCustomBible } from '../src/js/bible-data.js';
 import { BroadcastSync, sync } from '../src/js/broadcast.js';
 import { ResolumeClient } from '../src/js/resolume-client.js';
+import { cleanSongTitle, parseBulkSongList, isServiceHeaderLine } from '../src/js/bulk-song-import.js';
+import { searchSongsOnline } from '../src/js/song-search.js';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -3009,6 +3011,492 @@ test('MON-01: mapDisplaysWithOsNumbers respeta el número real de monitor del si
     throw new Error(`Los monitores debían ordenarse por número de sistema 1,2,3, se obtuvo ${mapped.map((d) => d.index).join(',')}`);
   }
 });
+
+// ----------------------------------------------------
+// SUITE 35: Perfiles Modo Lite y Modo Pro (Feature Flags, Persistencia y Compatibilidad)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 35: Perfiles Modo Lite y Modo Pro');
+
+const { getFeatures, normalizeAppMode: normalizeFrontendAppMode } = await import('../src/config/features.js');
+
+test('MODE-01: getFeatures deriva flags correctos para lite, pro y null', () => {
+  const lite = getFeatures('lite');
+  const pro = getFeatures('pro');
+  const unset = getFeatures(null);
+
+  const expectedKeys = [
+    'videowall',
+    'stageDisplay',
+    'calendar',
+    'dualMix',
+    'videoQueue',
+    'httpServer',
+    'alphaChannel',
+    'advancedTransitions',
+    'overlaysShortcut'
+  ];
+
+  for (const key of expectedKeys) {
+    if (lite[key] !== false) throw new Error(`En Modo Lite, features.${key} debe ser false`);
+    if (pro[key] !== true) throw new Error(`En Modo Pro, features.${key} debe ser true`);
+    if (unset[key] !== false) throw new Error(`Con appMode=null, features.${key} debe ser false`);
+  }
+  if (normalizeFrontendAppMode('LITE') !== 'lite' || normalizeFrontendAppMode('pro') !== 'pro' || normalizeFrontendAppMode('invalid') !== null) {
+    throw new Error('normalizeAppMode no normalizó correctamente los valores');
+  }
+});
+
+test('MODE-02: electron/app-config persiste app-config.json atómicamente y sanitiza estado en Lite', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { loadAppMode, saveAppMode, isProMode, sanitizeBroadcastStateForMode } = require('../electron/app-config.js');
+  const tmpConfig = path.join(os.tmpdir(), `capyworship-app-config-${Date.now()}.json`);
+
+  try {
+    if (loadAppMode(tmpConfig) !== null) {
+      throw new Error('Un archivo inexistente debe retornar null (primera ejecución)');
+    }
+    saveAppMode(tmpConfig, 'lite');
+    if (loadAppMode(tmpConfig) !== 'lite' || isProMode(loadAppMode(tmpConfig)) !== false) {
+      throw new Error('No se persistió o leyó correctamente appMode="lite"');
+    }
+    saveAppMode(tmpConfig, 'pro');
+    if (loadAppMode(tmpConfig) !== 'pro' || isProMode(loadAppMode(tmpConfig)) !== true) {
+      throw new Error('No se persistió o leyó correctamente appMode="pro"');
+    }
+
+    let invalidThrew = false;
+    try { saveAppMode(tmpConfig, 'enterprise'); } catch { invalidThrew = true; }
+    if (!invalidThrew) throw new Error('saveAppMode debía rechazar modos inválidos');
+
+    const proState = {
+      liveText: 'Hola Mundo',
+      forceTransparentBackground: true,
+      mediaQueue: [{ id: 'q1', url: 'file:///a.mp4' }],
+      stageMedia: { active: true, main: { src: 'file:///a.mp4' }, secondary: { src: 'file:///b.mp4' } }
+    };
+    const sanitizedLite = sanitizeBroadcastStateForMode(proState, 'lite');
+    if (sanitizedLite.forceTransparentBackground !== false) throw new Error('Modo Lite debe desactivar forceTransparentBackground');
+    if (!Array.isArray(sanitizedLite.mediaQueue) || sanitizedLite.mediaQueue.length !== 0) throw new Error('Modo Lite debe vaciar mediaQueue en broadcast');
+    if (sanitizedLite.stageMedia.active !== false) throw new Error('Modo Lite debe desactivar stageMedia.active');
+    if (proState.forceTransparentBackground !== true || proState.stageMedia.active !== true) {
+      throw new Error('sanitizeBroadcastStateForMode no debe mutar el objeto original');
+    }
+    const unchangedPro = sanitizeBroadcastStateForMode(proState, 'pro');
+    if (unchangedPro !== proState) throw new Error('En Modo Pro el estado debe pasar sin alteraciones');
+  } finally {
+    try { fs.unlinkSync(tmpConfig); } catch { /* ignore */ }
+  }
+});
+
+test('MODE-03: main.js, preload.js e index.html cablean Modo Lite / Pro, IPC y modales', () => {
+  const fs = require('node:fs');
+  const mainSrc = fs.readFileSync(path.join(projectRootDir, 'main.js'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(projectRootDir, 'preload.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(projectRootDir, 'index.html'), 'utf8');
+
+  if (!mainSrc.includes("ipcMain.handle('get-app-mode'") || !mainSrc.includes("ipcMain.handle('set-app-mode'")) {
+    throw new Error('main.js debe registrar los handlers IPC get-app-mode y set-app-mode');
+  }
+  if (!mainSrc.includes('app.relaunch()') || !mainSrc.includes('app.exit(0)')) {
+    throw new Error('main.js debe reiniciar limpiamente con app.relaunch() y app.exit(0) al cambiar de modo');
+  }
+  if (!mainSrc.includes('if (isProMode(currentAppMode))')) {
+    throw new Error('main.js debe condicionar el servidor HTTP/SSE y ventanas secundarias a isProMode(currentAppMode)');
+  }
+  if (!preloadSrc.includes('getAppMode:') || !preloadSrc.includes('setAppMode:')) {
+    throw new Error('preload.js debe exponer getAppMode y setAppMode en electronAPI');
+  }
+  for (const requiredId of ['modal-welcome-mode', 'modal-confirm-mode-switch', 'btn-select-mode-lite', 'btn-select-mode-pro', 'transition-row-simple']) {
+    if (!htmlSrc.includes(`id="${requiredId}"`)) {
+      throw new Error(`index.html debe incluir #${requiredId}`);
+    }
+  }
+});
+
+test('MODE-04: Compatibilidad de datos entre Modo Pro y Modo Lite sin crashes ni pérdida', () => {
+  const { sanitizeBroadcastStateForMode } = require('../electron/app-config.js');
+  const store = new Store();
+  const proDeck = store.createNewShow('Culto Pro', 'Alabanza', 'Línea 1\nLínea 2\n\nLínea 3');
+  proDeck.resolumeColumn = 4;
+  store.setActiveDeck(proDeck.id);
+  store.setLiveSlide(0, 0);
+  store.setForceTransparentBackground(true);
+  store.enqueueMedia({ id: 'm-pro', name: 'Fondo Pro', url: 'https://example.com/pro.mp4', type: 'video/mp4' });
+
+  const payload = store.getProjectionPayload();
+  const litePayload = sanitizeBroadcastStateForMode(payload, 'lite');
+
+  if (!litePayload.liveText.includes('Línea 1')) {
+    throw new Error('El show creado en Pro debe proyectar sus letras normalmente en Modo Lite');
+  }
+  if (litePayload.forceTransparentBackground !== false || litePayload.mediaQueue.length !== 0) {
+    throw new Error('Las propiedades exclusivas de Pro deben ignorarse en Modo Lite');
+  }
+  if (proDeck.resolumeColumn !== 4 || store.state.mediaQueue.length !== 1) {
+    throw new Error('Abrir un show en Lite no debe destruir los metadatos guardados de Pro');
+  }
+});
+
+// ----------------------------------------------------
+// SUITE 36: DNS Local (mDNS / Bonjour capyworship.local)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 36: DNS Local (mDNS capyworship.local)');
+
+test('MDNS-01: Normalización de dominio .local, parseo de consulta mDNS y respuesta A válida', () => {
+  const {
+    normalizeMdnsHostname,
+    encodeDnsName,
+    decodeDnsName,
+    parseMdnsQuery,
+    buildMdnsAResponse,
+    pickBestIpForSender
+  } = require('../electron/mdns-responder.js');
+
+  if (normalizeMdnsHostname('capyworship') !== 'capyworship.local') {
+    throw new Error('normalizeMdnsHostname debe agregar sufijo .local');
+  }
+  if (normalizeMdnsHostname('http://Iglesia Central.local:3456/') !== 'iglesia-central.local') {
+    throw new Error('normalizeMdnsHostname debe sanitizar caracteres y protocolo');
+  }
+  if (normalizeMdnsHostname('') !== 'capyworship.local') {
+    throw new Error('normalizeMdnsHostname vacío debe devolver capyworship.local');
+  }
+
+  // Construir una consulta DNS estándar para capyworship.local (type A, class IN + QU bit)
+  const qHeader = Buffer.alloc(12);
+  qHeader.writeUInt16BE(0x1234, 0); // txId
+  qHeader.writeUInt16BE(0x0000, 2); // standard query
+  qHeader.writeUInt16BE(1, 4); // 1 question
+  const qName = encodeDnsName('capyworship.local');
+  const qTail = Buffer.alloc(4);
+  qTail.writeUInt16BE(1, 0); // type A
+  qTail.writeUInt16BE(0x8001, 2); // IN + unicast bit
+  const queryBuf = Buffer.concat([qHeader, qName, qTail]);
+
+  const parsed = parseMdnsQuery(queryBuf);
+  if (!parsed || parsed.questions.length !== 1) {
+    throw new Error('parseMdnsQuery debió detectar 1 pregunta');
+  }
+  if (parsed.questions[0].name !== 'capyworship.local' || parsed.questions[0].type !== 1 || !parsed.questions[0].unicastResponse) {
+    throw new Error('parseMdnsQuery extrajo datos incorrectos de la pregunta');
+  }
+
+  // Construir respuesta A hacia 192.168.1.55
+  const respBuf = buildMdnsAResponse({ hostname: 'capyworship.local', ip: '192.168.1.55', ttl: 120, txId: 0 });
+  if (!respBuf || respBuf.readUInt16BE(2) !== 0x8400 || respBuf.readUInt16BE(6) !== 1) {
+    throw new Error('buildMdnsAResponse generó cabecera DNS inválida');
+  }
+  const decodedRespName = decodeDnsName(respBuf, 12);
+  if (!decodedRespName || decodedRespName.name !== 'capyworship.local') {
+    throw new Error('decodeDnsName no pudo decodificar el nombre de la respuesta mDNS');
+  }
+  const ipOffset = decodedRespName.nextOffset + 10;
+  const respIp = `${respBuf[ipOffset]}.${respBuf[ipOffset + 1]}.${respBuf[ipOffset + 2]}.${respBuf[ipOffset + 3]}`;
+  if (respIp !== '192.168.1.55') {
+    throw new Error(`IP esperada 192.168.1.55 en respuesta mDNS, obtenida ${respIp}`);
+  }
+  // Una respuesta mDNS no debe ser tratada como consulta
+  if (parseMdnsQuery(respBuf) !== null) {
+    throw new Error('parseMdnsQuery debe ignorar paquetes que ya son respuestas (QR=1)');
+  }
+
+  // Selección de IP por subred del solicitante
+  const picked = pickBestIpForSender(['10.0.0.5', '192.168.50.10'], '192.168.50.42');
+  if (picked !== '192.168.50.10') {
+    throw new Error(`pickBestIpForSender debió priorizar la subred 192.168.50.x, devolvió ${picked}`);
+  }
+});
+
+await asyncTest('MDNS-02: LocalAudienceServer expone dominio fijo capyworship.local cuando escucha en LAN', async () => {
+  const server = new LocalAudienceServer({
+    host: '0.0.0.0',
+    port: 0,
+    rootDir: projectRootDir,
+    heartbeatIntervalMs: 0,
+    mdnsHostname: 'capyworship.local',
+    enableMdns: true
+  });
+  const started = await server.start();
+  if (!started.listening) throw new Error(`No pudo iniciar servidor LAN de prueba: ${started.error}`);
+  try {
+    const info = server.getInfo();
+    if (info.mdnsHostname !== 'capyworship.local') {
+      throw new Error(`mdnsHostname esperado capyworship.local, obtenido ${info.mdnsHostname}`);
+    }
+    if (info.mdnsActive && info.lanAddresses.length > 0) {
+      const expectedUrl = `http://capyworship.local:${started.port}/audience.html`;
+      if (info.mdnsUrl !== expectedUrl) {
+        throw new Error(`mdnsUrl esperado ${expectedUrl}, obtenido ${info.mdnsUrl}`);
+      }
+    }
+  } finally {
+    await server.stop();
+  }
+});
+// ----------------------------------------------------
+// SUITE: Carga Masiva de Canciones (Filtro Inteligente de Títulos)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo: Carga Masiva de Canciones');
+test('BULK-01: cleanSongTitle descarta tonalidades, prefijos de momento, numeración y cantantes', () => {
+  if (cleanSongTitle('1. Bueno es Dios (G) - Lucas') !== 'Bueno es Dios') {
+    throw new Error(`Esperado "Bueno es Dios", obtenido "${cleanSongTitle('1. Bueno es Dios (G) - Lucas')}"`);
+  }
+  if (cleanSongTitle('2. Way Maker [E] - Sofi') !== 'Way Maker') {
+    throw new Error(`Esperado "Way Maker", obtenido "${cleanSongTitle('2. Way Maker [E] - Sofi')}"`);
+  }
+  if (cleanSongTitle('4. Santa Cena: Sublime Gracia (B)') !== 'Sublime Gracia') {
+    throw new Error(`Esperado "Sublime Gracia", obtenido "${cleanSongTitle('4. Santa Cena: Sublime Gracia (B)')}"`);
+  }
+  if (cleanSongTitle('5. Cuan Grande es El (Voz: Leandro) - La') !== 'Cuan Grande es El') {
+    throw new Error(`Esperado "Cuan Grande es El", obtenido "${cleanSongTitle('5. Cuan Grande es El (Voz: Leandro) - La')}"`);
+  }
+  if (!isServiceHeaderLine('Domingo 15 - Alabanza')) {
+    throw new Error('Debió detectar "Domingo 15 - Alabanza" como encabezado de culto');
+  }
+});
+
+test('BULK-02: parseBulkSongList clasifica coincidencias exactas (green), dudosas (yellow) y faltantes (red)', () => {
+  const sampleDecks = [
+    { id: 'd-1', title: 'Cuan Grande Es Él (How Great Thou Art)', category: 'Alabanza' },
+    { id: 'd-2', title: 'Tu Fidelidad', category: 'Adoración' },
+    { id: 'd-3', title: 'Grande es Tu Fidelidad', category: 'Adoración' }
+  ];
+  const raw = [
+    'Domingo 15 - Alabanza',
+    '1. Cuan Grande es El (Voz: Leandro) - La',
+    '2. Tu Fidelidad es Grande - Marcos Witt (D)',
+    '3. Way Maker [E] - Sofi'
+  ].join('\n');
+
+  const items = parseBulkSongList(raw, sampleDecks);
+  if (items.length !== 3) {
+    throw new Error(`Esperados 3 ítems (omitiendo encabezado), obtenidos ${items.length}`);
+  }
+  if (items[0].status !== 'green' || items[0].matchedSong?.id !== 'd-1') {
+    throw new Error(`Ítem 0 debió ser green vinculado a d-1, obtenido ${items[0].status}`);
+  }
+  if (items[1].status !== 'yellow' || items[1].candidates.length === 0) {
+    throw new Error(`Ítem 1 debió ser yellow con candidatos, obtenido ${items[1].status}`);
+  }
+  if (items[2].status !== 'red' || items[2].cleanTitle !== 'Way Maker') {
+    throw new Error(`Ítem 2 debió ser red con cleanTitle "Way Maker", obtenido ${items[2].status}`);
+  }
+});
+
+test('BULK-03: Store.createNewShow con addToProject:false y Store.addManyToProject', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const initialProjLen = s.projectDeckIds.length;
+  const created = s.createNewShow('Way Maker', 'Adoración', '[Coro]\nAquí estás\nTe vemos mover', {
+    addToProject: false,
+    activate: false
+  });
+  if (!s.decks.some(d => d.id === created.id)) {
+    throw new Error('La canción creada desde 0 debió guardarse en store.decks');
+  }
+  if (s.projectDeckIds.length !== initialProjLen) {
+    throw new Error('Con addToProject:false no debía sumarse aún a projectDeckIds');
+  }
+  const added = s.addManyToProject([created.id, created.id]);
+  if (added !== 1 || !s.projectDeckIds.includes(created.id)) {
+    throw new Error(`addManyToProject debió sumar 1 elemento sin duplicados, sumó ${added}`);
+  }
+});
+
+test('BULK-04: cleanSongTitle filtra emojis (🔅, 🎵, 1️⃣), viñetas con sangría y puntos finales', () => {
+  const cases = [
+    ['🔅Gracia sublime ', 'Gracia sublime'],
+    ['🔅El cielo y la tierra', 'El cielo y la tierra'],
+    ['🔅Tu amor ', 'Tu amor'],
+    ['🔅Mas', 'Mas'],
+    ['  *  Poderoso ReY', 'Poderoso ReY'],
+    ['🔅Misiones: Jesús (Montesanto).', 'Jesús (Montesanto)'],
+    ['🔅Adoración: al que esta en el trono.', 'al que esta en el trono'],
+    ['🔅Ofrenda: Jesús (No hay nadie como Tú)', 'Jesús (No hay nadie como Tú)'],
+    ['🔅Santa Cena: Sublime Gracia o Anastasis', 'Sublime Gracia o Anastasis'],
+    ['1️⃣ Way Maker 🎵 [E]', 'Way Maker']
+  ];
+  for (const [input, expected] of cases) {
+    const actual = cleanSongTitle(input);
+    if (actual !== expected) {
+      throw new Error(`cleanSongTitle("${input}"): esperado "${expected}", obtenido "${actual}"`);
+    }
+  }
+  if (!isServiceHeaderLine('🎵 Domingo 15 - Alabanza')) {
+    throw new Error('Debió detectar encabezado de culto precedido por emoji');
+  }
+});
+
+await asyncTest('BULK-05: searchSongsOnline no inventa resultados ni letras cuando no hay coincidencias', async () => {
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => [
+      { trackName: 'Pista Instrumental Sin Letra', artistName: 'Test', plainLyrics: '', syncedLyrics: '' }
+    ]
+  });
+  try {
+    const results = await searchSongsOnline('Cancion Totalmente Inexistente XYZ 9999');
+    if (results.length !== 0) {
+      throw new Error(`Esperado 0 resultados reales, obtenido ${results.length} (${JSON.stringify(results[0])})`);
+    }
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('EDIT-01: Store.updateDeckCategory modifica y persiste la categoría de una canción', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const deck = s.decks[0];
+  const ok = s.updateDeckCategory(deck.id, 'Adoración');
+  if (!ok || deck.category !== 'Adoración') {
+    throw new Error(`No se actualizó la categoría a Adoración: ${deck.category}`);
+  }
+  const persisted = JSON.parse(globalThis.localStorage.getItem('propresenter_decks') || '[]');
+  const found = persisted.find(d => d.id === deck.id);
+  if (!found || found.category !== 'Adoración') {
+    throw new Error('La nueva categoría no se persistió en localStorage');
+  }
+});
+
+test('SHOW-MEDIA-01: Asignar medio a un show (drag & drop) proyecta el medio junto con el show y mantiene el medio actual en shows sin asignación', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const deckA = s.decks[0];
+  const deckB = s.decks[1];
+
+  // Agregar dos medios a la biblioteca
+  s.addMediaBatch([
+    { id: 'm-sky', name: 'Cielo Azul', url: 'https://example.com/sky.mp4', type: 'video/mp4', thumbnail: 'data:image/png;base64,AAA' },
+    { id: 'm-gold', name: 'Luz Dorada', url: 'https://example.com/gold.mp4', type: 'video/mp4', thumbnail: 'data:image/png;base64,BBB' }
+  ]);
+
+  // Asignar "Luz Dorada" únicamente a deckA (deckB queda sin medio asignado)
+  const assigned = s.assignMediaToDeck(deckA.id, 'm-gold');
+  if (!assigned || assigned.url !== 'https://example.com/gold.mp4') {
+    throw new Error('assignMediaToDeck no guardó el medio asignado');
+  }
+  if ('thumbnail' in assigned) {
+    throw new Error('assignedMedia no debe persistir thumbnail base64 en localStorage');
+  }
+
+  // Verificar persistencia en localStorage
+  const persistedDecks = JSON.parse(globalThis.localStorage.getItem('propresenter_decks') || '[]');
+  const persistedA = persistedDecks.find(d => d.id === deckA.id);
+  if (!persistedA?.assignedMedia || persistedA.assignedMedia.url !== 'https://example.com/gold.mp4') {
+    throw new Error('assignedMedia no se persistió en localStorage');
+  }
+
+  // Proyectar inicialmente "Cielo Azul" en vivo
+  s.setActiveVideo('https://example.com/sky.mp4', 'Cielo Azul', 'video/mp4');
+  if (s.state.activeVideoUrl !== 'https://example.com/sky.mp4') {
+    throw new Error('No se activó el video inicial Cielo Azul');
+  }
+
+  // 1. Seleccionar deckA (con medio asignado) no debe interrumpir el video en vivo hasta proyectar filmina
+  s.setActiveDeck(deckA.id);
+  if (s.state.activeVideoUrl !== 'https://example.com/sky.mp4') {
+    throw new Error('setActiveDeck no debe cambiar el video en vivo antes de proyectar');
+  }
+
+  // 2. Proyectar filmina 0 de deckA -> debe activar automáticamente "Luz Dorada"
+  s.setLiveSlide(0, 0);
+  if (s.state.activeVideoUrl !== 'https://example.com/gold.mp4' || s.state.isMediaCleared) {
+    throw new Error(`Esperado medio asignado gold.mp4 al proyectar deckA, obtenido: ${s.state.activeVideoUrl}`);
+  }
+  const playIdAfterEnter = s.state.activeMediaPlayId;
+
+  // 3. Avanzar a filmina 1 del mismo deckA -> no debe reiniciar el video
+  s.setLiveSlide(0, 1);
+  if (s.state.activeMediaPlayId !== playIdAfterEnter) {
+    throw new Error('Avanzar de filmina dentro del mismo show no debe reiniciar el medio asignado');
+  }
+
+  // 4. Cambiar a deckB (SIN medio asignado) y proyectar -> debe seguir proyectando "Luz Dorada"
+  s.setActiveDeck(deckB.id);
+  s.setLiveSlide(0, 0);
+  if (s.state.activeVideoUrl !== 'https://example.com/gold.mp4' || s.state.isMediaCleared) {
+    throw new Error('Un show sin medio asignado debe mantener el medio actualmente proyectado');
+  }
+
+  // 5. Quitar medio asignado de deckA y verificar limpieza
+  const cleared = s.clearDeckAssignedMedia(deckA.id);
+  if (!cleared || deckA.assignedMedia) {
+    throw new Error('clearDeckAssignedMedia no eliminó la asignación del show');
+  }
+
+  // 6. Eliminar un medio de la biblioteca debe limpiar su asignación en shows
+  s.assignMediaToDeck(deckB.id, 'm-sky');
+  s.deleteMediaItem('m-sky');
+  if (deckB.assignedMedia) {
+    throw new Error('deleteMediaItem debió desvincular el medio eliminado de los shows');
+  }
+});
+
+test('SLIDE-MEDIA-01: Drag & drop de medio sobre slide-card individual tiene prioridad sobre el show y mantiene el medio actual en filminas sin asignación', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const deckA = s.decks[0]; // tiene al menos 2 grupos con 2 filminas cada uno
+
+  s.addMediaBatch([
+    { id: 'sm-1', name: 'Fondo Show', url: 'https://example.com/show.mp4', type: 'video/mp4' },
+    { id: 'sm-2', name: 'Fondo Coro', url: 'https://example.com/coro.mp4', type: 'video/mp4' },
+    { id: 'sm-3', name: 'Imagen Especial', url: 'https://example.com/img.png', type: 'image/png' }
+  ]);
+
+  // Asignar medio general al show y un medio específico a la filmina (0, 1) y otro a (1, 0)
+  s.assignMediaToDeck(deckA.id, 'sm-1');
+  const assignedSlide = s.assignMediaToSlide(deckA.id, 0, 1, 'sm-2');
+  s.assignMediaToSlide(deckA.id, 1, 0, 'sm-3');
+
+  if (!assignedSlide || assignedSlide.url !== 'https://example.com/coro.mp4') {
+    throw new Error('assignMediaToSlide no asignó el medio correctamente');
+  }
+
+  // 1. Proyectar filmina (0, 0) sin medio propio -> usa el medio del show (sm-1)
+  s.setActiveDeck(deckA.id);
+  s.setLiveSlide(0, 0);
+  if (s.state.activeVideoUrl !== 'https://example.com/show.mp4') {
+    throw new Error(`Esperado show.mp4 en filmina sin medio propio, obtenido: ${s.state.activeVideoUrl}`);
+  }
+
+  // 2. Proyectar filmina (0, 1) con medio propio -> cambia a sm-2 (coro.mp4)
+  s.setLiveSlide(0, 1);
+  if (s.state.activeVideoUrl !== 'https://example.com/coro.mp4') {
+    throw new Error(`Esperado coro.mp4 en filmina (0,1), obtenido: ${s.state.activeVideoUrl}`);
+  }
+  const coroPlayId = s.state.activeMediaPlayId;
+
+  // 3. Volver a hacer clic en la misma filmina (0, 1) -> no debe reiniciar el video
+  s.setLiveSlide(0, 1);
+  if (s.state.activeMediaPlayId !== coroPlayId) {
+    throw new Error('Volver a proyectar una filmina cuyo medio ya está sonando no debe reiniciarlo');
+  }
+
+  // 4. Pasar a filmina (1, 1) sin medio propio -> conserva coro.mp4 (el medio actualmente en vivo)
+  s.setLiveSlide(1, 1);
+  if (s.state.activeVideoUrl !== 'https://example.com/coro.mp4') {
+    throw new Error(`Una filmina sin medio asignado debe mantener el medio actual, obtenido: ${s.state.activeVideoUrl}`);
+  }
+
+  // 5. Pasar a filmina (1, 0) con imagen asignada -> proyecta la imagen (sm-3)
+  s.setLiveSlide(1, 0);
+  if (s.state.activeVideoUrl !== 'https://example.com/img.png' || !s.state.activeVideoIsImage) {
+    throw new Error(`Esperada imagen img.png en filmina (1,0), obtenido: ${s.state.activeVideoUrl}`);
+  }
+
+  // 6. Quitar medio asignado de la filmina (0, 1) y eliminar sm-3 de la biblioteca
+  if (!s.clearSlideAssignedMedia(deckA.id, 0, 1) || deckA.groups[0].slides[1].assignedMedia) {
+    throw new Error('clearSlideAssignedMedia no quitó el medio de la filmina');
+  }
+  s.deleteMediaItem('sm-3');
+  if (deckA.groups[1].slides[0].assignedMedia) {
+    throw new Error('deleteMediaItem debió limpiar el medio asignado en filminas');
+  }
+});
+
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

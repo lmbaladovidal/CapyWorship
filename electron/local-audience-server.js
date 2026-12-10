@@ -9,11 +9,14 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { fileURLToPath } = require('url');
+const { LocalMdnsResponder, normalizeMdnsHostname, DEFAULT_MDNS_HOSTNAME } = require('./mdns-responder');
 
 const DEFAULT_APP_SETTINGS = {
   AudienceServer: {
     Host: '0.0.0.0',
-    Port: 3456
+    Port: 3456,
+    LocalDomain: DEFAULT_MDNS_HOSTNAME,
+    EnableMdns: true
   },
   resolume: {
     enabled: false,
@@ -190,7 +193,9 @@ class LocalAudienceServer {
     port = 3456,
     rootDir = process.cwd(),
     fallbackRootDir = null,
-    heartbeatIntervalMs = 25000
+    heartbeatIntervalMs = 25000,
+    mdnsHostname = DEFAULT_MDNS_HOSTNAME,
+    enableMdns = true
   } = {}) {
     const parsedPort = Number(port);
     this.host = host || '0.0.0.0';
@@ -199,6 +204,9 @@ class LocalAudienceServer {
     this.rootDir = path.resolve(rootDir);
     this.fallbackRootDir = fallbackRootDir ? path.resolve(fallbackRootDir) : null;
     this.heartbeatIntervalMs = heartbeatIntervalMs;
+    this.mdnsHostname = normalizeMdnsHostname(mdnsHostname);
+    this.enableMdns = enableMdns !== false;
+    this.mdnsResponder = null;
 
     this.sseClients = new Set();
     this.lastBroadcastState = null;
@@ -674,13 +682,26 @@ class LocalAudienceServer {
         }
       });
 
-      server.listen(this.port, this.host, () => {
+      server.listen(this.port, this.host, async () => {
         const addr = server.address();
         this.actualPort = addr && typeof addr === 'object' ? addr.port : this.port;
         this.isListening = true;
         this.startHeartbeat();
+
+        const lanExposed = isWildcardHost(this.host) || !isLoopbackAddress(this.host);
+        if (this.enableMdns && lanExposed) {
+          this.mdnsResponder = new LocalMdnsResponder({
+            hostname: this.mdnsHostname,
+            getAddresses: () => (isWildcardHost(this.host) ? getLanIPv4Addresses() : [this.host])
+          });
+          await this.mdnsResponder.start().catch(() => {});
+        }
+
         const info = this.getInfo();
         console.log(`[AudienceServer] Escuchando en ${info.url}`);
+        if (info.mdnsUrl) {
+          console.log(`[AudienceServer] Dominio local fijo (mDNS): ${info.mdnsUrl}`);
+        }
         if (info.lanUrl) {
           console.log(`[AudienceServer] Audiencia normal en red local (LAN): ${info.lanUrl}`);
         }
@@ -696,6 +717,11 @@ class LocalAudienceServer {
     this.stopHeartbeat();
     this.isListening = false;
 
+    const mdnsStopPromise = this.mdnsResponder
+      ? this.mdnsResponder.stop().catch(() => {})
+      : Promise.resolve();
+    this.mdnsResponder = null;
+
     for (const res of Array.from(this.sseClients)) {
       try {
         res.end();
@@ -704,22 +730,25 @@ class LocalAudienceServer {
     this.sseClients.clear();
 
     if (!this.server) {
-      return Promise.resolve();
+      return mdnsStopPromise;
     }
 
     const server = this.server;
     this.server = null;
 
-    return new Promise((resolve) => {
-      if (typeof server.closeAllConnections === 'function') {
-        try { server.closeAllConnections(); } catch {}
-      }
-      try {
-        server.close(() => resolve());
-      } catch {
-        resolve();
-      }
-    });
+    return Promise.all([
+      mdnsStopPromise,
+      new Promise((resolve) => {
+        if (typeof server.closeAllConnections === 'function') {
+          try { server.closeAllConnections(); } catch {}
+        }
+        try {
+          server.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      })
+    ]).then(() => {});
   }
 
   getInfo() {
@@ -730,6 +759,10 @@ class LocalAudienceServer {
       ? (isWildcardHost(this.host) ? getLanIPv4Addresses() : [this.host])
       : [];
     const lanUrls = lanAddresses.map((ip) => `http://${ip}:${port}/audience.html`);
+    const mdnsActive = Boolean(this.mdnsResponder && this.mdnsResponder.isActive);
+    const mdnsUrl = lanExposed && mdnsActive && lanAddresses.length > 0
+      ? `http://${this.mdnsHostname}:${port}/audience.html`
+      : null;
     return {
       running: this.isListening,
       host: this.host,
@@ -741,7 +774,10 @@ class LocalAudienceServer {
       lanExposed,
       lanAddresses,
       lanUrl: lanUrls[0] || null,
-      lanUrls
+      lanUrls,
+      mdnsHostname: this.mdnsHostname,
+      mdnsActive,
+      mdnsUrl
     };
   }
 }

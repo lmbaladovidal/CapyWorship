@@ -1,6 +1,10 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
 import os from 'os';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const { LocalMdnsResponder, DEFAULT_MDNS_HOSTNAME } = require('./electron/mdns-responder.js');
 
 function getDevLanAddresses() {
   const interfaces = os.networkInterfaces();
@@ -30,11 +34,24 @@ function lanNetworkInfoPlugin() {
   return {
     name: 'lan-network-info',
     configureServer(server) {
+      const mdnsResponder = new LocalMdnsResponder({
+        hostname: DEFAULT_MDNS_HOSTNAME,
+        getAddresses: getDevLanAddresses
+      });
+      mdnsResponder.start().catch(() => {});
+      server.httpServer?.once('close', () => {
+        mdnsResponder.stop().catch(() => {});
+      });
+
       server.middlewares.use('/api/network-info', (req, res) => {
         const addr = server.httpServer?.address();
         const port = (addr && typeof addr === 'object' && addr.port) || 3000;
         const lanAddresses = getDevLanAddresses();
         const lanUrls = lanAddresses.map(ip => `http://${ip}:${port}/audience.html`);
+        const mdnsActive = Boolean(mdnsResponder.isActive);
+        const mdnsUrl = mdnsActive && lanAddresses.length > 0
+          ? `http://${mdnsResponder.hostname}:${port}/audience.html`
+          : null;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
         res.end(JSON.stringify({
@@ -48,7 +65,10 @@ function lanNetworkInfoPlugin() {
           lanExposed: true,
           lanAddresses,
           lanUrl: lanUrls[0] || null,
-          lanUrls
+          lanUrls,
+          mdnsHostname: mdnsResponder.hostname,
+          mdnsActive,
+          mdnsUrl
         }));
       });
     }

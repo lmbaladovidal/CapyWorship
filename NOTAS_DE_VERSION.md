@@ -4,6 +4,49 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.4.0 (Drag & Drop de Medios sobre Shows y Filminas Individuales) — *10 de Diciembre, 2026*
+
+Esta actualización menor (**v3.4.0**) incorpora la asignación visual por **Drag & Drop de medios (videos e imágenes)** tanto a nivel de **Show** completo como a nivel de **filmina individual (`.slide-card`)**, permitiendo proyectar automáticamente el fondo correspondiente al disparar cada canción o diapositiva sin interrumpir el medio actual en los elementos sin asignación.
+
+### 🚀 Novedades Incluidas
+
+#### 🎬 Drag & Drop de Medios sobre Shows y Filminas (`src/js/state.js`, `src/js/app.js`, `src/css/style.css`)
+- **Arrastrar y Soltar desde Media (`.video-card`):** Todas las tarjetas de la biblioteca de **Media** ahora son arrastrables (`draggable="true"`) y resaltan con borde guía los destinos válidos:
+  - Shows en la barra lateral de **Projects** (`.deck-item`).
+  - Tarjetas de la pestaña **Shows** (`.show-dock-card`).
+  - Encabezado del show activo (`.deck-banner`).
+  - Cualquier filmina individual (`.slide-card`) en la grilla central.
+- **Prioridad Inteligente de Proyección (`setLiveSlide`):**
+  1. **Filmina con medio propio (`assignMediaToSlide`):** Al hacer clic sobre la `.slide-card`, proyecta automáticamente su medio asignado (sin reiniciarlo si ya estaba reproduciéndose).
+  2. **Show con medio asignado (`assignMediaToDeck`):** Al ingresar a un show con fondo asignado en una filmina sin medio propio, proyecta el medio del show junto con la letra/diapositiva y mantiene continuidad fluida al avanzar entre filminas del mismo show.
+  3. **Sin medio asignado:** Conserva intacto el medio que ya se encuentra proyectándose en vivo.
+- **Indicadores Visuales, Vista Previa y Limpieza:**
+  - Badges con el nombre del fondo asignado y botón `×` de desvinculación rápida en **Projects**, **Shows**, **Banner del show activo** y cada **`.slide-card`** (además de la opción **Quitar Medio Asignado** en el menú contextual con clic derecho).
+  - Previsualización inmediata del fondo asignado en las tarjetas de filminas y persistencia ligera en `propresenter_decks` (sin almacenar miniaturas Base64).
+  - Desvinculación automática cuando un medio se elimina de la biblioteca (`deleteMediaItem`).
+
+### 🧪 Verificación
+- Suite ampliada a **115 pruebas automatizadas** (nuevas pruebas `SHOW-MEDIA-01` y `SLIDE-MEDIA-01`), `eslint` limpio y compilación de producción verificada.
+
+---
+
+## ✨ Versión 3.3.0 (Carga Masiva de Canciones con Filtro Inteligente de Títulos) — *10 de Diciembre, 2026*
+
+Esta actualización menor (**v3.3.0**) incorpora el módulo de **Carga Masiva de Canciones**, diseñado para pegar repertorios directamente desde WhatsApp o Notas, limpiar automáticamente el ruido del texto y vincular cada canción con la librería local o crearla desde 0 con el editor nativo.
+
+### 🚀 Novedades Incluidas
+
+#### 📋 Carga Masiva de Canciones (`src/js/bulk-song-import.js`)
+- **Filtro Inteligente de Títulos:** Descarta automáticamente tonalidades (`(B)`, `[Am]`, `- Re`, `en Do`), prefijos de momento (`Santa Cena:`), numeración, viñetas, nombres de voces/cantantes (`(Voz: Leandro)`, `- Lucas`) y encabezados de culto (`Domingo 15 - Alabanza`).
+- **Vinculación Inteligente con la Librería:** Clasifica cada canción detectada en tres estados visuales: **Listas (verde)**, **Dudosas (ámbar, con candidatos y porcentaje de similitud)** y **Faltantes (rojo)**, con filtros rápidos y búsqueda manual en librería (`#modal-bulk-search`).
+- **Integración Directa con "Cargar Canción desde 0":** El botón **Cargar canción desde 0** abre el modal nativo `#modal-create-show` con el título limpio pre-cargado (tanto en el editor manual como en el buscador web de letras). Al guardar, la canción se persiste en librería (`store.decks`) y regresa automáticamente a la carga masiva marcándola como lista.
+- **Inserción en Bloque al Proyecto:** Agrega todas las canciones listas en orden al Proyecto actual mediante `store.addManyToProject(...)`, accesible desde el dock de **Shows** (`Carga Masiva`) y la cabecera de **Projects**.
+
+### 🧪 Verificación
+- Suite ampliada a **110 pruebas automatizadas** (nuevas pruebas `BULK-01`, `BULK-02` y `BULK-03`), `eslint` limpio y empaquetado de producción con Electron verificado.
+
+---
+
 ## 🛠️ Versión 3.2.1 (Streaming LAN Rápido de Fondos, Mayúsculas y Fuentes del Sistema en Templates, Ajustes Limpios y Numeración Real de Monitores) — *3 de Diciembre, 2026*
 
 Esta actualización de parche (**v3.2.1**) corrige la carga lenta o bloqueada de fondos en dispositivos de la red local, agrega formato en mayúsculas y fuentes del sistema a los **Templates**, simplifica el modal de **Ajustes** dejando únicamente la exposición en red local, y respeta la numeración real de monitores del sistema operativo en todos los selectores.

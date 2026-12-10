@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,6 +9,7 @@
   <link rel="stylesheet" href="./src/css/style.css" />
   <script type="module" src="./src/js/app.js"></script>
 </head>
+
 <body>
   <div id="app">
     <!-- Top Header Bar (Estilo FreeShow / ProPresenter) -->
@@ -47,7 +49,8 @@
           <span>Edit</span>
         </button>
 
-        <button class="mode-tab" data-mode="stage" title="Combinación — Reproductor Dual Sincronizado (Pantalla Principal + Columnas)">
+        <button class="mode-tab" data-mode="stage"
+          title="Combinación — Reproductor Dual Sincronizado (Pantalla Principal + Columnas)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="4" y="4" width="16" height="16" rx="2"></rect>
             <rect x="9" y="9" width="6" height="6"></rect>
@@ -59,11 +62,14 @@
       <!-- Right Section: Quick Launchers & Settings -->
       <div class="header-right">
         <div class="output-launchers">
-          <div class="videowall-output-group audience-output-group" title="Salida Principal de Audiencia (Videos + Letras / Placas)">
-            <select id="select-audience-display" class="select-videowall-display" title="Seleccionar monitor físico para Salida Principal (Audiencia)">
+          <div class="videowall-output-group audience-output-group"
+            title="Salida Principal de Audiencia (Videos + Letras / Placas)">
+            <select id="select-audience-display" class="select-videowall-display"
+              title="Seleccionar monitor físico para Salida Principal (Audiencia)">
               <option value="">Monitor 2 (Audiencia)</option>
             </select>
-            <button id="btn-open-audience" class="btn-output btn-audience-toggle" title="Abrir / Mover ventana de Audiencia en el monitor elegido">
+            <button id="btn-open-audience" class="btn-output btn-audience-toggle"
+              title="Abrir / Mover ventana de Audiencia en el monitor elegido">
               <span id="audience-status-dot" class="videowall-status-dot" aria-hidden="true"></span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
@@ -82,35 +88,44 @@
             <span>Stage</span>
           </button>
 
-          <div class="videowall-output-group" title="Salida nativa para Videowall (Solo Videos)">
-            <select id="select-videowall-display" class="select-videowall-display" title="Seleccionar monitor de salida para Videowall">
+          <div class="videowall-output-group" id="videowall-output-group"
+            title="Salida nativa para Videowall (Solo Videos)">
+            <select id="select-videowall-display" class="select-videowall-display"
+              title="Seleccionar monitor de salida para Videowall">
               <option value="">Monitor Auto</option>
             </select>
-            <div class="videowall-image-mode-wrap" title="Comportamiento del Videowall cuando se proyecta una imagen, placa o anuncio">
+            <div class="videowall-image-mode-wrap"
+              title="Comportamiento del Videowall cuando se proyecta una imagen, placa o anuncio">
               <label for="select-videowall-image-mode" class="videowall-image-mode-label">En imágenes/anuncios:</label>
-              <select id="select-videowall-image-mode" class="select-videowall-image-mode" title="Comportamiento en imágenes/anuncios">
+              <select id="select-videowall-image-mode" class="select-videowall-image-mode"
+                title="Comportamiento en imágenes/anuncios">
                 <option value="black">Negro (Fade out)</option>
                 <option value="sticky" selected>Mantener último video</option>
                 <option value="blur">Color ambiental (Blur)</option>
               </select>
             </div>
-            <button id="btn-toggle-videowall" class="btn-output btn-videowall-toggle" title="Encender / Apagar Columnas (Solo Videos)" aria-pressed="false">
+            <button id="btn-toggle-videowall" class="btn-output btn-videowall-toggle"
+              title="Encender / Apagar Columnas (Solo Videos)" aria-pressed="false">
               <span id="videowall-status-dot" class="videowall-status-dot" aria-hidden="true"></span>
               <i data-lucide="film"></i>
               <span id="lbl-toggle-videowall">Encender Columnas</span>
             </button>
           </div>
 
-          <button id="btn-toggle-alpha-bg" class="btn-output btn-alpha-toggle" title="Ocultar fondos de FreePresenter para salida Alpha transparente (OBS / Resolume)" aria-pressed="false">
+          <button id="btn-toggle-alpha-bg" class="btn-output btn-alpha-toggle"
+            title="Ocultar fondos de FreePresenter para salida Alpha transparente (OBS / Resolume)"
+            aria-pressed="false">
             <i data-lucide="layers"></i>
             <span id="lbl-alpha-bg-toggle">Fondo Alpha</span>
           </button>
         </div>
 
-        <button id="btn-quick-settings" class="btn-icon" title="Ajustes de Red Local (Pantalla de Audiencia)">
+        <button id="btn-quick-settings" class="btn-icon" title="Ajustes de CapyWorship (Perfil Lite / Pro y Red Local)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+            </path>
           </svg>
         </button>
       </div>
@@ -127,8 +142,12 @@
           </div>
           <div style="display: flex; align-items: center; gap: 5px;">
             <span class="project-count-badge">3</span>
-            <button id="btn-import-presentation-header" class="btn-add-folder" title="Importar Presentación (PowerPoint .pptx / .ppt / PDF)"><i data-lucide="presentation"></i></button>
-            <button id="btn-add-deck-header" class="btn-add-folder" title="Crear Nuevo Show o Presentación"><i data-lucide="plus"></i></button>
+            <button id="btn-bulk-import-header" class="btn-add-folder"
+              title="Carga Masiva de Canciones (Pegar lista de WhatsApp / Notas)"><i data-lucide="list-checks"></i></button>
+            <button id="btn-import-presentation-header" class="btn-add-folder"
+              title="Importar Presentación (PowerPoint .pptx / .ppt / PDF)"><i data-lucide="presentation"></i></button>
+            <button id="btn-add-deck-header" class="btn-add-folder" title="Crear Nuevo Show o Presentación"><i
+                data-lucide="plus"></i></button>
           </div>
         </div>
 
@@ -136,7 +155,8 @@
         <div class="sidebar-search-bar">
           <span class="sidebar-search-icon"><i data-lucide="search"></i></span>
           <input type="text" id="input-project-search" placeholder="Buscar canción guardada..." autocomplete="off" />
-          <button type="button" id="btn-clear-project-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
+          <button type="button" id="btn-clear-project-search" class="btn-clear-search-input" style="display: none;"
+            title="Limpiar búsqueda">&times;</button>
         </div>
 
         <div id="deck-list" class="deck-list">
@@ -146,22 +166,32 @@
 
       <!-- Center Column: Presentation Grid & Mode Canvas -->
       <section class="center-column">
-        <div class="deck-banner">
+        <div class="deck-banner" id="active-deck-banner" title="Puedes arrastrar un medio aquí para asignarlo a este show">
           <div class="deck-info">
             <h2 id="active-deck-title">Cuan Grande Es Él</h2>
-            <p id="active-deck-category">Alabanza • 3 Secciones</p>
+            <div class="deck-info-subrow">
+              <p id="active-deck-category">Alabanza • 3 Secciones</p>
+              <div id="active-deck-media-chip" class="deck-assigned-media-chip" style="display: none;"></div>
+            </div>
           </div>
           <div class="deck-banner-actions">
             <div class="slide-card-zoom-box" title="Ajustar tamaño de las tarjetas de filminas">
               <span class="zoom-icon-wrap"><i data-lucide="zoom-in"></i></span>
-              <input type="range" id="input-slide-card-size" min="140" max="380" step="10" value="220" title="Arrastra para aumentar o reducir el tamaño de las filminas" />
+              <input type="range" id="input-slide-card-size" min="140" max="380" step="10" value="220"
+                title="Arrastra para aumentar o reducir el tamaño de las filminas" />
               <span id="val-slide-card-size" class="zoom-val-label">220px</span>
             </div>
-            <button id="btn-edit-active-deck" class="btn-output btn-banner-accent" title="Editar letra completa y secciones de esta canción"><i data-lucide="pencil"></i> <span>Editar Canción</span></button>
-            <button id="btn-reflow-deck" class="btn-output" title="Re-dividir filminas por número de renglones o plantilla"><i data-lucide="scissors"></i> <span>Dividir Filminas</span></button>
+            <button id="btn-edit-active-deck" class="btn-output btn-banner-accent"
+              title="Editar letra completa y secciones de esta canción"><i data-lucide="pencil"></i> <span>Editar
+                Canción</span></button>
+            <button id="btn-reflow-deck" class="btn-output"
+              title="Re-dividir filminas por número de renglones o plantilla"><i data-lucide="scissors"></i>
+              <span>Dividir Filminas</span></button>
             <div class="deck-banner-nav-group">
-              <button id="btn-prev-slide" class="btn-output" title="Diapositiva Anterior"><i data-lucide="chevron-left"></i> <span>Anterior</span></button>
-              <button id="btn-next-slide" class="btn-output btn-banner-primary" title="Siguiente Diapositiva"><span>Siguiente</span> <i data-lucide="chevron-right"></i></button>
+              <button id="btn-prev-slide" class="btn-output" title="Diapositiva Anterior"><i
+                  data-lucide="chevron-left"></i> <span>Anterior</span></button>
+              <button id="btn-next-slide" class="btn-output btn-banner-primary"
+                title="Siguiente Diapositiva"><span>Siguiente</span> <i data-lucide="chevron-right"></i></button>
             </div>
           </div>
         </div>
@@ -180,7 +210,8 @@
 
       <!-- Vista Módulo Combinación (Stage): Reproductor Dual Sincronizado (Lado a Lado) bajo los Shows de Canciones -->
       <section id="view-stage-dual" class="stage-dual-view" style="display: none;">
-        <div id="stage-workspace-resizer" class="stage-workspace-resizer" title="Arrastra hacia arriba o abajo para ajustar la altura entre Canciones y Combinación"></div>
+        <div id="stage-workspace-resizer" class="stage-workspace-resizer"
+          title="Arrastra hacia arriba o abajo para ajustar la altura entre Canciones y Combinación"></div>
 
         <!-- Barra de Acción Superior del Módulo Combinación -->
         <div class="stage-dual-action-bar">
@@ -194,25 +225,31 @@
               <span id="lbl-stage-target-secondary" class="stage-summary-label">Columnas (Monitor 3):</span>
               <strong id="lbl-stage-summary-secondary" class="stage-summary-val">Sin selección</strong>
             </div>
-            <span id="badge-stage-live-status" class="stage-live-status-pill" style="display: none;">EN REPRODUCCIÓN</span>
+            <span id="badge-stage-live-status" class="stage-live-status-pill" style="display: none;">EN
+              REPRODUCCIÓN</span>
           </div>
           <div id="stage-main-queue-strip" class="stage-main-queue-strip" style="display: none;">
             <!-- Dynamically populated ordered queue chips -->
           </div>
           <div class="stage-action-buttons">
-            <button type="button" id="btn-stage-queue-next" class="btn-output btn-stage-next-queue" style="display: none;" title="Avanzar inmediatamente al siguiente video de la cola en la Pantalla Principal">
+            <button type="button" id="btn-stage-queue-next" class="btn-output btn-stage-next-queue"
+              style="display: none;"
+              title="Avanzar inmediatamente al siguiente video de la cola en la Pantalla Principal">
               <i data-lucide="skip-forward"></i>
               <span>Siguiente en Cola</span>
             </button>
-            <button type="button" id="btn-stage-clear-selection" class="btn-output btn-stage-clear" title="Resetear selección de ambos docks y vaciar la cola">
+            <button type="button" id="btn-stage-clear-selection" class="btn-output btn-stage-clear"
+              title="Resetear selección de ambos docks y vaciar la cola">
               <i data-lucide="rotate-ccw"></i>
               <span>Limpiar</span>
             </button>
-            <button type="button" id="btn-stage-stop-playback" class="btn-output btn-stage-stop" style="display: none;" title="Detener reproducción dual de Combinación">
+            <button type="button" id="btn-stage-stop-playback" class="btn-output btn-stage-stop" style="display: none;"
+              title="Detener reproducción dual de Combinación">
               <i data-lucide="square"></i>
               <span>Detener</span>
             </button>
-            <button type="button" id="btn-stage-send-screens" class="btn-stage-send" disabled title="Selecciona al menos 1 video/imagen en Salida 1 y 1 video/imagen en Salida 2 para habilitar">
+            <button type="button" id="btn-stage-send-screens" class="btn-stage-send" disabled
+              title="Selecciona al menos 1 video/imagen en Salida 1 y 1 video/imagen en Salida 2 para habilitar">
               <i data-lucide="play"></i>
               <span>Enviar a pantallas</span>
             </button>
@@ -226,29 +263,36 @@
             <div class="stage-dock-header">
               <div class="stage-dock-title-group">
                 <span class="stage-dock-badge badge-stage-main"><i data-lucide="tv"></i> SALIDA 1 — PRINCIPAL</span>
-                <div class="stage-monitor-target-pill" title="Elige a qué monitor físico se enviará el video o imagen de este dock">
+                <div class="stage-monitor-target-pill"
+                  title="Elige a qué monitor físico se enviará el video o imagen de este dock">
                   <span class="stage-monitor-target-label"><i data-lucide="monitor"></i></span>
-                  <select id="select-stage-main-display" class="select-stage-dock-display" title="Monitor de destino para Salida 1 (Pantalla Principal)">
+                  <select id="select-stage-main-display" class="select-stage-dock-display"
+                    title="Monitor de destino para Salida 1 (Pantalla Principal)">
                     <option value="">Monitor 2</option>
                   </select>
                 </div>
               </div>
               <div class="stage-dock-actions">
-                <button type="button" id="btn-stage-main-loop" class="btn-output btn-stage-loop-toggle" aria-pressed="false" title="Habilitar o deshabilitar el Loop (repetición en bucle) de los videos o la cola de la Pantalla Principal">
+                <button type="button" id="btn-stage-main-loop" class="btn-output btn-stage-loop-toggle"
+                  aria-pressed="false"
+                  title="Habilitar o deshabilitar el Loop (repetición en bucle) de los videos o la cola de la Pantalla Principal">
                   <i data-lucide="repeat"></i>
                   <span id="lbl-stage-main-loop">Loop: OFF</span>
                 </button>
                 <div class="stage-dock-search-box">
                   <i data-lucide="search"></i>
                   <input type="text" id="input-stage-main-search" placeholder="Buscar..." autocomplete="off" />
-                  <button type="button" id="btn-clear-stage-main-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
+                  <button type="button" id="btn-clear-stage-main-search" class="btn-clear-search-input"
+                    style="display: none;" title="Limpiar búsqueda">&times;</button>
                 </div>
                 <span id="lbl-stage-main-folder-info" class="stage-folder-info-tag">General</span>
-                <button type="button" id="btn-stage-add-main-video" class="btn-create-show-dock btn-stage-import-main" title="Importar videos o imágenes a la carpeta seleccionada">
+                <button type="button" id="btn-stage-add-main-video" class="btn-create-show-dock btn-stage-import-main"
+                  title="Importar videos o imágenes a la carpeta seleccionada">
                   <i data-lucide="plus"></i>
                   <span>Cargar</span>
                 </button>
-                <input type="file" id="input-stage-main-files" accept="video/*,image/*" multiple style="display: none;" />
+                <input type="file" id="input-stage-main-files" accept="video/*,image/*" multiple
+                  style="display: none;" />
               </div>
             </div>
             <div class="stage-dock-split-body">
@@ -256,8 +300,10 @@
                 <div class="folders-header-row">
                   <span class="folders-header">Carpetas</span>
                   <div style="display: flex; align-items: center; gap: 4px;">
-                    <button type="button" id="btn-stage-main-add-phys-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
-                    <button type="button" id="btn-stage-main-add-virt-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
+                    <button type="button" id="btn-stage-main-add-phys-folder" class="btn-add-folder btn-add-phys-folder"
+                      title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
+                    <button type="button" id="btn-stage-main-add-virt-folder" class="btn-add-folder"
+                      title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
                   </div>
                 </div>
                 <div id="stage-main-folders-list" class="folder-list">
@@ -274,10 +320,13 @@
           <div id="stage-dock-secondary" class="stage-dock stage-dock-lower">
             <div class="stage-dock-header">
               <div class="stage-dock-title-group">
-                <span class="stage-dock-badge badge-stage-secondary"><i data-lucide="film"></i> SALIDA 2 — COLUMNAS</span>
-                <div class="stage-monitor-target-pill stage-monitor-target-secondary" title="Elige a qué monitor físico se enviará el video o imagen de este dock">
+                <span class="stage-dock-badge badge-stage-secondary"><i data-lucide="film"></i> SALIDA 2 —
+                  COLUMNAS</span>
+                <div class="stage-monitor-target-pill stage-monitor-target-secondary"
+                  title="Elige a qué monitor físico se enviará el video o imagen de este dock">
                   <span class="stage-monitor-target-label"><i data-lucide="monitor"></i></span>
-                  <select id="select-stage-secondary-display" class="select-stage-dock-display" title="Monitor de destino para Salida 2 (Columnas / Videowall)">
+                  <select id="select-stage-secondary-display" class="select-stage-dock-display"
+                    title="Monitor de destino para Salida 2 (Columnas / Videowall)">
                     <option value="">Monitor 3</option>
                   </select>
                 </div>
@@ -286,14 +335,18 @@
                 <div class="stage-dock-search-box">
                   <i data-lucide="search"></i>
                   <input type="text" id="input-stage-secondary-search" placeholder="Buscar..." autocomplete="off" />
-                  <button type="button" id="btn-clear-stage-secondary-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
+                  <button type="button" id="btn-clear-stage-secondary-search" class="btn-clear-search-input"
+                    style="display: none;" title="Limpiar búsqueda">&times;</button>
                 </div>
                 <span id="lbl-stage-secondary-folder-info" class="stage-folder-info-tag">General</span>
-                <button type="button" id="btn-stage-add-secondary-video" class="btn-create-show-dock btn-stage-import-videowall" title="Importar videos o imágenes a la carpeta seleccionada">
+                <button type="button" id="btn-stage-add-secondary-video"
+                  class="btn-create-show-dock btn-stage-import-videowall"
+                  title="Importar videos o imágenes a la carpeta seleccionada">
                   <i data-lucide="plus"></i>
                   <span>Cargar</span>
                 </button>
-                <input type="file" id="input-stage-secondary-files" accept="video/*,image/*" multiple style="display: none;" />
+                <input type="file" id="input-stage-secondary-files" accept="video/*,image/*" multiple
+                  style="display: none;" />
               </div>
             </div>
             <div class="stage-dock-split-body">
@@ -301,8 +354,10 @@
                 <div class="folders-header-row">
                   <span class="folders-header">Carpetas</span>
                   <div style="display: flex; align-items: center; gap: 4px;">
-                    <button type="button" id="btn-stage-sec-add-phys-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
-                    <button type="button" id="btn-stage-sec-add-virt-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
+                    <button type="button" id="btn-stage-sec-add-phys-folder" class="btn-add-folder btn-add-phys-folder"
+                      title="Vincular Carpeta Física del Disco (Tiempo Real)"><i data-lucide="hard-drive"></i></button>
+                    <button type="button" id="btn-stage-sec-add-virt-folder" class="btn-add-folder"
+                      title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
                   </div>
                 </div>
                 <div id="stage-secondary-folders-list" class="folder-list">
@@ -327,33 +382,47 @@
               <span style="font-size: 0.68rem; color: var(--text-muted)">AUDIENCE SCREEN</span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
-              <button id="btn-toggle-operator-preview" class="btn-monitor-sound" aria-pressed="true" title="Vista previa de video del operador. Con OFF y la Audiencia abierta, el video del monitor se pausa (ahorra CPU); la Audiencia sigue reproduciendo normalmente.">
+              <button id="btn-toggle-operator-preview" class="btn-monitor-sound" aria-pressed="true"
+                title="Vista previa de video del operador. Con OFF y la Audiencia abierta, el video del monitor se pausa (ahorra CPU); la Audiencia sigue reproduciendo normalmente.">
                 <span id="monitor-preview-icon"><i data-lucide="eye"></i></span>
                 <span id="monitor-preview-text">Preview ON</span>
               </button>
-              <button id="btn-toggle-video-sound" class="btn-monitor-sound" title="Habilitar/Silenciar Sonido de Videos (Mute/Unmute)">
+              <button id="btn-toggle-video-sound" class="btn-monitor-sound"
+                title="Habilitar/Silenciar Sonido de Videos (Mute/Unmute)">
                 <span id="monitor-sound-icon"><i data-lucide="volume-2"></i></span>
                 <span id="monitor-sound-text">Sonido ON</span>
               </button>
             </div>
           </div>
-          
+
           <div class="monitor-screen-row">
-            <div id="operator-monitor-screen" class="monitor-screen" style="position: relative; overflow: hidden; aspect-ratio: 16/9; background: #000;">
+            <div id="operator-monitor-screen" class="monitor-screen"
+              style="position: relative; overflow: hidden; aspect-ratio: 16/9; background: #000;">
               <div id="operator-alpha-badge" class="alpha-preview-badge">ALPHA / RESOLUME</div>
-              <video id="operator-video-preview-a" autoplay loop muted style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none;"></video>
-              <video id="operator-video-preview-b" autoplay loop muted style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none;"></video>
-              <img id="operator-img-preview-a" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none; display: none;" />
-              <img id="operator-img-preview-b" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none; display: none;" />
-              <img id="operator-slide-img-preview" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; z-index: 1; pointer-events: none; display: none;" />
-              <div id="operator-live-text-wrapper" style="position: absolute; left: 5%; right: 5%; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; z-index: 2;">
+              <video id="operator-video-preview-a" autoplay loop muted
+                style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none;"></video>
+              <video id="operator-video-preview-b" autoplay loop muted
+                style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none;"></video>
+              <img id="operator-img-preview-a"
+                style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none; display: none;" />
+              <img id="operator-img-preview-b"
+                style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; z-index: 0; pointer-events: none; display: none;" />
+              <img id="operator-slide-img-preview"
+                style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; z-index: 1; pointer-events: none; display: none;" />
+              <div id="operator-live-text-wrapper"
+                style="position: absolute; left: 5%; right: 5%; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; z-index: 2;">
                 <div id="operator-live-text" class="monitor-live-text" style="color: white; line-height: 1.25;"></div>
               </div>
 
               <!-- Lower Third Overlay Banner en Monitor del Operador (Fiel a la pantalla de Audiencia) -->
-              <div id="operator-lower-third-banner" style="position: absolute; bottom: 8px; left: 12px; z-index: 3; background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.95)); border-left: 4px solid #3b82f6; border-radius: 0 6px 6px 0; padding: 6px 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.8); pointer-events: none; transition: all 0.3s ease; transform: translateX(-120%); opacity: 0; max-width: 85%;">
-                <div id="operator-lower-third-title" style="font-size: 0.78rem; font-weight: 800; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">--</div>
-                <div id="operator-lower-third-subtitle" style="font-size: 0.62rem; font-weight: 600; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">--</div>
+              <div id="operator-lower-third-banner"
+                style="position: absolute; bottom: 8px; left: 12px; z-index: 3; background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.95)); border-left: 4px solid #3b82f6; border-radius: 0 6px 6px 0; padding: 6px 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.8); pointer-events: none; transition: all 0.3s ease; transform: translateX(-120%); opacity: 0; max-width: 85%;">
+                <div id="operator-lower-third-title"
+                  style="font-size: 0.78rem; font-weight: 800; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  --</div>
+                <div id="operator-lower-third-subtitle"
+                  style="font-size: 0.62rem; font-weight: 600; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  --</div>
               </div>
             </div>
 
@@ -370,26 +439,33 @@
             <div class="media-timeline-top">
               <div class="media-timeline-title-wrap">
                 <span id="lbl-timeline-media-icon" class="media-timeline-icon"><i data-lucide="film"></i></span>
-                <span id="lbl-timeline-media-name" class="media-timeline-name" title="Medio en reproducción">Space Stars Motion</span>
+                <span id="lbl-timeline-media-name" class="media-timeline-name" title="Medio en reproducción">Space Stars
+                  Motion</span>
               </div>
               <div class="media-timeline-badges">
-                <span id="lbl-timeline-mode-badge" class="media-timeline-mode-badge"><i data-lucide="repeat" style="width: 11px; height: 11px; margin-right: 3px;"></i> LOOP</span>
+                <span id="lbl-timeline-mode-badge" class="media-timeline-mode-badge"><i data-lucide="repeat"
+                    style="width: 11px; height: 11px; margin-right: 3px;"></i> LOOP</span>
                 <span id="lbl-timeline-remaining" class="media-timeline-remaining" title="Tiempo restante">-00:00</span>
               </div>
             </div>
             <div class="media-timeline-controls">
-              <button type="button" id="btn-timeline-play-pause" class="btn-timeline-ctrl" title="Pausar / Reanudar medio en reproducción">
-                <span id="icon-timeline-play-pause" style="display: inline-flex; align-items: center; justify-content: center;"><i data-lucide="pause"></i></span>
+              <button type="button" id="btn-timeline-play-pause" class="btn-timeline-ctrl"
+                title="Pausar / Reanudar medio en reproducción">
+                <span id="icon-timeline-play-pause"
+                  style="display: inline-flex; align-items: center; justify-content: center;"><i
+                    data-lucide="pause"></i></span>
               </button>
               <button type="button" id="btn-timeline-stop" class="btn-timeline-ctrl" title="Detener reproducción">
                 <i data-lucide="square"></i>
               </button>
-              <button type="button" id="btn-timeline-restart" class="btn-timeline-ctrl" title="Reiniciar video desde 00:00">
+              <button type="button" id="btn-timeline-restart" class="btn-timeline-ctrl"
+                title="Reiniciar video desde 00:00">
                 <i data-lucide="rotate-ccw"></i>
               </button>
               <span id="lbl-timeline-current" class="media-timeline-time">00:00</span>
               <div class="media-timeline-slider-wrap">
-                <input type="range" id="input-media-timeline" class="media-timeline-slider" min="0" max="1000" step="1" value="0" title="Arrastra o haz clic para adelantar o retroceder el video en vivo">
+                <input type="range" id="input-media-timeline" class="media-timeline-slider" min="0" max="1000" step="1"
+                  value="0" title="Arrastra o haz clic para adelantar o retroceder el video en vivo">
               </div>
               <span id="lbl-timeline-duration" class="media-timeline-time">00:00</span>
             </div>
@@ -398,8 +474,10 @@
           <div class="monitor-transport-row">
             <div class="media-speed-control" title="Velocidad de reproducción del medio (0.25x a 2x)">
               <span class="media-speed-label"><i data-lucide="gauge" style="width: 13px; height: 13px;"></i></span>
-              <input type="range" id="input-media-speed" class="media-speed-slider" min="0.25" max="2" step="0.05" value="1" title="Ajustar velocidad de reproducción (0.25x - 2x)">
-              <button type="button" id="btn-media-speed-reset" class="media-speed-badge" title="Clic para restablecer a 1x">1x</button>
+              <input type="range" id="input-media-speed" class="media-speed-slider" min="0.25" max="2" step="0.05"
+                value="1" title="Ajustar velocidad de reproducción (0.25x - 2x)">
+              <button type="button" id="btn-media-speed-reset" class="media-speed-badge"
+                title="Clic para restablecer a 1x">1x</button>
             </div>
             <div class="monitor-status-pill" title="Estado de la Señal de Salida">
               <span class="monitor-status-dot"></span>
@@ -413,22 +491,28 @@
           <div class="media-queue-header">
             <div style="display: flex; align-items: center; gap: 6px;">
               <span class="queue-pulse-dot"></span>
-              <span class="media-queue-title"><i data-lucide="skip-forward" style="width: 13px; height: 13px; margin-right: 4px;"></i> SIGUIENTES EN COLA (<span id="sidebar-queue-count">0</span>)</span>
+              <span class="media-queue-title"><i data-lucide="skip-forward"
+                  style="width: 13px; height: 13px; margin-right: 4px;"></i> SIGUIENTES EN COLA (<span
+                  id="sidebar-queue-count">0</span>)</span>
             </div>
             <div style="display: flex; gap: 4px;">
-              <button type="button" id="btn-sidebar-queue-next" class="btn-queue-action btn-queue-skip" title="Pasar al siguiente medio ahora"><i data-lucide="skip-forward"></i> Pasar</button>
-              <button type="button" id="btn-sidebar-queue-clear" class="btn-queue-action btn-queue-clear" title="Vaciar toda la cola (volver a Loop)"><i data-lucide="trash-2"></i> Vaciar</button>
+              <button type="button" id="btn-sidebar-queue-next" class="btn-queue-action btn-queue-skip"
+                title="Pasar al siguiente medio ahora"><i data-lucide="skip-forward"></i> Pasar</button>
+              <button type="button" id="btn-sidebar-queue-clear" class="btn-queue-action btn-queue-clear"
+                title="Vaciar toda la cola (volver a Loop)"><i data-lucide="trash-2"></i> Vaciar</button>
             </div>
           </div>
           <div id="sidebar-queue-current-info" class="media-queue-current-banner">
-            <i data-lucide="film" style="width: 13px; height: 13px; margin-right: 4px;"></i> En curso: <strong>--</strong> <span>(Al finalizar ➔ #1)</span>
+            <i data-lucide="film" style="width: 13px; height: 13px; margin-right: 4px;"></i> En curso:
+            <strong>--</strong> <span>(Al finalizar ➔ #1)</span>
           </div>
           <div id="sidebar-media-queue-list" class="media-queue-list"></div>
         </div>
 
         <!-- Master Clear Control Panel (Estilo ProPresenter Red) -->
         <div class="master-clear-panel">
-          <button id="btn-clear-all" class="clear-btn clear-all"><i data-lucide="x" style="width: 14px; height: 14px;"></i> CLEAR ALL</button>
+          <button id="btn-clear-all" class="clear-btn clear-all"><i data-lucide="x"
+              style="width: 14px; height: 14px;"></i> CLEAR ALL</button>
           <div class="clear-btn-group">
             <button id="btn-clear-text" class="clear-btn">Text (F2)</button>
             <button id="btn-clear-media" class="clear-btn">Media (F3)</button>
@@ -438,23 +522,32 @@
 
         <!-- Transiciones en Vivo (Cut vs Fade + Duration Slider) -->
         <div class="transitions-control-panel">
-          <div class="transitions-panel-title"><i data-lucide="zap" style="width: 13px; height: 13px; margin-right: 4px; color: var(--accent-gold);"></i> TRANSICIONES EN VIVO</div>
+          <div class="transitions-panel-title"><i data-lucide="zap"
+              style="width: 13px; height: 13px; margin-right: 4px; color: var(--accent-gold);"></i> TRANSICIONES EN VIVO
+          </div>
           <div class="transition-controls-grid">
-            <div class="transition-row">
+            <div class="transition-row" id="transition-row-simple" style="display: none;">
+              <span class="transition-label">TRANSICIÓN:</span>
+              <div class="transition-btn-group">
+                <button class="btn-trans-toggle" data-trans-type="simple" data-mode="cut">Cut</button>
+                <button class="btn-trans-toggle active" data-trans-type="simple" data-mode="fade">Fade</button>
+              </div>
+            </div>
+            <div class="transition-row" id="transition-row-text">
               <span class="transition-label">TEXTO:</span>
               <div class="transition-btn-group">
                 <button class="btn-trans-toggle" data-trans-type="text" data-mode="cut">Cut</button>
                 <button class="btn-trans-toggle active" data-trans-type="text" data-mode="fade">Fade</button>
               </div>
             </div>
-            <div class="transition-row">
+            <div class="transition-row" id="transition-row-media">
               <span class="transition-label">MEDIOS:</span>
               <div class="transition-btn-group">
                 <button class="btn-trans-toggle" data-trans-type="media" data-mode="cut">Cut</button>
                 <button class="btn-trans-toggle active" data-trans-type="media" data-mode="fade">Fade</button>
               </div>
             </div>
-            <div class="transition-row transition-slider-row">
+            <div class="transition-row transition-slider-row" id="transition-row-duration">
               <span class="transition-label">TIEMPO:</span>
               <div class="transition-slider-box">
                 <input type="range" id="input-fade-duration" min="100" max="1000" step="50" value="250">
@@ -468,7 +561,8 @@
                   <span id="audio-pill-icon"><i data-lucide="volume-2"></i></span>
                   <span id="audio-pill-text">ON</span>
                 </button>
-                <input type="range" id="input-video-volume" min="0" max="100" step="5" value="100" style="flex: 1;" title="Volumen de video">
+                <input type="range" id="input-video-volume" min="0" max="100" step="5" value="100" style="flex: 1;"
+                  title="Volumen de video">
                 <span id="val-video-volume" class="transition-val-badge">100%</span>
               </div>
             </div>
@@ -476,7 +570,7 @@
         </div>
 
         <!-- Right Panel Tabs: Stage Display -->
-        <div class="panel-tabs">
+        <div id="right-stage-panel-tabs" class="panel-tabs">
           <div class="panel-tab active" data-tab="tab-monitors">Stage</div>
         </div>
 
@@ -486,12 +580,15 @@
               <div class="monitor-header">
                 <span>STAGE DISPLAY (MONITOR CONFIANZA)</span>
               </div>
-              <div class="monitor-screen" style="background: #05080e; flex-direction: column; justify-content: space-between; align-items: stretch; text-align: left; height: 100px; padding: 10px;">
-                <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--accent-gold); font-weight: 700;">
+              <div class="monitor-screen"
+                style="background: #05080e; flex-direction: column; justify-content: space-between; align-items: stretch; text-align: left; height: 100px; padding: 10px;">
+                <div
+                  style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--accent-gold); font-weight: 700;">
                   <span>RELOJ: <span id="stage-clock">00:00:00</span></span>
                   <span>TIEMPO: <span id="stage-timer">10:00</span></span>
                 </div>
-                <div id="stage-current-preview" style="font-size: 0.82rem; color: #fff; font-weight: 700;">TEXTO ACTUAL: --</div>
+                <div id="stage-current-preview" style="font-size: 0.82rem; color: #fff; font-weight: 700;">TEXTO ACTUAL:
+                  --</div>
                 <div id="stage-next-preview" style="font-size: 0.7rem; color: #7f8c8d;">SIGUIENTE: --</div>
               </div>
             </div>
@@ -502,7 +599,8 @@
               <div class="stage-timer-btns">
                 <button id="btn-timer-10m" class="btn-output">10M</button>
                 <button id="btn-timer-5m" class="btn-output">5M</button>
-                <button id="btn-timer-toggle" class="btn-output btn-timer-start"><i data-lucide="play"></i> <span>Iniciar</span></button>
+                <button id="btn-timer-toggle" class="btn-output btn-timer-start"><i data-lucide="play"></i>
+                  <span>Iniciar</span></button>
               </div>
             </div>
           </div>
@@ -512,7 +610,8 @@
 
     <!-- Bottom Resource Dock (Sección 4 Estilo FreeShow - Redimensionable) -->
     <section class="bottom-resource-dock">
-      <div id="bottom-dock-resizer" class="dock-resizer-handle" title="Arrastra hacia arriba o abajo para redimensionar el panel inferior"></div>
+      <div id="bottom-dock-resizer" class="dock-resizer-handle"
+        title="Arrastra hacia arriba o abajo para redimensionar el panel inferior"></div>
       <!-- Resource Tabs Header -->
       <div class="resource-tabs-bar">
         <div class="resource-tabs">
@@ -548,11 +647,15 @@
             <div class="folders-header-row">
               <span class="folders-header">Carpetas de Medios</span>
               <div style="display: flex; align-items: center; gap: 4px;">
-                <button id="btn-add-physical-folder" class="btn-add-folder btn-add-phys-folder" title="Vincular Carpeta Física del Disco (Se actualiza en tiempo real al agregar archivos)"><i data-lucide="hard-drive"></i></button>
-                <button id="btn-add-virtual-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i data-lucide="plus"></i></button>
+                <button id="btn-add-physical-folder" class="btn-add-folder btn-add-phys-folder"
+                  title="Vincular Carpeta Física del Disco (Se actualiza en tiempo real al agregar archivos)"><i
+                    data-lucide="hard-drive"></i></button>
+                <button id="btn-add-virtual-folder" class="btn-add-folder" title="Crear Nueva Carpeta Virtual"><i
+                    data-lucide="plus"></i></button>
               </div>
             </div>
-            <input type="file" id="input-physical-folder-fallback" webkitdirectory directory multiple style="display: none;" />
+            <input type="file" id="input-physical-folder-fallback" webkitdirectory directory multiple
+              style="display: none;" />
             <div id="media-folders-list" class="folder-list">
               <!-- Dynamically populated virtual and physical folders -->
             </div>
@@ -562,11 +665,14 @@
           <div id="sub-sidebar-templates" class="sub-sidebar-content">
             <div class="folders-header-row">
               <span class="folders-header">Plantillas de Texto</span>
-              <button id="btn-create-template" class="btn-add-folder" title="Crear Nueva Plantilla"><i data-lucide="plus"></i></button>
+              <button id="btn-create-template" class="btn-add-folder" title="Crear Nueva Plantilla"><i
+                  data-lucide="plus"></i></button>
             </div>
             <div class="tpl-scope-switcher" style="display: flex; gap: 4px; padding: 0 8px 8px 8px;">
-              <button type="button" id="btn-tpl-scope-songs" class="btn-tpl-scope active" data-tpl-scope="songs" style="flex: 1; padding: 5px 6px; font-size: 0.72rem; font-weight: 600; border-radius: 6px; border: 1px solid rgba(236, 72, 153, 0.5); background: rgba(236, 72, 153, 0.16); color: #fff; cursor: pointer;">Canciones</button>
-              <button type="button" id="btn-tpl-scope-scripture" class="btn-tpl-scope" data-tpl-scope="scripture" style="flex: 1; padding: 5px 6px; font-size: 0.72rem; font-weight: 600; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">Versículos</button>
+              <button type="button" id="btn-tpl-scope-songs" class="btn-tpl-scope active" data-tpl-scope="songs"
+                style="flex: 1; padding: 5px 6px; font-size: 0.72rem; font-weight: 600; border-radius: 6px; border: 1px solid rgba(236, 72, 153, 0.5); background: rgba(236, 72, 153, 0.16); color: #fff; cursor: pointer;">Canciones</button>
+              <button type="button" id="btn-tpl-scope-scripture" class="btn-tpl-scope" data-tpl-scope="scripture"
+                style="flex: 1; padding: 5px 6px; font-size: 0.72rem; font-weight: 600; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">Versículos</button>
             </div>
             <div id="template-list-sidebar" class="folder-list">
               <!-- Dynamically populated templates -->
@@ -577,7 +683,8 @@
           <div id="sub-sidebar-scripture" class="sub-sidebar-content">
             <div class="folders-header-row">
               <span class="folders-header">Versiones de la Biblia</span>
-              <button id="btn-open-load-bible-modal" class="btn-add-folder" title="Cargar Biblia desde URL o JSON"><i data-lucide="plus"></i></button>
+              <button id="btn-open-load-bible-modal" class="btn-add-folder" title="Cargar Biblia desde URL o JSON"><i
+                  data-lucide="plus"></i></button>
             </div>
             <div id="scripture-bibles-list" class="folder-list">
               <!-- Dynamically populated Bible versions -->
@@ -588,7 +695,8 @@
           <div id="sub-sidebar-calendar" class="sub-sidebar-content">
             <div class="folders-header-row">
               <span class="folders-header">Eventos & Calendario</span>
-              <button id="btn-open-create-event-modal" class="btn-add-folder" title="Agregar Nuevo Evento"><i data-lucide="plus"></i></button>
+              <button id="btn-open-create-event-modal" class="btn-add-folder" title="Agregar Nuevo Evento"><i
+                  data-lucide="plus"></i></button>
             </div>
             <div id="calendar-categories-list" class="filter-group">
               <div class="filter-item active" data-cal-filter="all">
@@ -636,17 +744,30 @@
                   <i data-lucide="plus"></i>
                   <span>Nuevo Texto / Canción</span>
                 </button>
-                <button id="btn-open-import-presentation" class="btn-create-show-dock" style="white-space: nowrap; background: linear-gradient(135deg, #f59e0b, #ea580c);" title="Importar presentación PowerPoint (.pptx, .ppt, .ppsx), Impress (.odp) o PDF para proyectar sus diapositivas">
+                <button id="btn-open-import-presentation" class="btn-create-show-dock"
+                  style="white-space: nowrap; background: linear-gradient(135deg, #f59e0b, #ea580c);"
+                  title="Importar presentación PowerPoint (.pptx, .ppt, .ppsx), Impress (.odp) o PDF para proyectar sus diapositivas">
                   <i data-lucide="presentation"></i>
                   <span>Importar PPT / PDF</span>
                 </button>
+                <button id="btn-open-bulk-import" class="btn-create-show-dock btn-bulk-import-dock"
+                  style="white-space: nowrap;"
+                  title="Pegar una lista de canciones (WhatsApp / Notas) y vincularla con tu librería">
+                  <i data-lucide="list-checks"></i>
+                  <span>Carga Masiva</span>
+                </button>
                 <div class="shows-local-search-box">
-                  <span style="display: inline-flex; align-items: center; color: var(--text-muted);"><i data-lucide="search"></i></span>
-                  <input type="text" id="input-shows-local-search" placeholder="Buscar en canciones descargadas (por título, letra o categoría)..." autocomplete="off" />
-                  <button type="button" id="btn-clear-shows-search" class="btn-clear-search-input" style="display: none;" title="Limpiar búsqueda">&times;</button>
+                  <span style="display: inline-flex; align-items: center; color: var(--text-muted);"><i
+                      data-lucide="search"></i></span>
+                  <input type="text" id="input-shows-local-search"
+                    placeholder="Buscar en canciones descargadas (por título, letra o categoría)..."
+                    autocomplete="off" />
+                  <button type="button" id="btn-clear-shows-search" class="btn-clear-search-input"
+                    style="display: none;" title="Limpiar búsqueda">&times;</button>
                 </div>
               </div>
-              <span id="dock-shows-info" style="font-size: 0.72rem; color: var(--text-muted); white-space: nowrap;">4 elementos creados</span>
+              <span id="dock-shows-info" style="font-size: 0.72rem; color: var(--text-muted); white-space: nowrap;">4
+                elementos creados</span>
             </div>
             <div id="shows-grid" class="shows-dock-grid"></div>
           </div>
@@ -655,16 +776,21 @@
           <div id="res-tab-media" class="res-tab-content">
             <div class="media-dock-header">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <button id="btn-open-media-modal" class="btn-create-show-dock" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);">
+                <button id="btn-open-media-modal" class="btn-create-show-dock"
+                  style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);">
                   <i data-lucide="plus"></i>
                   <span>Cargar Video / Fondo</span>
                 </button>
-                <button id="btn-dock-audio-toggle" class="btn-dock-audio" title="Habilitar/Silenciar audio de videos (Mute/Unmute)">
-                  <span id="dock-audio-icon" style="display: inline-flex; align-items: center;"><i data-lucide="volume-2"></i></span>
+                <button id="btn-dock-audio-toggle" class="btn-dock-audio"
+                  title="Habilitar/Silenciar audio de videos (Mute/Unmute)">
+                  <span id="dock-audio-icon" style="display: inline-flex; align-items: center;"><i
+                      data-lucide="volume-2"></i></span>
                   <span id="dock-audio-text">Audio: ON</span>
                 </button>
-                <span class="media-queue-hint-pill" title="Mantén presionado Alt y haz clic sobre cualquier video o imagen para sumarlo a la cola de reproducción automática">
-                  <i data-lucide="sparkles" style="width: 12px; height: 12px; color: var(--accent-gold);"></i> <strong>Alt + Click</strong>: Sumar a la Cola
+                <span id="media-queue-hint-pill" class="media-queue-hint-pill"
+                  title="Mantén presionado Alt y haz clic sobre cualquier video o imagen para sumarlo a la cola de reproducción automática">
+                  <i data-lucide="sparkles" style="width: 12px; height: 12px; color: var(--accent-gold);"></i>
+                  <strong>Alt + Click</strong>: Sumar a la Cola
                 </span>
               </div>
               <span id="dock-media-info" style="font-size: 0.72rem; color: var(--text-muted);">Carpeta: General</span>
@@ -676,15 +802,20 @@
                 <div class="media-queue-header">
                   <div style="display: flex; align-items: center; gap: 6px;">
                     <span class="queue-pulse-dot"></span>
-                    <span class="media-queue-title"><i data-lucide="skip-forward" style="width: 13px; height: 13px; margin-right: 4px;"></i> COLA DE MEDIOS (<span id="dock-queue-count">0</span>)</span>
+                    <span class="media-queue-title"><i data-lucide="skip-forward"
+                        style="width: 13px; height: 13px; margin-right: 4px;"></i> COLA DE MEDIOS (<span
+                        id="dock-queue-count">0</span>)</span>
                   </div>
                   <div style="display: flex; gap: 4px;">
-                    <button type="button" id="btn-dock-queue-next" class="btn-queue-action btn-queue-skip" title="Pasar al siguiente medio ahora"><i data-lucide="skip-forward"></i> Pasar</button>
-                    <button type="button" id="btn-dock-queue-clear" class="btn-queue-action btn-queue-clear" title="Vaciar toda la cola (volver a Loop)"><i data-lucide="trash-2"></i> Vaciar</button>
+                    <button type="button" id="btn-dock-queue-next" class="btn-queue-action btn-queue-skip"
+                      title="Pasar al siguiente medio ahora"><i data-lucide="skip-forward"></i> Pasar</button>
+                    <button type="button" id="btn-dock-queue-clear" class="btn-queue-action btn-queue-clear"
+                      title="Vaciar toda la cola (volver a Loop)"><i data-lucide="trash-2"></i> Vaciar</button>
                   </div>
                 </div>
                 <div id="dock-queue-current-info" class="media-queue-current-banner">
-                  <i data-lucide="film" style="width: 13px; height: 13px; margin-right: 4px;"></i> En curso: <strong>--</strong> <span>(Al finalizar ➔ #1)</span>
+                  <i data-lucide="film" style="width: 13px; height: 13px; margin-right: 4px;"></i> En curso:
+                  <strong>--</strong> <span>(Al finalizar ➔ #1)</span>
                 </div>
                 <div id="dock-media-queue-list" class="media-queue-list"></div>
               </aside>
@@ -699,8 +830,10 @@
                   <span>VISTA PREVIA EN VIVO (PLANTILLA ACTIVA)</span>
                 </div>
                 <div class="template-live-preview-box">
-                  <video id="tpl-preview-bg-video" autoplay loop muted playsinline style="position: absolute; inset:0; width:100%; height:100%; object-fit:contain; opacity: 0.8;"></video>
-                  <div id="template-preview-text-wrapper" style="position: absolute; left: 5%; right: 5%; top: 50%; transform: translateY(-50%); text-align: center;">
+                  <video id="tpl-preview-bg-video" autoplay loop muted playsinline
+                    style="position: absolute; inset:0; width:100%; height:100%; object-fit:contain; opacity: 0.8;"></video>
+                  <div id="template-preview-text-wrapper"
+                    style="position: absolute; left: 5%; right: 5%; top: 50%; transform: translateY(-50%); text-align: center;">
                     <div id="template-preview-text" class="template-preview-text-sample">
                       Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito...
                     </div>
@@ -708,7 +841,8 @@
                 </div>
               </div>
               <div class="template-controls-container" style="overflow-y: auto; max-height: 100%; padding-right: 6px;">
-                <div class="tpl-section-title"><i data-lucide="type" class="icon-pink" style="width: 14px; height: 14px; margin-right: 4px;"></i> Tipografía y Nombre</div>
+                <div class="tpl-section-title"><i data-lucide="type" class="icon-pink"
+                    style="width: 14px; height: 14px; margin-right: 4px;"></i> Tipografía y Nombre</div>
                 <div class="tpl-form-group">
                   <label>Nombre de la Plantilla:</label>
                   <input type="text" id="input-tpl-name" placeholder="Ej: Moderno Centrado" />
@@ -734,13 +868,16 @@
                   </div>
                 </div>
                 <div class="tpl-form-group" style="margin-top: 2px;">
-                  <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; padding: 6px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-color); border-radius: 6px;">
+                  <label
+                    style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; padding: 6px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-color); border-radius: 6px;">
                     <input type="checkbox" id="check-tpl-uppercase" style="width: auto; margin: 0;" />
-                    <span style="font-size: 0.78rem; font-weight: 700; color: #f8fafc;">Formatear todo el texto en MAYÚSCULAS</span>
+                    <span style="font-size: 0.78rem; font-weight: 700; color: #f8fafc;">Formatear todo el texto en
+                      MAYÚSCULAS</span>
                   </label>
                 </div>
 
-                <div class="tpl-section-title"><i data-lucide="ruler" class="icon-cyan" style="width: 14px; height: 14px; margin-right: 4px;"></i> Espaciado, Alineación y Posición</div>
+                <div class="tpl-section-title"><i data-lucide="ruler" class="icon-cyan"
+                    style="width: 14px; height: 14px; margin-right: 4px;"></i> Espaciado, Alineación y Posición</div>
                 <div class="tpl-grid-2col">
                   <div class="tpl-form-group">
                     <label>Alineación de Texto:</label>
@@ -767,15 +904,18 @@
                   </div>
                 </div>
 
-                <div class="tpl-section-title"><i data-lucide="palette" class="icon-gold" style="width: 14px; height: 14px; margin-right: 4px;"></i> Color y Fondo de Caja</div>
+                <div class="tpl-section-title"><i data-lucide="palette" class="icon-gold"
+                    style="width: 14px; height: 14px; margin-right: 4px;"></i> Color y Fondo de Caja</div>
                 <div class="tpl-grid-2col">
                   <div class="tpl-form-group">
                     <label>Color de Texto:</label>
-                    <input type="color" id="input-tpl-color" value="#ffffff" style="height: 32px; width: 100%; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-darkest); cursor: pointer;" />
+                    <input type="color" id="input-tpl-color" value="#ffffff"
+                      style="height: 32px; width: 100%; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-darkest); cursor: pointer;" />
                   </div>
                   <div class="tpl-form-group">
                     <label>Color de Fondo de Caja:</label>
-                    <input type="color" id="input-tpl-bgcolor-hex" value="#000000" style="height: 32px; width: 100%; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-darkest); cursor: pointer;" />
+                    <input type="color" id="input-tpl-bgcolor-hex" value="#000000"
+                      style="height: 32px; width: 100%; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-darkest); cursor: pointer;" />
                   </div>
                 </div>
 
@@ -808,7 +948,8 @@
                 </div>
 
                 <div style="margin-top: 12px; display: flex; gap: 8px;">
-                  <button id="btn-save-tpl" class="btn-create-show-dock" style="flex: 1; background: linear-gradient(135deg, var(--accent-pink), #db2777); font-weight: 700;">
+                  <button id="btn-save-tpl" class="btn-create-show-dock"
+                    style="flex: 1; background: linear-gradient(135deg, var(--accent-pink), #db2777); font-weight: 700;">
                     <i data-lucide="save"></i>
                     <span>Guardar Plantilla</span>
                   </button>
@@ -827,12 +968,16 @@
               <div class="scripture-search-bar">
                 <div class="scripture-search-input-box">
                   <i data-lucide="search"></i>
-                  <input type="text" id="input-scripture-search" placeholder="Escribe un libro o pasaje (ej: Mateo, Juan 3:16) — Presiona Tab para autocompletar" autocomplete="off" />
+                  <input type="text" id="input-scripture-search"
+                    placeholder="Escribe un libro o pasaje (ej: Mateo, Juan 3:16) — Presiona Tab para autocompletar"
+                    autocomplete="off" />
                   <div id="scripture-autocomplete-hint" class="autocomplete-hint"></div>
                 </div>
                 <div class="scripture-header-actions">
-                  <span id="scripture-active-ref" class="scripture-ref-tag"><i data-lucide="book-open"></i> Juan 3 (RVR1960)</span>
-                  <button id="btn-convert-scripture-to-show" class="btn-create-show-dock" style="background: linear-gradient(135deg, var(--accent-magenta), #c026d3);">
+                  <span id="scripture-active-ref" class="scripture-ref-tag"><i data-lucide="book-open"></i> Juan 3
+                    (RVR1960)</span>
+                  <button id="btn-convert-scripture-to-show" class="btn-create-show-dock"
+                    style="background: linear-gradient(135deg, var(--accent-magenta), #c026d3);">
                     <i data-lucide="sparkles"></i>
                     <span>Convertir a Show</span>
                   </button>
@@ -848,7 +993,8 @@
                   <div id="scripture-chapters-list" class="scripture-grid-chapters"></div>
                 </div>
                 <div class="scripture-col scripture-col-verses">
-                  <div class="scripture-col-header">VERSÍCULOS EN <span id="label-scripture-chapter-ref">Juan 3</span></div>
+                  <div class="scripture-col-header">VERSÍCULOS EN <span id="label-scripture-chapter-ref">Juan 3</span>
+                  </div>
                   <div id="scripture-verses-list" class="scripture-list-verses"></div>
                 </div>
               </div>
@@ -857,11 +1003,15 @@
 
           <!-- 5. Pestaña CALENDAR (Calendario Mensual Estilo FreeShow) -->
           <div id="res-tab-calendar" class="res-tab-content">
-            <div class="calendar-monthly-view" style="display: flex; flex-direction: column; height: 100%; position: relative; overflow: hidden; background: #0b0e17;">
-              
+            <div class="calendar-monthly-view"
+              style="display: flex; flex-direction: column; height: 100%; position: relative; overflow: hidden; background: #0b0e17;">
+
               <!-- Encabezado Días de la Semana (7 Columnas) -->
-              <div class="calendar-weekdays-header" style="display: grid; grid-template-columns: 32px repeat(7, 1fr); background: #11141d; border-bottom: 1px solid var(--border-color); text-align: center; font-weight: 700; font-size: 0.72rem; color: #fff; padding: 4px 0;">
-                <div style="color: var(--accent-pink); font-size: 0.62rem; display: flex; align-items: center; justify-content: center;">#</div>
+              <div class="calendar-weekdays-header"
+                style="display: grid; grid-template-columns: 32px repeat(7, 1fr); background: #11141d; border-bottom: 1px solid var(--border-color); text-align: center; font-weight: 700; font-size: 0.72rem; color: #fff; padding: 4px 0;">
+                <div
+                  style="color: var(--accent-pink); font-size: 0.62rem; display: flex; align-items: center; justify-content: center;">
+                  #</div>
                 <div>Sunday</div>
                 <div>Monday</div>
                 <div>Tuesday</div>
@@ -872,22 +1022,29 @@
               </div>
 
               <!-- Grilla Mensual de Días (7 Columnas x 5-6 Filas) -->
-              <div id="calendar-month-grid" class="calendar-month-grid" style="display: grid; grid-template-columns: 32px repeat(7, 1fr); grid-auto-rows: 1fr; flex: 1; overflow-y: auto; background: var(--bg-darkest);">
+              <div id="calendar-month-grid" class="calendar-month-grid"
+                style="display: grid; grid-template-columns: 32px repeat(7, 1fr); grid-auto-rows: 1fr; flex: 1; overflow-y: auto; background: var(--bg-darkest);">
                 <!-- Dynamically generated days -->
               </div>
 
               <!-- Floating Bar Inferior (Navegación de Mes + Nuevo Evento Estilo FreeShow) -->
-              <div class="calendar-floating-footer" style="position: absolute; bottom: 8px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 16px; pointer-events: none; z-index: 10;">
+              <div class="calendar-floating-footer"
+                style="position: absolute; bottom: 8px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 16px; pointer-events: none; z-index: 10;">
                 <!-- Left Nav Control Pill -->
-                <div style="display: flex; align-items: center; gap: 4px; background: rgba(17, 20, 29, 0.95); border: 1px solid var(--border-color); backdrop-filter: blur(8px); padding: 4px 10px; border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.6); pointer-events: auto;">
-                  <button id="btn-cal-prev-month" class="btn-cal-icon" title="Mes Anterior"><i data-lucide="chevron-left"></i></button>
-                  <button id="btn-cal-next-month" class="btn-cal-icon" title="Mes Siguiente"><i data-lucide="chevron-right"></i></button>
+                <div
+                  style="display: flex; align-items: center; gap: 4px; background: rgba(17, 20, 29, 0.95); border: 1px solid var(--border-color); backdrop-filter: blur(8px); padding: 4px 10px; border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.6); pointer-events: auto;">
+                  <button id="btn-cal-prev-month" class="btn-cal-icon" title="Mes Anterior"><i
+                      data-lucide="chevron-left"></i></button>
+                  <button id="btn-cal-next-month" class="btn-cal-icon" title="Mes Siguiente"><i
+                      data-lucide="chevron-right"></i></button>
                   <button id="btn-cal-today" class="btn-cal-icon" title="Ir a Hoy"><i data-lucide="home"></i></button>
-                  <span id="calendar-month-title" style="font-size: 0.76rem; font-weight: 700; color: #fff; margin-left: 4px;">Agosto 2026</span>
+                  <span id="calendar-month-title"
+                    style="font-size: 0.76rem; font-weight: 700; color: #fff; margin-left: 4px;">Agosto 2026</span>
                 </div>
 
                 <!-- Right Action Button -->
-                <button id="btn-create-event-dock" class="btn-create-show-dock" style="background: linear-gradient(135deg, var(--accent-pink), #db2777); border-radius: 20px; padding: 5px 14px; font-size: 0.74rem; pointer-events: auto; box-shadow: 0 4px 14px rgba(236, 72, 153, 0.4);">
+                <button id="btn-create-event-dock" class="btn-create-show-dock"
+                  style="background: linear-gradient(135deg, var(--accent-pink), #db2777); border-radius: 20px; padding: 5px 14px; font-size: 0.74rem; pointer-events: auto; box-shadow: 0 4px 14px rgba(236, 72, 153, 0.4);">
                   <i data-lucide="plus"></i>
                   <span>New event</span>
                 </button>
@@ -908,16 +1065,18 @@
         <div class="resource-clock-widget">
           <!-- Configuración de Escrituras -->
           <div class="scripture-dock-settings">
-            <div class="scripture-settings-title"><i data-lucide="settings" style="width: 13px; height: 13px; margin-right: 4px;"></i> Ajustes de Escrituras</div>
+            <div class="scripture-settings-title"><i data-lucide="settings"
+                style="width: 13px; height: 13px; margin-right: 4px;"></i> Ajustes de Escrituras</div>
 
             <div class="scripture-setting-group">
               <label>Template de Versículo:</label>
               <div style="display: flex; gap: 4px; align-items: center;">
                 <select id="select-scripture-template" style="flex: 1;"></select>
-                <button type="button" id="btn-edit-scripture-templates" title="Personalizar Templates de Versículos" style="background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.4); color: var(--accent-cyan); border-radius: 4px; height: 24px; padding: 0 7px; font-size: 0.68rem; font-weight: 600; cursor: pointer; white-space: nowrap;">Editar</button>
+                <button type="button" id="btn-edit-scripture-templates" title="Personalizar Templates de Versículos"
+                  style="background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.4); color: var(--accent-cyan); border-radius: 4px; height: 24px; padding: 0 7px; font-size: 0.68rem; font-weight: 600; cursor: pointer; white-space: nowrap;">Editar</button>
               </div>
             </div>
-            
+
             <div class="scripture-setting-group">
               <label>Máx Renglones por filmina:</label>
               <select id="select-scripture-maxlines">
@@ -966,10 +1125,23 @@
       <!-- Sub-barra superior del Editor -->
       <div class="editor-sub-header">
         <div class="editor-title-box">
-          <span class="editor-badge-icon"><i data-lucide="pencil" style="width: 12px; height: 12px; margin-right: 4px;"></i> EDIT</span>
+          <span class="editor-badge-icon"><i data-lucide="pencil"
+              style="width: 12px; height: 12px; margin-right: 4px;"></i> EDIT</span>
           <div class="editor-song-meta">
-            <h2 id="editor-deck-title" class="editor-deck-title" contenteditable="true" spellcheck="false" title="Haz clic para renombrar la canción">Cuan Grande Es Él</h2>
-            <span id="editor-deck-category" class="editor-deck-category">Alabanza • 8 Diapositivas</span>
+            <h2 id="editor-deck-title" class="editor-deck-title" contenteditable="true" spellcheck="false"
+              title="Haz clic para renombrar la canción">Cuan Grande Es Él</h2>
+            <div class="editor-deck-meta-row">
+              <select id="select-editor-deck-category" class="editor-category-select"
+                title="Cambiar categoría de esta canción o presentación">
+                <option value="Alabanza">Alabanza</option>
+                <option value="Adoración">Adoración</option>
+                <option value="Sermón">Sermón / Predicación</option>
+                <option value="Lectura">Lectura Bíblica</option>
+                <option value="Anuncio">Anuncios / Avisos</option>
+                <option value="Overlays Stream">Overlays Stream / Lower Thirds</option>
+              </select>
+              <span id="editor-deck-category" class="editor-deck-category">• 8 Diapositivas</span>
+            </div>
           </div>
         </div>
 
@@ -995,15 +1167,18 @@
         </div>
 
         <div class="editor-header-actions">
-          <button type="button" id="btn-editor-reflow" class="btn-editor-action" title="Dividir o compactar renglones por diapositiva">
+          <button type="button" id="btn-editor-reflow" class="btn-editor-action"
+            title="Dividir o compactar renglones por diapositiva">
             <i data-lucide="scissors"></i>
             <span>Re-dividir</span>
           </button>
-          <button type="button" id="btn-editor-save" class="btn-editor-action btn-editor-save" title="Guardar cambios y volver a presentación (Ctrl+S)">
+          <button type="button" id="btn-editor-save" class="btn-editor-action btn-editor-save"
+            title="Guardar cambios y volver a presentación (Ctrl+S)">
             <i data-lucide="save"></i>
             <span>Guardar</span>
           </button>
-          <button type="button" id="btn-editor-close" class="btn-editor-action btn-editor-close" title="Volver a la vista de proyección (Esc)">
+          <button type="button" id="btn-editor-close" class="btn-editor-action btn-editor-close"
+            title="Volver a la vista de proyección (Esc)">
             <i data-lucide="arrow-left"></i>
             <span>Volver a Show</span>
           </button>
@@ -1012,7 +1187,7 @@
 
       <!-- Cuerpo del Editor en 3 Columnas (FreeShow) -->
       <div class="editor-3col-body">
-        
+
         <!-- 1. Columna Izquierda: Lista de Diapositivas / Filminas -->
         <aside class="editor-left-sidebar">
           <div class="editor-sidebar-header">
@@ -1020,7 +1195,8 @@
               <i data-lucide="layout-grid" class="icon-pink"></i>
               <span class="editor-col-title">FILMINAS (<span id="editor-slides-count">0</span>)</span>
             </div>
-            <button type="button" id="btn-editor-add-slide-top" class="btn-editor-icon" title="Agregar filmina al final"><i data-lucide="plus"></i></button>
+            <button type="button" id="btn-editor-add-slide-top" class="btn-editor-icon"
+              title="Agregar filmina al final"><i data-lucide="plus"></i></button>
           </div>
 
           <!-- Contenedor scrollable de filminas miniatura -->
@@ -1034,7 +1210,8 @@
               <span>Nueva Filmina</span>
             </button>
             <div class="editor-zoom-pill" title="Tamaño de las miniaturas">
-              <span style="font-size: 0.7rem; color: var(--text-muted); display: inline-flex; align-items: center;"><i data-lucide="zoom-in" style="width: 12px; height: 12px;"></i></span>
+              <span style="font-size: 0.7rem; color: var(--text-muted); display: inline-flex; align-items: center;"><i
+                  data-lucide="zoom-in" style="width: 12px; height: 12px;"></i></span>
               <input type="range" id="input-editor-thumb-size" min="90" max="220" step="10" value="130" />
             </div>
           </div>
@@ -1042,7 +1219,7 @@
 
         <!-- 2. Columna Central: Lienzo y Filmina Seleccionada para Editar -->
         <section class="editor-center-canvas-col">
-          
+
           <!-- Sub-vista A: Lienzo Visual (Default) -->
           <div id="editor-view-canvas-mode" class="editor-center-mode-view active">
             <!-- Barra superior del lienzo -->
@@ -1061,20 +1238,29 @@
                     <option value="badge-sermon|Sermón">Sermón</option>
                     <option value="badge-lowerthird|Overlay">Overlay / Zócalo</option>
                   </select>
-                  <input type="text" id="input-editor-section-name" class="editor-section-name-input" placeholder="Nombre (ej. Coro 1)" />
+                  <input type="text" id="input-editor-section-name" class="editor-section-name-input"
+                    placeholder="Nombre (ej. Coro 1)" />
                 </div>
               </div>
 
               <div class="editor-canvas-toolbar-center">
-                <button type="button" id="btn-editor-prev-slide" class="btn-editor-nav" title="Filmina anterior (Flecha Izq)"><i data-lucide="chevron-left"></i> <span>Anterior</span></button>
+                <button type="button" id="btn-editor-prev-slide" class="btn-editor-nav"
+                  title="Filmina anterior (Flecha Izq)"><i data-lucide="chevron-left"></i>
+                  <span>Anterior</span></button>
                 <span id="label-editor-slide-pos" class="editor-slide-pos-label">Filmina 1 de 8</span>
-                <button type="button" id="btn-editor-next-slide" class="btn-editor-nav" title="Filmina siguiente (Flecha Der)"><span>Siguiente</span> <i data-lucide="chevron-right"></i></button>
+                <button type="button" id="btn-editor-next-slide" class="btn-editor-nav"
+                  title="Filmina siguiente (Flecha Der)"><span>Siguiente</span> <i
+                    data-lucide="chevron-right"></i></button>
               </div>
 
               <div class="editor-canvas-toolbar-right">
-                <button type="button" id="btn-editor-split-slide" class="btn-editor-canvas-action" title="Dividir el texto en dos filminas justo donde está el cursor"><i data-lucide="scissors"></i> <span>Dividir en Cursor</span></button>
-                <button type="button" id="btn-editor-dup-slide" class="btn-editor-canvas-action" title="Duplicar esta filmina"><i data-lucide="copy"></i> <span>Duplicar</span></button>
-                <button type="button" id="btn-editor-del-slide" class="btn-editor-canvas-action btn-danger" title="Eliminar esta filmina"><i data-lucide="trash-2"></i> <span>Borrar</span></button>
+                <button type="button" id="btn-editor-split-slide" class="btn-editor-canvas-action"
+                  title="Dividir el texto en dos filminas justo donde está el cursor"><i data-lucide="scissors"></i>
+                  <span>Dividir en Cursor</span></button>
+                <button type="button" id="btn-editor-dup-slide" class="btn-editor-canvas-action"
+                  title="Duplicar esta filmina"><i data-lucide="copy"></i> <span>Duplicar</span></button>
+                <button type="button" id="btn-editor-del-slide" class="btn-editor-canvas-action btn-danger"
+                  title="Eliminar esta filmina"><i data-lucide="trash-2"></i> <span>Borrar</span></button>
               </div>
             </div>
 
@@ -1101,7 +1287,8 @@
                   <div class="bb-handle bb-handle-br" data-handle="br"></div>
 
                   <!-- Contenedor de texto editable directo (WYSIWYG en vivo) -->
-                  <div id="editor-canvas-textbox" class="editor-canvas-textbox" contenteditable="true" spellcheck="false" data-placeholder="Escribe el texto de la filmina aquí..."></div>
+                  <div id="editor-canvas-textbox" class="editor-canvas-textbox" contenteditable="true"
+                    spellcheck="false" data-placeholder="Escribe el texto de la filmina aquí..."></div>
                 </div>
               </div>
             </div>
@@ -1109,7 +1296,9 @@
             <!-- Barra de zoom y atajos al pie del lienzo -->
             <div class="editor-canvas-footer">
               <div class="editor-canvas-hint">
-                <span><i data-lucide="lightbulb" class="icon-gold" style="width: 13px; height: 13px; margin-right: 4px;"></i> Haz clic directo en el recuadro para editar el texto • Enter para nueva línea • <strong>Ctrl+S</strong> para guardar</span>
+                <span><i data-lucide="lightbulb" class="icon-gold"
+                    style="width: 13px; height: 13px; margin-right: 4px;"></i> Haz clic directo en el recuadro para
+                  editar el texto • Enter para nueva línea • <strong>Ctrl+S</strong> para guardar</span>
               </div>
               <div class="editor-canvas-zoom-controls">
                 <button type="button" id="btn-editor-zoom-out" class="btn-zoom-icon">-</button>
@@ -1125,13 +1314,16 @@
             <div class="editor-lyrics-container">
               <div class="editor-lyrics-left">
                 <div class="editor-lyrics-toolbar">
-                  <span><i data-lucide="file-text" style="width: 13px; height: 13px; margin-right: 4px;"></i> Letra Completa de la Canción (Usa renglón en blanco para separar filminas)</span>
+                  <span><i data-lucide="file-text" style="width: 13px; height: 13px; margin-right: 4px;"></i> Letra
+                    Completa de la Canción (Usa renglón en blanco para separar filminas)</span>
                 </div>
-                <textarea id="editor-lyrics-textarea" class="editor-lyrics-textarea" spellcheck="false" placeholder="Ingresa o edita la letra completa..."></textarea>
+                <textarea id="editor-lyrics-textarea" class="editor-lyrics-textarea" spellcheck="false"
+                  placeholder="Ingresa o edita la letra completa..."></textarea>
               </div>
               <div class="editor-lyrics-right">
                 <div class="editor-lyrics-toolbar">
-                  <span><i data-lucide="eye" style="width: 13px; height: 13px; margin-right: 4px;"></i> Comparador Visual (Qué Queda y Qué se Borra)</span>
+                  <span><i data-lucide="eye" style="width: 13px; height: 13px; margin-right: 4px;"></i> Comparador
+                    Visual (Qué Queda y Qué se Borra)</span>
                 </div>
                 <div id="editor-lyrics-diff" class="editor-lyrics-diff-panel"></div>
               </div>
@@ -1142,7 +1334,7 @@
 
         <!-- 3. Columna Derecha: Opciones de Estilo (Fuente, Sombra, Caracteres, Párrafos, etc.) -->
         <aside class="editor-right-sidebar">
-          
+
           <!-- Pestañas del Inspector de Estilo (Estilo FreeShow: Textbox | Item) -->
           <div class="editor-inspector-tabs">
             <button type="button" class="editor-insp-tab active" data-insp-tab="textbox">
@@ -1156,10 +1348,10 @@
           </div>
 
           <div class="editor-inspector-content">
-            
+
             <!-- PANEL 1: TEXTBOX Y TIPOGRAFÍA -->
             <div id="insp-panel-textbox" class="insp-panel active">
-              
+
               <!-- Familia Tipográfica y Color -->
               <div class="insp-group">
                 <div class="insp-row" style="margin-bottom: 6px;">
@@ -1192,8 +1384,10 @@
                   <div style="flex: 1;">
                     <label class="insp-label">Tamaño de Fuente (Font size):</label>
                     <div style="display: flex; gap: 6px; align-items: center; margin-top: 4px;">
-                      <input type="number" id="ed-font-size-num" min="16" max="220" value="72" class="insp-num-input" style="width: 65px;" />
-                      <input type="range" id="ed-font-size-range" min="16" max="220" value="72" class="insp-range-input" style="flex: 1;" />
+                      <input type="number" id="ed-font-size-num" min="16" max="220" value="72" class="insp-num-input"
+                        style="width: 65px;" />
+                      <input type="range" id="ed-font-size-range" min="16" max="220" value="72" class="insp-range-input"
+                        style="flex: 1;" />
                     </div>
                   </div>
                   <div style="width: 105px;">
@@ -1210,33 +1404,46 @@
               <!-- Barra de Formato Rápido (Negrita, Cursiva, Subrayado, Tachado, Mayúsculas) -->
               <div class="insp-group">
                 <div class="insp-btn-toggle-row">
-                  <button type="button" id="ed-btn-bold" class="insp-btn-toggle" title="Negrita (Bold)"><strong>B</strong></button>
-                  <button type="button" id="ed-btn-italic" class="insp-btn-toggle" title="Cursiva (Italic)"><em>I</em></button>
-                  <button type="button" id="ed-btn-underline" class="insp-btn-toggle" title="Subrayado (Underline)"><u>U</u></button>
-                  <button type="button" id="ed-btn-strike" class="insp-btn-toggle" title="Tachado (Strikethrough)"><s>S</s></button>
-                  <button type="button" id="ed-btn-uppercase" class="insp-btn-toggle" title="Todo Mayúsculas">TT</button>
+                  <button type="button" id="ed-btn-bold" class="insp-btn-toggle"
+                    title="Negrita (Bold)"><strong>B</strong></button>
+                  <button type="button" id="ed-btn-italic" class="insp-btn-toggle"
+                    title="Cursiva (Italic)"><em>I</em></button>
+                  <button type="button" id="ed-btn-underline" class="insp-btn-toggle"
+                    title="Subrayado (Underline)"><u>U</u></button>
+                  <button type="button" id="ed-btn-strike" class="insp-btn-toggle"
+                    title="Tachado (Strikethrough)"><s>S</s></button>
+                  <button type="button" id="ed-btn-uppercase" class="insp-btn-toggle"
+                    title="Todo Mayúsculas">TT</button>
                 </div>
               </div>
 
               <!-- Acordeón 1: Alineación (Align) -->
               <div class="insp-accordion open">
                 <div class="insp-accordion-header">
-                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="align-center"></i> Alineación (Align)</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="align-center"></i>
+                    Alineación (Align)</span>
                   <span class="acc-chevron">▾</span>
                 </div>
                 <div class="insp-accordion-body">
                   <label class="insp-sublabel">Alineación Horizontal:</label>
                   <div class="insp-btn-toggle-row" style="margin-bottom: 8px;">
-                    <button type="button" class="insp-btn-toggle ed-align-btn" data-align="left" title="Izquierda"><i data-lucide="align-left"></i> <span>Izq</span></button>
-                    <button type="button" class="insp-btn-toggle ed-align-btn active" data-align="center" title="Centrado"><i data-lucide="align-center"></i> <span>Centro</span></button>
-                    <button type="button" class="insp-btn-toggle ed-align-btn" data-align="right" title="Derecha"><i data-lucide="align-right"></i> <span>Der</span></button>
-                    <button type="button" class="insp-btn-toggle ed-align-btn" data-align="justify" title="Justificado"><i data-lucide="align-justify"></i> <span>Justif</span></button>
+                    <button type="button" class="insp-btn-toggle ed-align-btn" data-align="left" title="Izquierda"><i
+                        data-lucide="align-left"></i> <span>Izq</span></button>
+                    <button type="button" class="insp-btn-toggle ed-align-btn active" data-align="center"
+                      title="Centrado"><i data-lucide="align-center"></i> <span>Centro</span></button>
+                    <button type="button" class="insp-btn-toggle ed-align-btn" data-align="right" title="Derecha"><i
+                        data-lucide="align-right"></i> <span>Der</span></button>
+                    <button type="button" class="insp-btn-toggle ed-align-btn" data-align="justify"
+                      title="Justificado"><i data-lucide="align-justify"></i> <span>Justif</span></button>
                   </div>
                   <label class="insp-sublabel">Posición Vertical:</label>
                   <div class="insp-btn-toggle-row">
-                    <button type="button" class="insp-btn-toggle ed-valign-btn" data-valign="top" title="Arriba"><i data-lucide="arrow-up-to-line"></i> <span>Arriba</span></button>
-                    <button type="button" class="insp-btn-toggle ed-valign-btn active" data-valign="center" title="Medio / Centro"><i data-lucide="fold-vertical"></i> <span>Centro</span></button>
-                    <button type="button" class="insp-btn-toggle ed-valign-btn" data-valign="bottom" title="Abajo"><i data-lucide="arrow-down-to-line"></i> <span>Abajo</span></button>
+                    <button type="button" class="insp-btn-toggle ed-valign-btn" data-valign="top" title="Arriba"><i
+                        data-lucide="arrow-up-to-line"></i> <span>Arriba</span></button>
+                    <button type="button" class="insp-btn-toggle ed-valign-btn active" data-valign="center"
+                      title="Medio / Centro"><i data-lucide="fold-vertical"></i> <span>Centro</span></button>
+                    <button type="button" class="insp-btn-toggle ed-valign-btn" data-valign="bottom" title="Abajo"><i
+                        data-lucide="arrow-down-to-line"></i> <span>Abajo</span></button>
                   </div>
                 </div>
               </div>
@@ -1244,7 +1451,8 @@
               <!-- Acordeón 2: Caracteres y Párrafos (Text) -->
               <div class="insp-accordion open">
                 <div class="insp-accordion-header">
-                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="type"></i> Caracteres y Párrafos (Text)</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="type"></i>
+                    Caracteres y Párrafos (Text)</span>
                   <span class="acc-chevron">▾</span>
                 </div>
                 <div class="insp-accordion-body">
@@ -1262,7 +1470,8 @@
                     </div>
                     <div style="flex: 1;">
                       <label class="insp-sublabel">Espacio Letras (Spacing):</label>
-                      <input type="number" id="ed-letter-spacing" value="0" min="-2" max="20" step="0.5" class="insp-num-input" />
+                      <input type="number" id="ed-letter-spacing" value="0" min="-2" max="20" step="0.5"
+                        class="insp-num-input" />
                     </div>
                   </div>
                 </div>
@@ -1271,7 +1480,8 @@
               <!-- Acordeón 3: Renglones (Lines) -->
               <div class="insp-accordion">
                 <div class="insp-accordion-header">
-                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="rows"></i> Renglones por Diapositiva (Lines)</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="rows"></i>
+                    Renglones por Diapositiva (Lines)</span>
                   <span class="acc-chevron">▾</span>
                 </div>
                 <div class="insp-accordion-body">
@@ -1283,14 +1493,16 @@
                     <option value="3">3 Renglones</option>
                     <option value="4">4 Renglones</option>
                   </select>
-                  <button type="button" id="btn-ed-apply-reflow" class="btn-insp-action"><i data-lucide="scissors"></i> <span>Re-dividir todas las filminas</span></button>
+                  <button type="button" id="btn-ed-apply-reflow" class="btn-insp-action"><i data-lucide="scissors"></i>
+                    <span>Re-dividir todas las filminas</span></button>
                 </div>
               </div>
 
               <!-- Acordeón 4: Contorno (Outline) -->
               <div class="insp-accordion">
                 <div class="insp-accordion-header">
-                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="square"></i> Contorno de Texto (Outline)</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="square"></i>
+                    Contorno de Texto (Outline)</span>
                   <span class="acc-chevron">▾</span>
                 </div>
                 <div class="insp-accordion-body">
@@ -1302,7 +1514,8 @@
                   </div>
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <label class="insp-sublabel" style="margin: 0; min-width: 80px;">Grosor:</label>
-                    <input type="range" id="ed-outline-width" min="1" max="10" value="2" class="insp-range-input" style="flex: 1;" />
+                    <input type="range" id="ed-outline-width" min="1" max="10" value="2" class="insp-range-input"
+                      style="flex: 1;" />
                     <span id="val-ed-outline-width" style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">2px</span>
                   </div>
                 </div>
@@ -1311,7 +1524,8 @@
               <!-- Acordeón 5: Sombra (Shadow) -->
               <div class="insp-accordion open">
                 <div class="insp-accordion-header">
-                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="box"></i> Sombra de Texto (Shadow)</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="box"></i> Sombra de
+                    Texto (Shadow)</span>
                   <span class="acc-chevron">▾</span>
                 </div>
                 <div class="insp-accordion-body">
@@ -1324,21 +1538,26 @@
                   <div style="display: flex; flex-direction: column; gap: 6px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <label class="insp-sublabel" style="margin: 0; min-width: 70px;">Desenfoque:</label>
-                      <input type="range" id="ed-shadow-blur" min="0" max="30" value="12" class="insp-range-input" style="flex: 1;" />
+                      <input type="range" id="ed-shadow-blur" min="0" max="30" value="12" class="insp-range-input"
+                        style="flex: 1;" />
                       <span id="val-ed-shadow-blur" style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">12px</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <label class="insp-sublabel" style="margin: 0; min-width: 70px;">Offset Y:</label>
-                      <input type="range" id="ed-shadow-offset-y" min="-20" max="30" value="4" class="insp-range-input" style="flex: 1;" />
-                      <span id="val-ed-shadow-offset-y" style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">4px</span>
+                      <input type="range" id="ed-shadow-offset-y" min="-20" max="30" value="4" class="insp-range-input"
+                        style="flex: 1;" />
+                      <span id="val-ed-shadow-offset-y"
+                        style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">4px</span>
                     </div>
                   </div>
                 </div>
               </div>
 
               <!-- Ámbito de Aplicación -->
-              <div class="insp-group" style="margin-top: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 6px; padding: 8px;">
-                <label class="insp-sublabel" style="color: #60a5fa; font-weight: 700;">Ámbito de aplicación del estilo:</label>
+              <div class="insp-group"
+                style="margin-top: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 6px; padding: 8px;">
+                <label class="insp-sublabel" style="color: #60a5fa; font-weight: 700;">Ámbito de aplicación del
+                  estilo:</label>
                 <div style="display: flex; gap: 12px; margin-top: 4px;">
                   <label class="insp-radio-label">
                     <input type="radio" name="ed-scope" value="all" checked /> Toda la Canción
@@ -1353,18 +1572,20 @@
 
             <!-- PANEL 2: DIAPOSITIVA, CAJA Y PLANTILLA -->
             <div id="insp-panel-item" class="insp-panel">
-              
+
               <!-- Plantilla Preset Asignada -->
               <div class="insp-group">
                 <label class="insp-label">Plantilla Preset para esta Canción:</label>
                 <select id="ed-deck-template" class="insp-select" style="margin-top: 4px;"></select>
-                <button type="button" id="btn-ed-apply-template" class="btn-insp-action" style="margin-top: 6px;"><i data-lucide="file-check"></i> Aplicar Plantilla a la Canción</button>
+                <button type="button" id="btn-ed-apply-template" class="btn-insp-action" style="margin-top: 6px;"><i
+                    data-lucide="file-check"></i> Aplicar Plantilla a la Canción</button>
               </div>
 
               <!-- Caja de Fondo Semitransparente -->
               <div class="insp-group">
                 <label class="insp-label">Caja de Fondo de Texto (Background Box):</label>
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px; margin-bottom: 8px;">
+                <div
+                  style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px; margin-bottom: 8px;">
                   <label class="insp-check-label">
                     <input type="checkbox" id="ed-bgbox-enable" /> Habilitar Caja de Fondo
                   </label>
@@ -1373,17 +1594,20 @@
                 <div style="display: flex; flex-direction: column; gap: 6px;">
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <label class="insp-sublabel" style="margin: 0; min-width: 70px;">Opacidad:</label>
-                    <input type="range" id="ed-bgbox-opacity" min="0" max="100" value="40" class="insp-range-input" style="flex: 1;" />
+                    <input type="range" id="ed-bgbox-opacity" min="0" max="100" value="40" class="insp-range-input"
+                      style="flex: 1;" />
                     <span id="val-ed-bgbox-opacity" style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">40%</span>
                   </div>
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <label class="insp-sublabel" style="margin: 0; min-width: 70px;">Padding:</label>
-                    <input type="range" id="ed-bgbox-padding" min="0" max="60" value="20" class="insp-range-input" style="flex: 1;" />
+                    <input type="range" id="ed-bgbox-padding" min="0" max="60" value="20" class="insp-range-input"
+                      style="flex: 1;" />
                     <span id="val-ed-bgbox-padding" style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">20px</span>
                   </div>
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <label class="insp-sublabel" style="margin: 0; min-width: 70px;">Bordes:</label>
-                    <input type="range" id="ed-bgbox-radius" min="0" max="30" value="8" class="insp-range-input" style="flex: 1;" />
+                    <input type="range" id="ed-bgbox-radius" min="0" max="30" value="8" class="insp-range-input"
+                      style="flex: 1;" />
                     <span id="val-ed-bgbox-radius" style="font-size: 0.72rem; color: #cbd5e1; width: 28px;">8px</span>
                   </div>
                 </div>
@@ -1411,7 +1635,8 @@
 
           <!-- Footer del Inspector -->
           <div class="editor-inspector-footer">
-            <button type="button" id="btn-editor-quick-save" class="btn-editor-action btn-editor-save" style="width: 100%; justify-content: center;">
+            <button type="button" id="btn-editor-quick-save" class="btn-editor-action btn-editor-save"
+              style="width: 100%; justify-content: center;">
               <i data-lucide="save"></i> Guardar Canción y Volver a Show
             </button>
           </div>
@@ -1435,465 +1660,586 @@
     </footer>
   </div>
 
-    <!-- Modal para Crear / Editar / Buscar Texto o Canción -->
-    <div id="modal-create-show" class="modal-overlay">
-      <div class="modal-card" style="max-width: 780px; width: 92vw;">
-        <div class="modal-header">
-          <h3 id="modal-show-header-title"><i data-lucide="music" class="icon-pink" style="width: 18px; height: 18px; margin-right: 6px;"></i> Agregar Nueva Canción o Presentación</h3>
-          <button id="btn-close-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body" style="max-height: 78vh; overflow-y: auto;">
-
-          <!-- Selector de Modo: Crear de 0 vs Buscar Web vs Pegar Portapapeles -->
-          <div class="modal-mode-tabs" style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
-            <button type="button" id="tab-create-manual" class="modal-mode-tab active" style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card); color: #fff; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
-              <i data-lucide="pencil"></i>
-              <span>Crear Manual</span>
-            </button>
-            <button type="button" id="tab-create-clipboard" class="modal-mode-tab" style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
-              <i data-lucide="clipboard-paste"></i>
-              <span>Pegar Portapapeles</span>
-            </button>
-            <button type="button" id="tab-create-search" class="modal-mode-tab" style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
-              <i data-lucide="search"></i>
-              <span>Buscar en la Web</span>
-            </button>
-          </div>
-
-          <!-- Vista 1: Formulario Manual (Crear desde 0) -->
-          <div id="view-create-manual" class="create-mode-view">
-            <label>Título de la Canción o Presentación:</label>
-            <input type="text" id="input-show-title" placeholder="Ej: 'Cuán Grande Es Dios' o 'Sermón de Fe'" />
-
-            <label style="margin-top: 10px;">Categoría:</label>
-            <select id="input-show-category">
-              <option value="Alabanza">Alabanza</option>
-              <option value="Adoración">Adoración</option>
-              <option value="Sermón">Sermón / Predicación</option>
-              <option value="Lectura">Lectura Bíblica</option>
-              <option value="Anuncio">Anuncios / Avisos</option>
-              <option value="Overlays Stream">Overlays Stream / Lower Thirds</option>
-            </select>
-
-            <div style="display: flex; gap: 10px; margin-top: 10px;">
-              <div style="flex: 1;">
-                <label>Plantilla de Estilo / Template:</label>
-                <select id="input-show-template" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
-                  <!-- Dynamically populated -->
-                </select>
-              </div>
-              <div style="flex: 1;">
-                <label>Modo de División de Filminas:</label>
-                <select id="input-show-split-mode" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
-                  <option value="paragraph">Por Párrafos / Estrofas</option>
-                  <option value="fixed">Por Número Fijo de Renglones</option>
-                  <option value="lines">Por Cada Línea (1 renglón por filmina)</option>
-                </select>
-              </div>
-            </div>
-
-            <div id="wrapper-show-max-lines" style="margin-top: 10px;">
-              <label>Máximo de Renglones por Filmina:</label>
-              <select id="input-show-max-lines" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
-                <option value="0">Según Plantilla seleccionada o Párrafo</option>
-                <option value="1">1 Renglón por filmina</option>
-                <option value="2" selected>2 Renglones por filmina</option>
-                <option value="3">3 Renglones por filmina</option>
-                <option value="4">4 Renglones por filmina</option>
-                <option value="6">6 Renglones por filmina</option>
-              </select>
-            </div>
-
-            <div class="section-quick-chips" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; margin-bottom: 6px; align-items: center;">
-              <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">Etiquetas de Sección:</span>
-              <button type="button" class="btn-chip-section" data-sec="[Intro]" title="Insertar sección Intro"><i data-lucide="music"></i> +Intro</button>
-              <button type="button" class="btn-chip-section" data-sec="[Verso 1]" title="Insertar sección Verso"><i data-lucide="book-open"></i> +Verso</button>
-              <button type="button" class="btn-chip-section" data-sec="[Pre-Coro]" title="Insertar sección Pre-Coro"><i data-lucide="zap"></i> +Pre-Coro</button>
-              <button type="button" class="btn-chip-section" data-sec="[Coro]" title="Insertar sección Coro"><i data-lucide="flame"></i> +Coro</button>
-              <button type="button" class="btn-chip-section" data-sec="[Puente]" title="Insertar sección Puente"><i data-lucide="git-commit"></i> +Puente</button>
-              <button type="button" class="btn-chip-section" data-sec="[Instrumental]" title="Insertar sección Instrumental"><i data-lucide="headphones"></i> +Instrumental</button>
-              <button type="button" class="btn-chip-section" data-sec="[Final]" title="Insertar sección Final/Outro"><i data-lucide="flag"></i> +Final</button>
-              <button type="button" class="btn-chip-section" data-sec="[Overlay]" title="Insertar sección Overlay / Lower Third (Línea 1 = Título, Línea 2 = Subtítulo)"><i data-lucide="user"></i> +Overlay</button>
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; margin-bottom: 4px;">
-              <label style="margin: 0;">Contenido de Diapositivas (selecciona texto para borrar o usa la vista de control debajo):</label>
-              <button type="button" id="btn-paste-clipboard" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7); color: #fff; border: none; padding: 4px 10px; border-radius: 4px; font-size: 0.73rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;" title="Pegar automáticamente el texto copiado en el portapapeles">
-                <i data-lucide="clipboard-paste"></i> Pegar Portapapeles
-              </button>
-            </div>
-            <textarea id="input-show-text" placeholder="[Intro]&#10;Línea instrumental&#10;&#10;[Verso 1]&#10;Línea uno del canto&#10;Línea dos del canto&#10;&#10;[Coro]&#10;Línea del coro 1&#10;Línea del coro 2"></textarea>
-
-            <!-- Panel Visual de Control de Edición: Qué se mantiene y Qué se borra -->
-            <div id="song-edit-diff-panel" class="song-edit-diff-panel">
-              <div class="song-edit-diff-header">
-                <span class="diff-header-title"><i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 4px;"></i> VISTA DE CONTROL DE EDICIÓN (QUÉ QUEDA Y QUÉ SE BORRA)</span>
-                <div class="diff-stats-badges">
-                  <span id="badge-diff-kept" class="diff-badge-kept">✓ 0 líneas activas</span>
-                  <span id="badge-diff-deleted" class="diff-badge-deleted" style="display: none;"><i data-lucide="trash-2" style="width: 11px; height: 11px;"></i> 0 borradas</span>
-                </div>
-              </div>
-              <div id="song-edit-diff-list" class="song-edit-diff-list">
-                <div class="diff-empty-hint">Escribe o edita la letra arriba para ver en tiempo real qué líneas quedan activas (verde) y cuáles se están borrando (rojo tachado).</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Vista 2: Buscador Web de Letras -->
-          <div id="view-create-search" class="create-mode-view" style="display: none;">
-            <label>Buscar Canción por Nombre, Autor o Frase:</label>
-            <div style="display: flex; gap: 8px; margin-top: 4px;">
-              <input type="text" id="input-song-search-query" placeholder="Ej: 'Cuan Grande es Dios', 'Way Maker', 'Marco Barrientos'..." style="flex: 1;" />
-              <button type="button" id="btn-song-search-submit" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-magenta), #db2777); white-space: nowrap;"><i data-lucide="search"></i> Buscar</button>
-            </div>
-
-            <div style="margin-top: 12px; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Resultados Encontrados:</div>
-            
-            <div id="song-search-results-list" style="margin-top: 6px; max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; background: var(--bg-darkest);">
-              <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 0.78rem;">
-                <i data-lucide="search" class="icon-pink" style="width: 14px; height: 14px; margin-right: 4px;"></i> Ingresa el nombre o autor de la canción y presiona <strong>Buscar</strong> para obtener coincidencias con nombre, autor y fuente web.
-              </div>
-            </div>
-          </div>
-
-        </div>
-        <div class="modal-footer">
-          <button type="button" id="btn-cancel-show" class="btn-modal-cancel">Cancelar</button>
-          <button type="button" id="btn-save-show" class="btn-modal-save"><i data-lucide="save"></i> Guardar y Proyectar</button>
-        </div>
+  <!-- Modal para Crear / Editar / Buscar Texto o Canción -->
+  <div id="modal-create-show" class="modal-overlay">
+    <div class="modal-card" style="max-width: 780px; width: 92vw;">
+      <div class="modal-header">
+        <h3 id="modal-show-header-title"><i data-lucide="music" class="icon-pink"
+            style="width: 18px; height: 18px; margin-right: 6px;"></i> Agregar Nueva Canción o Presentación</h3>
+        <button id="btn-close-modal" class="modal-close-btn">&times;</button>
       </div>
-    </div>
+      <div class="modal-body" style="max-height: 78vh; overflow-y: auto;">
 
-    <!-- Modal para Cargar Fondo / Video asignando Carpeta Virtual -->
-    <div id="modal-upload-media" class="modal-overlay">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3><i data-lucide="film" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Cargar Fondo de Video / Imagen</h3>
-          <button id="btn-close-media-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body">
-          <label>Seleccionar Archivo de Video/Imagen:</label>
-          <div style="display: flex; gap: 8px;">
-            <button id="btn-select-media-file" class="btn-output" style="background: var(--accent-cyan); color: white; border: none; font-weight: 700;"><i data-lucide="folder-open"></i> Explorar Archivo...</button>
-            <span id="selected-media-filename" style="font-size: 0.75rem; color: var(--text-muted); align-self: center;">Ningún archivo seleccionado</span>
-          </div>
-
-          <label style="margin-top: 12px;">Nombre del Recurso:</label>
-          <input type="text" id="input-media-name" placeholder="Ej: 'Fondo Animado Anuncios'" />
-          <input type="text" id="input-media-url" placeholder="URL directa o ruta del archivo" style="margin-top: 6px;" />
-
-          <label style="margin-top: 12px;">Asignar a Carpeta Virtual:</label>
-          <select id="select-media-folder">
-            <!-- Dynamically populated options -->
-          </select>
-
-          <label style="margin-top: 10px;">o Crear una Nueva Carpeta Virtual:</label>
-          <input type="text" id="input-new-folder-name" placeholder="Ej: 'Anuncios', 'Rápidos', 'Estribos'..." />
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-media" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-save-media" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="film"></i> Guardar y Asignar</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal para Cargar Biblia desde Catálogo Online, URL o Archivo JSON -->
-    <div id="modal-load-bible" class="modal-overlay">
-      <div class="modal-card" style="max-width: 620px;">
-        <div class="modal-header">
-          <h3><i data-lucide="book-open" class="icon-blue" style="width: 18px; height: 18px; margin-right: 6px;"></i> Instalar Biblias Disponibles</h3>
-          <button id="btn-close-load-bible-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body" style="max-height: 74vh; overflow-y: auto;">
-          <!-- Catálogo de Biblias No Instaladas -->
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
-            <div id="bible-catalog-lang-filters" style="display: flex; gap: 4px; flex-wrap: wrap;">
-              <button type="button" class="btn-bible-lang-filter active" data-lang="ALL" style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--color-brand-orange); background: var(--color-brand-orange); color: #FFFFFF; cursor: pointer;">Todas</button>
-              <button type="button" class="btn-bible-lang-filter" data-lang="ES" style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">Español</button>
-              <button type="button" class="btn-bible-lang-filter" data-lang="EN" style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">English</button>
-              <button type="button" class="btn-bible-lang-filter" data-lang="PT" style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">Português</button>
-            </div>
-            <input type="text" id="input-bible-catalog-search" placeholder="Buscar versión (ej: RVR, NVI, KJV)..." style="flex: 1; min-width: 180px; height: 34px; font-size: 0.78rem;" />
-          </div>
-
-          <div id="bible-catalog-list" style="max-height: 260px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background: var(--color-brand-navy-dark); padding: 6px; display: flex; flex-direction: column; gap: 6px;">
-            <div style="padding: 16px; text-align: center; font-size: 0.76rem; color: var(--text-muted);">Cargando catálogo de biblias disponibles...</div>
-          </div>
-
-          <div style="margin: 14px 0 8px 0; text-align: center; font-size: 0.7rem; color: var(--text-muted); position: relative;">
-            <span style="background: var(--color-brand-navy); padding: 0 8px; position: relative; z-index: 1;">O CARGAR DESDE URL PERSONALIZADA / ARCHIVO (.JSON)</span>
-            <div style="position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: var(--border-color); z-index: 0;"></div>
-          </div>
-
-          <label style="font-size: 0.76rem;">URL de la Biblia en formato JSON (opcional):</label>
-          <input type="text" id="input-bible-url" placeholder="https://mrk214.github.io/snapshots/es___spa___spa/RVR1960_vid_149.json" value="" />
-
-          <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
-            <button id="btn-select-bible-file" class="btn-modal-save" style="background: var(--bg-card) !important; border: 1px solid var(--border-color) !important; color: #fff; font-size: 0.75rem;">
-              <i data-lucide="folder"></i> Elegir archivo JSON...
-            </button>
-            <span id="label-selected-bible-file" style="font-size: 0.72rem; color: var(--text-muted);">Ningún archivo seleccionado</span>
-            <input type="file" id="input-bible-file" accept=".json" style="display: none;" />
-          </div>
-
-          <div id="bible-load-status" style="margin-top: 12px; font-size: 0.76rem; font-weight: 700; color: var(--color-brand-amber); display: none;"></div>
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-load-bible" class="btn-modal-cancel">Cerrar</button>
-          <button id="btn-submit-load-bible" class="btn-modal-save">
-            <i data-lucide="zap"></i> Cargar URL / Archivo
+        <!-- Selector de Modo: Crear de 0 vs Buscar Web vs Pegar Portapapeles -->
+        <div class="modal-mode-tabs"
+          style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+          <button type="button" id="tab-create-manual" class="modal-mode-tab active"
+            style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card); color: #fff; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <i data-lucide="pencil"></i>
+            <span>Crear Manual</span>
+          </button>
+          <button type="button" id="tab-create-clipboard" class="modal-mode-tab"
+            style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <i data-lucide="clipboard-paste"></i>
+            <span>Pegar Portapapeles</span>
+          </button>
+          <button type="button" id="tab-create-search" class="modal-mode-tab"
+            style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <i data-lucide="search"></i>
+            <span>Buscar en la Web</span>
           </button>
         </div>
-      </div>
-    </div>
 
-    <!-- Modal para Agregar Nuevo Evento en Calendario -->
-    <div id="modal-create-event" class="modal-overlay">
-      <div class="modal-card" style="max-width: 480px;">
-        <div class="modal-header">
-          <h3><i data-lucide="calendar" class="icon-pink" style="width: 18px; height: 18px; margin-right: 6px;"></i> Agregar Evento al Calendario</h3>
-          <button id="btn-close-event-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body">
-          <label>Título del Evento:</label>
-          <input type="text" id="input-event-title" placeholder="Ej: 'Servicio Dominical de Alabanza' o 'Ensayo General'" />
+        <!-- Vista 1: Formulario Manual (Crear desde 0) -->
+        <div id="view-create-manual" class="create-mode-view">
+          <label>Título de la Canción o Presentación:</label>
+          <input type="text" id="input-show-title" placeholder="Ej: 'Cuán Grande Es Dios' o 'Sermón de Fe'" />
+
+          <label style="margin-top: 10px;">Categoría:</label>
+          <select id="input-show-category">
+            <option value="Alabanza">Alabanza</option>
+            <option value="Adoración">Adoración</option>
+            <option value="Sermón">Sermón / Predicación</option>
+            <option value="Lectura">Lectura Bíblica</option>
+            <option value="Anuncio">Anuncios / Avisos</option>
+            <option value="Overlays Stream">Overlays Stream / Lower Thirds</option>
+          </select>
 
           <div style="display: flex; gap: 10px; margin-top: 10px;">
             <div style="flex: 1;">
-              <label>Fecha:</label>
-              <input type="date" id="input-event-date" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;" />
+              <label>Plantilla de Estilo / Template:</label>
+              <select id="input-show-template"
+                style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
+                <!-- Dynamically populated -->
+              </select>
             </div>
             <div style="flex: 1;">
-              <label>Hora:</label>
-              <input type="time" id="input-event-time" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;" />
-            </div>
-          </div>
-
-          <label style="margin-top: 10px;">Categoría / Etiqueta:</label>
-          <select id="input-event-category" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
-            <option value="Servicio Domingo">Servicio Domingo</option>
-            <option value="Ensayo Alabanza">Ensayo de Alabanza</option>
-            <option value="Reunión Jóvenes">Reunión de Jóvenes</option>
-            <option value="Conferencia">Conferencia / Especial</option>
-            <option value="Reunión Oración">Reunión de Oración</option>
-          </select>
-
-          <label style="margin-top: 10px;">Notas / Descripción del Evento:</label>
-          <textarea id="input-event-notes" placeholder="Ej: 'Dirección a cargo del Pastor Alejandro. Lista de cantos: Cuan Grande es Dios, La Bondad de Dios.'"></textarea>
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-event" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-save-event" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="calendar"></i> Guardar Evento</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal para Crear Nueva Carpeta Virtual o Vincular Carpeta Física -->
-    <div id="modal-create-folder" class="modal-overlay">
-      <div class="modal-card" style="max-width: 450px;">
-        <div class="modal-header">
-          <h3><i data-lucide="folder" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Agregar Carpeta de Medios</h3>
-          <button id="btn-close-create-folder-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body">
-          <label>1. Crear Carpeta Virtual (En Biblioteca):</label>
-          <input type="text" id="input-virtual-folder-name" placeholder="Ej: Anuncios, Rápidos, Estribos, Fondos..." />
-
-          <div style="margin: 14px 0 8px 0; text-align: center; font-size: 0.7rem; color: var(--text-muted); position: relative;">
-            <span style="background: #161b26; padding: 0 8px; position: relative; z-index: 1; font-weight: 700;">O VINCULAR CARPETA FÍSICA DE LA PC (TIEMPO REAL)</span>
-            <div style="position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: var(--border-color); z-index: 0;"></div>
-          </div>
-
-          <button type="button" id="btn-link-physical-folder-modal" class="btn-output" style="width: 100%; justify-content: center; padding: 9px 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.5); color: #34d399; font-weight: 700; font-size: 0.78rem; gap: 6px;">
-            <i data-lucide="hard-drive"></i> Seleccionar Carpeta Física del Disco (Auto-Sync)
-          </button>
-          <span style="font-size: 0.68rem; color: var(--text-muted); margin-top: 2px;">
-            Las carpetas físicas se suman a la misma lista y detectan automáticamente en vivo cuando agregas o quitas videos/imágenes en Windows.
-          </span>
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-create-folder" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-save-virtual-folder-confirm" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="folder-plus"></i> Crear Carpeta Virtual</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal para Crear Nueva Plantilla de Texto -->
-    <div id="modal-create-template" class="modal-overlay">
-      <div class="modal-card" style="max-width: 420px;">
-        <div class="modal-header">
-          <h3><i data-lucide="palette" class="icon-pink" style="width: 18px; height: 18px; margin-right: 6px;"></i> Crear Nueva Plantilla de Texto</h3>
-          <button id="btn-close-create-template-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body">
-          <label>Nombre de la Plantilla:</label>
-          <input type="text" id="input-template-name" placeholder="Ej: Estilo Neon, Sermón Moderno..." />
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-create-template" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-save-template-confirm" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="palette"></i> Crear Plantilla</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal para Editar Diapositiva (Slide Card) -->
-    <div id="modal-edit-slide" class="modal-overlay">
-      <div class="modal-card" style="max-width: 500px;">
-        <div class="modal-header">
-          <h3><i data-lucide="pencil" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Editar Diapositiva</h3>
-          <button id="btn-close-edit-slide-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body">
-          <label id="lbl-edit-slide-target" style="font-weight: 700; color: var(--accent-cyan); font-size: 0.85rem; margin-bottom: 6px; display: block;">Sección / Filmina</label>
-          <div style="margin-bottom: 10px;">
-            <label style="font-weight: 700; font-size: 0.8rem; color: #cbd5e1; display: block; margin-bottom: 4px;">Sección de la Canción:</label>
-            <select id="input-edit-slide-section" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none; font-size: 0.85rem;">
-              <option value="badge-intro|Intro">Intro</option>
-              <option value="badge-verse|Verso">Verso / Estrofa</option>
-              <option value="badge-prechorus|Pre-Coro">Pre-Coro</option>
-              <option value="badge-chorus|Coro">Coro</option>
-              <option value="badge-bridge|Puente">Puente</option>
-              <option value="badge-instrumental|Instrumental">Instrumental</option>
-              <option value="badge-outro|Final">Final / Outro</option>
-              <option value="badge-sermon|Sermón">Sermón / Notas</option>
-              <option value="badge-lowerthird|Overlay">Overlay / Lower Third</option>
-            </select>
-          </div>
-          <label>Contenido del Texto (selecciona para borrar o revisa el comparador debajo):</label>
-          <textarea id="input-edit-slide-text" rows="5" placeholder="Escribe el texto de la diapositiva..." style="width: 100%; font-size: 0.95rem; line-height: 1.4; padding: 10px; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; border-radius: 6px; outline: none; resize: vertical; margin-bottom: 8px;"></textarea>
-          
-          <!-- Vista previa en vivo de qué se borra y qué queda en la diapositiva -->
-          <div id="slide-edit-diff-preview" class="slide-edit-diff-preview"></div>
-          
-          <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-top: 5px;">
-            <label style="font-weight: 700; font-size: 0.8rem; color: #cbd5e1; display: block; margin-bottom: 6px;">Alcance de la modificación:</label>
-            <div style="display: flex; gap: 15px; align-items: center;">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 0.82rem; cursor: pointer; color: #fff;">
-                <input type="radio" name="edit-slide-scope" value="base" checked style="accent-color: var(--accent-cyan);">
-                <span><i data-lucide="save"></i> En Base (Guardar permanente)</span>
-              </label>
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 0.82rem; cursor: pointer; color: #fff;">
-                <input type="radio" name="edit-slide-scope" value="temp" style="accent-color: var(--accent-cyan);">
-                <span><i data-lucide="zap"></i> Temporal (Solo pantalla en vivo)</span>
-              </label>
-            </div>
-            <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 6px;">
-              • <strong>En Base:</strong> Actualiza la diapositiva en la presentación y guarda el cambio permanentemente.<br/>
-              • <strong>Temporal:</strong> Proyecta el nuevo texto en vivo inmediatamente sin alterar la plantilla guardada.
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-edit-slide" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-save-edit-slide-confirm" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="save"></i> Aplicar Cambios</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal para Re-dividir Filminas de Presentación -->
-    <div id="modal-reflow-deck" class="modal-overlay">
-      <div class="modal-card" style="max-width: 440px;">
-        <div class="modal-header">
-          <h3><i data-lucide="scissors" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Re-dividir Filminas de la Presentación</h3>
-          <button id="btn-close-reflow-modal" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body">
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">
-            Ajusta el número máximo de renglones por filmina para la presentación activa. Si hay filminas con más renglones de los indicados, los renglones sobrantes se enviarán automáticamente a nuevas filminas.
-          </p>
-          <label>Renglones por Filmina:</label>
-          <select id="input-reflow-lines" style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 8px 10px; border-radius: 6px; width: 100%; outline: none; margin-bottom: 10px;">
-            <option value="1">1 Renglón por filmina</option>
-            <option value="2" selected>2 Renglones por filmina (Recomendado)</option>
-            <option value="3">3 Renglones por filmina</option>
-            <option value="4">4 Renglones por filmina</option>
-          </select>
-        </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-reflow" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-confirm-reflow" class="btn-modal-save" style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="scissors"></i> Aplicar División</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal para Importar Presentación (PowerPoint / Impress / PDF) -->
-    <div id="modal-import-presentation" class="modal-overlay">
-      <div class="modal-card" style="max-width: 560px;">
-        <div class="modal-header">
-          <h3><i data-lucide="presentation" class="icon-gold" style="width: 18px; height: 18px; margin-right: 6px;"></i> Importar Presentación (PowerPoint / PDF)</h3>
-          <button id="btn-close-import-presentation" class="modal-close-btn">&times;</button>
-        </div>
-        <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
-          <p style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.4;">
-            Carga archivos <strong>.pptx, .ppt, .ppsx, .odp o .pdf</strong>. El programa convierte cada diapositiva en alta definición (1080p) para proyectarla directamente con transiciones en vivo y notas del orador en Stage Display.
-          </p>
-
-          <!-- Estado de motores detectados -->
-          <div id="presentation-engines-bar" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.72rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 6px 10px; border-radius: 6px;">
-            <span style="color: var(--text-muted); font-weight: 700;">Motores:</span>
-            <span id="badge-engine-ppt" class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">PowerPoint: verificando...</span>
-            <span id="badge-engine-pdf" class="badge" style="background: rgba(16, 185, 129, 0.18); color: #34d399;">PDF Integrado: Listo ✓</span>
-          </div>
-
-          <!-- Zona de selección / Drag & Drop -->
-          <input type="file" id="input-presentation-file-fallback" accept=".pptx,.ppt,.pps,.ppsx,.pptm,.potx,.odp,.pdf,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation" style="display: none;" />
-          <div id="presentation-dropzone" style="border: 2px dashed rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.06); border-radius: 10px; padding: 18px 16px; text-align: center; cursor: pointer; transition: all 0.2s ease;">
-            <div style="margin-bottom: 6px;"><i data-lucide="folder-open" class="icon-gold" style="width: 32px; height: 32px;"></i></div>
-            <div id="lbl-presentation-selected-file" style="font-size: 0.86rem; font-weight: 700; color: #f8fafc;">
-              Haz clic para elegir tu archivo .PPTX / .PPT / .PDF o arrástralo aquí
-            </div>
-            <div id="lbl-presentation-selected-path" style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px; word-break: break-all;">
-              Soporta diseños personalizados, tipografías incrustadas, gráficos e imágenes
-            </div>
-          </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 165px; gap: 10px;">
-            <div>
-              <label>Título de la Presentación:</label>
-              <input type="text" id="input-presentation-title" placeholder="Ej. Mensaje Dominical - Parte 1" />
-            </div>
-            <div>
-              <label>Categoría:</label>
-              <select id="input-presentation-category">
-                <option value="Presentación" selected>Presentación</option>
-                <option value="Predicación">Predicación</option>
-                <option value="Anuncios">Anuncios</option>
-                <option value="Alabanza">Alabanza</option>
-                <option value="Enseñanza">Enseñanza</option>
+              <label>Modo de División de Filminas:</label>
+              <select id="input-show-split-mode"
+                style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
+                <option value="paragraph">Por Párrafos / Estrofas</option>
+                <option value="fixed">Por Número Fijo de Renglones</option>
+                <option value="lines">Por Cada Línea (1 renglón por filmina)</option>
               </select>
             </div>
           </div>
 
-          <div>
-            <label>Modo de Proyección:</label>
-            <select id="input-presentation-mode">
-              <option value="slides" selected>Diapositivas Visuales (Diseño original fiel 1:1 - Recomendado)</option>
-              <option value="text">Extraer solo Texto editable (Usar plantillas de la aplicación)</option>
+          <div id="wrapper-show-max-lines" style="margin-top: 10px;">
+            <label>Máximo de Renglones por Filmina:</label>
+            <select id="input-show-max-lines"
+              style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
+              <option value="0">Según Plantilla seleccionada o Párrafo</option>
+              <option value="1">1 Renglón por filmina</option>
+              <option value="2" selected>2 Renglones por filmina</option>
+              <option value="3">3 Renglones por filmina</option>
+              <option value="4">4 Renglones por filmina</option>
+              <option value="6">6 Renglones por filmina</option>
             </select>
           </div>
 
-          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.78rem; color: #cbd5e1; margin: 0;">
-            <input type="checkbox" id="check-presentation-include-hidden" style="width: auto; margin: 0;" />
-            <span>Incluir diapositivas marcadas como ocultas en PowerPoint</span>
-          </label>
+          <div class="section-quick-chips"
+            style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; margin-bottom: 6px; align-items: center;">
+            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">Etiquetas de Sección:</span>
+            <button type="button" class="btn-chip-section" data-sec="[Intro]" title="Insertar sección Intro"><i
+                data-lucide="music"></i> +Intro</button>
+            <button type="button" class="btn-chip-section" data-sec="[Verso 1]" title="Insertar sección Verso"><i
+                data-lucide="book-open"></i> +Verso</button>
+            <button type="button" class="btn-chip-section" data-sec="[Pre-Coro]" title="Insertar sección Pre-Coro"><i
+                data-lucide="zap"></i> +Pre-Coro</button>
+            <button type="button" class="btn-chip-section" data-sec="[Coro]" title="Insertar sección Coro"><i
+                data-lucide="flame"></i> +Coro</button>
+            <button type="button" class="btn-chip-section" data-sec="[Puente]" title="Insertar sección Puente"><i
+                data-lucide="git-commit"></i> +Puente</button>
+            <button type="button" class="btn-chip-section" data-sec="[Instrumental]"
+              title="Insertar sección Instrumental"><i data-lucide="headphones"></i> +Instrumental</button>
+            <button type="button" class="btn-chip-section" data-sec="[Final]" title="Insertar sección Final/Outro"><i
+                data-lucide="flag"></i> +Final</button>
+            <button type="button" class="btn-chip-section" data-sec="[Overlay]"
+              title="Insertar sección Overlay / Lower Third (Línea 1 = Título, Línea 2 = Subtítulo)"><i
+                data-lucide="user"></i> +Overlay</button>
+          </div>
 
-          <!-- Barra de Progreso durante la conversión -->
-          <div id="presentation-import-progress-box" style="display: none; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 10px 12px; flex-direction: column; gap: 6px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem;">
-              <span id="lbl-presentation-progress-msg" style="color: #38bdf8; font-weight: 700;">Convirtiendo diapositivas...</span>
-              <span id="lbl-presentation-progress-pct" style="color: #cbd5e1; font-weight: 800;">0%</span>
+          <div
+            style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; margin-bottom: 4px;">
+            <label style="margin: 0;">Contenido de Diapositivas (selecciona texto para borrar o usa la vista de control
+              debajo):</label>
+            <button type="button" id="btn-paste-clipboard"
+              style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7); color: #fff; border: none; padding: 4px 10px; border-radius: 4px; font-size: 0.73rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;"
+              title="Pegar automáticamente el texto copiado en el portapapeles">
+              <i data-lucide="clipboard-paste"></i> Pegar Portapapeles
+            </button>
+          </div>
+          <textarea id="input-show-text"
+            placeholder="[Intro]&#10;Línea instrumental&#10;&#10;[Verso 1]&#10;Línea uno del canto&#10;Línea dos del canto&#10;&#10;[Coro]&#10;Línea del coro 1&#10;Línea del coro 2"></textarea>
+
+          <!-- Panel Visual de Control de Edición: Qué se mantiene y Qué se borra -->
+          <div id="song-edit-diff-panel" class="song-edit-diff-panel">
+            <div class="song-edit-diff-header">
+              <span class="diff-header-title"><i data-lucide="eye"
+                  style="width: 14px; height: 14px; margin-right: 4px;"></i> VISTA DE CONTROL DE EDICIÓN (QUÉ QUEDA Y
+                QUÉ SE BORRA)</span>
+              <div class="diff-stats-badges">
+                <span id="badge-diff-kept" class="diff-badge-kept">✓ 0 líneas activas</span>
+                <span id="badge-diff-deleted" class="diff-badge-deleted" style="display: none;"><i data-lucide="trash-2"
+                    style="width: 11px; height: 11px;"></i> 0 borradas</span>
+              </div>
             </div>
-            <div style="width: 100%; height: 7px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden;">
-              <div id="bar-presentation-progress-fill" style="width: 12%; height: 100%; background: linear-gradient(90deg, #f59e0b, #38bdf8); transition: width 0.2s ease;"></div>
+            <div id="song-edit-diff-list" class="song-edit-diff-list">
+              <div class="diff-empty-hint">Escribe o edita la letra arriba para ver en tiempo real qué líneas quedan
+                activas (verde) y cuáles se están borrando (rojo tachado).</div>
             </div>
           </div>
         </div>
-        <div class="modal-footer">
-          <button id="btn-cancel-import-presentation" class="btn-modal-cancel">Cancelar</button>
-          <button id="btn-confirm-import-presentation" class="btn-modal-save" style="background: linear-gradient(135deg, #f59e0b, #ea580c);"><i data-lucide="presentation"></i> Importar y Cargar</button>
+
+        <!-- Vista 2: Buscador Web de Letras -->
+        <div id="view-create-search" class="create-mode-view" style="display: none;">
+          <label>Buscar Canción por Nombre, Autor o Frase:</label>
+          <div style="display: flex; gap: 8px; margin-top: 4px;">
+            <input type="text" id="input-song-search-query"
+              placeholder="Ej: 'Cuan Grande es Dios', 'Way Maker', 'Marco Barrientos'..." style="flex: 1;" />
+            <button type="button" id="btn-song-search-submit" class="btn-modal-save"
+              style="background: linear-gradient(135deg, var(--accent-magenta), #db2777); white-space: nowrap;"><i
+                data-lucide="search"></i> Buscar</button>
+          </div>
+
+          <div
+            style="margin-top: 12px; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
+            Resultados Encontrados:</div>
+
+          <div id="song-search-results-list"
+            style="margin-top: 6px; max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; background: var(--bg-darkest);">
+            <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 0.78rem;">
+              <i data-lucide="search" class="icon-pink" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+              Ingresa el nombre o autor de la canción y presiona <strong>Buscar</strong> para obtener coincidencias con
+              nombre, autor y fuente web.
+            </div>
+          </div>
         </div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-show" class="btn-modal-cancel">Cancelar</button>
+        <button type="button" id="btn-save-show" class="btn-modal-save"><i data-lucide="save"></i> Guardar y
+          Proyectar</button>
       </div>
     </div>
+  </div>
+
+  <!-- Modal para Cargar Fondo / Video asignando Carpeta Virtual -->
+  <div id="modal-upload-media" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3><i data-lucide="film" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Cargar
+          Fondo de Video / Imagen</h3>
+        <button id="btn-close-media-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label>Seleccionar Archivo de Video/Imagen:</label>
+        <div style="display: flex; gap: 8px;">
+          <button id="btn-select-media-file" class="btn-output"
+            style="background: var(--accent-cyan); color: white; border: none; font-weight: 700;"><i
+              data-lucide="folder-open"></i> Explorar Archivo...</button>
+          <span id="selected-media-filename"
+            style="font-size: 0.75rem; color: var(--text-muted); align-self: center;">Ningún archivo seleccionado</span>
+        </div>
+
+        <label style="margin-top: 12px;">Nombre del Recurso:</label>
+        <input type="text" id="input-media-name" placeholder="Ej: 'Fondo Animado Anuncios'" />
+        <input type="text" id="input-media-url" placeholder="URL directa o ruta del archivo" style="margin-top: 6px;" />
+
+        <label style="margin-top: 12px;">Asignar a Carpeta Virtual:</label>
+        <select id="select-media-folder">
+          <!-- Dynamically populated options -->
+        </select>
+
+        <label style="margin-top: 10px;">o Crear una Nueva Carpeta Virtual:</label>
+        <input type="text" id="input-new-folder-name" placeholder="Ej: 'Anuncios', 'Rápidos', 'Estribos'..." />
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-media" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-save-media" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="film"></i> Guardar y
+          Asignar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Cargar Biblia desde Catálogo Online, URL o Archivo JSON -->
+  <div id="modal-load-bible" class="modal-overlay">
+    <div class="modal-card" style="max-width: 620px;">
+      <div class="modal-header">
+        <h3><i data-lucide="book-open" class="icon-blue" style="width: 18px; height: 18px; margin-right: 6px;"></i>
+          Instalar Biblias Disponibles</h3>
+        <button id="btn-close-load-bible-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" style="max-height: 74vh; overflow-y: auto;">
+        <!-- Catálogo de Biblias No Instaladas -->
+        <div
+          style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+          <div id="bible-catalog-lang-filters" style="display: flex; gap: 4px; flex-wrap: wrap;">
+            <button type="button" class="btn-bible-lang-filter active" data-lang="ALL"
+              style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--color-brand-orange); background: var(--color-brand-orange); color: #FFFFFF; cursor: pointer;">Todas</button>
+            <button type="button" class="btn-bible-lang-filter" data-lang="ES"
+              style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">Español</button>
+            <button type="button" class="btn-bible-lang-filter" data-lang="EN"
+              style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">English</button>
+            <button type="button" class="btn-bible-lang-filter" data-lang="PT"
+              style="padding: 4px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer;">Português</button>
+          </div>
+          <input type="text" id="input-bible-catalog-search" placeholder="Buscar versión (ej: RVR, NVI, KJV)..."
+            style="flex: 1; min-width: 180px; height: 34px; font-size: 0.78rem;" />
+        </div>
+
+        <div id="bible-catalog-list"
+          style="max-height: 260px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background: var(--color-brand-navy-dark); padding: 6px; display: flex; flex-direction: column; gap: 6px;">
+          <div style="padding: 16px; text-align: center; font-size: 0.76rem; color: var(--text-muted);">Cargando
+            catálogo de biblias disponibles...</div>
+        </div>
+
+        <div
+          style="margin: 14px 0 8px 0; text-align: center; font-size: 0.7rem; color: var(--text-muted); position: relative;">
+          <span style="background: var(--color-brand-navy); padding: 0 8px; position: relative; z-index: 1;">O CARGAR
+            DESDE URL PERSONALIZADA / ARCHIVO (.JSON)</span>
+          <div
+            style="position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: var(--border-color); z-index: 0;">
+          </div>
+        </div>
+
+        <label style="font-size: 0.76rem;">URL de la Biblia en formato JSON (opcional):</label>
+        <input type="text" id="input-bible-url"
+          placeholder="https://mrk214.github.io/snapshots/es___spa___spa/RVR1960_vid_149.json" value="" />
+
+        <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
+          <button id="btn-select-bible-file" class="btn-modal-save"
+            style="background: var(--bg-card) !important; border: 1px solid var(--border-color) !important; color: #fff; font-size: 0.75rem;">
+            <i data-lucide="folder"></i> Elegir archivo JSON...
+          </button>
+          <span id="label-selected-bible-file" style="font-size: 0.72rem; color: var(--text-muted);">Ningún archivo
+            seleccionado</span>
+          <input type="file" id="input-bible-file" accept=".json" style="display: none;" />
+        </div>
+
+        <div id="bible-load-status"
+          style="margin-top: 12px; font-size: 0.76rem; font-weight: 700; color: var(--color-brand-amber); display: none;">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-load-bible" class="btn-modal-cancel">Cerrar</button>
+        <button id="btn-submit-load-bible" class="btn-modal-save">
+          <i data-lucide="zap"></i> Cargar URL / Archivo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Agregar Nuevo Evento en Calendario -->
+  <div id="modal-create-event" class="modal-overlay">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3><i data-lucide="calendar" class="icon-pink" style="width: 18px; height: 18px; margin-right: 6px;"></i>
+          Agregar Evento al Calendario</h3>
+        <button id="btn-close-event-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label>Título del Evento:</label>
+        <input type="text" id="input-event-title"
+          placeholder="Ej: 'Servicio Dominical de Alabanza' o 'Ensayo General'" />
+
+        <div style="display: flex; gap: 10px; margin-top: 10px;">
+          <div style="flex: 1;">
+            <label>Fecha:</label>
+            <input type="date" id="input-event-date"
+              style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;" />
+          </div>
+          <div style="flex: 1;">
+            <label>Hora:</label>
+            <input type="time" id="input-event-time"
+              style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;" />
+          </div>
+        </div>
+
+        <label style="margin-top: 10px;">Categoría / Etiqueta:</label>
+        <select id="input-event-category"
+          style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none;">
+          <option value="Servicio Domingo">Servicio Domingo</option>
+          <option value="Ensayo Alabanza">Ensayo de Alabanza</option>
+          <option value="Reunión Jóvenes">Reunión de Jóvenes</option>
+          <option value="Conferencia">Conferencia / Especial</option>
+          <option value="Reunión Oración">Reunión de Oración</option>
+        </select>
+
+        <label style="margin-top: 10px;">Notas / Descripción del Evento:</label>
+        <textarea id="input-event-notes"
+          placeholder="Ej: 'Dirección a cargo del Pastor Alejandro. Lista de cantos: Cuan Grande es Dios, La Bondad de Dios.'"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-event" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-save-event" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="calendar"></i>
+          Guardar Evento</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Crear Nueva Carpeta Virtual o Vincular Carpeta Física -->
+  <div id="modal-create-folder" class="modal-overlay">
+    <div class="modal-card" style="max-width: 450px;">
+      <div class="modal-header">
+        <h3><i data-lucide="folder" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Agregar
+          Carpeta de Medios</h3>
+        <button id="btn-close-create-folder-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label>1. Crear Carpeta Virtual (En Biblioteca):</label>
+        <input type="text" id="input-virtual-folder-name" placeholder="Ej: Anuncios, Rápidos, Estribos, Fondos..." />
+
+        <div
+          style="margin: 14px 0 8px 0; text-align: center; font-size: 0.7rem; color: var(--text-muted); position: relative;">
+          <span style="background: #161b26; padding: 0 8px; position: relative; z-index: 1; font-weight: 700;">O
+            VINCULAR CARPETA FÍSICA DE LA PC (TIEMPO REAL)</span>
+          <div
+            style="position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: var(--border-color); z-index: 0;">
+          </div>
+        </div>
+
+        <button type="button" id="btn-link-physical-folder-modal" class="btn-output"
+          style="width: 100%; justify-content: center; padding: 9px 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.5); color: #34d399; font-weight: 700; font-size: 0.78rem; gap: 6px;">
+          <i data-lucide="hard-drive"></i> Seleccionar Carpeta Física del Disco (Auto-Sync)
+        </button>
+        <span style="font-size: 0.68rem; color: var(--text-muted); margin-top: 2px;">
+          Las carpetas físicas se suman a la misma lista y detectan automáticamente en vivo cuando agregas o quitas
+          videos/imágenes en Windows.
+        </span>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-create-folder" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-save-virtual-folder-confirm" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="folder-plus"></i>
+          Crear Carpeta Virtual</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Crear Nueva Plantilla de Texto -->
+  <div id="modal-create-template" class="modal-overlay">
+    <div class="modal-card" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3><i data-lucide="palette" class="icon-pink" style="width: 18px; height: 18px; margin-right: 6px;"></i> Crear
+          Nueva Plantilla de Texto</h3>
+        <button id="btn-close-create-template-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label>Nombre de la Plantilla:</label>
+        <input type="text" id="input-template-name" placeholder="Ej: Estilo Neon, Sermón Moderno..." />
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-create-template" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-save-template-confirm" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="palette"></i> Crear
+          Plantilla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Editar Diapositiva (Slide Card) -->
+  <div id="modal-edit-slide" class="modal-overlay">
+    <div class="modal-card" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3><i data-lucide="pencil" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i> Editar
+          Diapositiva</h3>
+        <button id="btn-close-edit-slide-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label id="lbl-edit-slide-target"
+          style="font-weight: 700; color: var(--accent-cyan); font-size: 0.85rem; margin-bottom: 6px; display: block;">Sección
+          / Filmina</label>
+        <div style="margin-bottom: 10px;">
+          <label
+            style="font-weight: 700; font-size: 0.8rem; color: #cbd5e1; display: block; margin-bottom: 4px;">Sección de
+            la Canción:</label>
+          <select id="input-edit-slide-section"
+            style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 6px 10px; border-radius: 6px; width: 100%; outline: none; font-size: 0.85rem;">
+            <option value="badge-intro|Intro">Intro</option>
+            <option value="badge-verse|Verso">Verso / Estrofa</option>
+            <option value="badge-prechorus|Pre-Coro">Pre-Coro</option>
+            <option value="badge-chorus|Coro">Coro</option>
+            <option value="badge-bridge|Puente">Puente</option>
+            <option value="badge-instrumental|Instrumental">Instrumental</option>
+            <option value="badge-outro|Final">Final / Outro</option>
+            <option value="badge-sermon|Sermón">Sermón / Notas</option>
+            <option value="badge-lowerthird|Overlay">Overlay / Lower Third</option>
+          </select>
+        </div>
+        <label>Contenido del Texto (selecciona para borrar o revisa el comparador debajo):</label>
+        <textarea id="input-edit-slide-text" rows="5" placeholder="Escribe el texto de la diapositiva..."
+          style="width: 100%; font-size: 0.95rem; line-height: 1.4; padding: 10px; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; border-radius: 6px; outline: none; resize: vertical; margin-bottom: 8px;"></textarea>
+
+        <!-- Vista previa en vivo de qué se borra y qué queda en la diapositiva -->
+        <div id="slide-edit-diff-preview" class="slide-edit-diff-preview"></div>
+
+        <div
+          style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-top: 5px;">
+          <label
+            style="font-weight: 700; font-size: 0.8rem; color: #cbd5e1; display: block; margin-bottom: 6px;">Alcance de
+            la modificación:</label>
+          <div style="display: flex; gap: 15px; align-items: center;">
+            <label
+              style="display: flex; align-items: center; gap: 6px; font-size: 0.82rem; cursor: pointer; color: #fff;">
+              <input type="radio" name="edit-slide-scope" value="base" checked
+                style="accent-color: var(--accent-cyan);">
+              <span><i data-lucide="save"></i> En Base (Guardar permanente)</span>
+            </label>
+            <label
+              style="display: flex; align-items: center; gap: 6px; font-size: 0.82rem; cursor: pointer; color: #fff;">
+              <input type="radio" name="edit-slide-scope" value="temp" style="accent-color: var(--accent-cyan);">
+              <span><i data-lucide="zap"></i> Temporal (Solo pantalla en vivo)</span>
+            </label>
+          </div>
+          <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 6px;">
+            • <strong>En Base:</strong> Actualiza la diapositiva en la presentación y guarda el cambio
+            permanentemente.<br />
+            • <strong>Temporal:</strong> Proyecta el nuevo texto en vivo inmediatamente sin alterar la plantilla
+            guardada.
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-edit-slide" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-save-edit-slide-confirm" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="save"></i> Aplicar
+          Cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Re-dividir Filminas de Presentación -->
+  <div id="modal-reflow-deck" class="modal-overlay">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3><i data-lucide="scissors" class="icon-cyan" style="width: 18px; height: 18px; margin-right: 6px;"></i>
+          Re-dividir Filminas de la Presentación</h3>
+        <button id="btn-close-reflow-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">
+          Ajusta el número máximo de renglones por filmina para la presentación activa. Si hay filminas con más
+          renglones de los indicados, los renglones sobrantes se enviarán automáticamente a nuevas filminas.
+        </p>
+        <label>Renglones por Filmina:</label>
+        <select id="input-reflow-lines"
+          style="background: var(--bg-darkest); border: 1px solid var(--border-color); color: #fff; padding: 8px 10px; border-radius: 6px; width: 100%; outline: none; margin-bottom: 10px;">
+          <option value="1">1 Renglón por filmina</option>
+          <option value="2" selected>2 Renglones por filmina (Recomendado)</option>
+          <option value="3">3 Renglones por filmina</option>
+          <option value="4">4 Renglones por filmina</option>
+        </select>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-reflow" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-confirm-reflow" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);"><i data-lucide="scissors"></i>
+          Aplicar División</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Importar Presentación (PowerPoint / Impress / PDF) -->
+  <div id="modal-import-presentation" class="modal-overlay">
+    <div class="modal-card" style="max-width: 560px;">
+      <div class="modal-header">
+        <h3><i data-lucide="presentation" class="icon-gold" style="width: 18px; height: 18px; margin-right: 6px;"></i>
+          Importar Presentación (PowerPoint / PDF)</h3>
+        <button id="btn-close-import-presentation" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
+        <p style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.4;">
+          Carga archivos <strong>.pptx, .ppt, .ppsx, .odp o .pdf</strong>. El programa convierte cada diapositiva en
+          alta definición (1080p) para proyectarla directamente con transiciones en vivo y notas del orador en Stage
+          Display.
+        </p>
+
+        <!-- Estado de motores detectados -->
+        <div id="presentation-engines-bar"
+          style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.72rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 6px 10px; border-radius: 6px;">
+          <span style="color: var(--text-muted); font-weight: 700;">Motores:</span>
+          <span id="badge-engine-ppt" class="badge"
+            style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">PowerPoint: verificando...</span>
+          <span id="badge-engine-pdf" class="badge" style="background: rgba(16, 185, 129, 0.18); color: #34d399;">PDF
+            Integrado: Listo ✓</span>
+        </div>
+
+        <!-- Zona de selección / Drag & Drop -->
+        <input type="file" id="input-presentation-file-fallback"
+          accept=".pptx,.ppt,.pps,.ppsx,.pptm,.potx,.odp,.pdf,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          style="display: none;" />
+        <div id="presentation-dropzone"
+          style="border: 2px dashed rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.06); border-radius: 10px; padding: 18px 16px; text-align: center; cursor: pointer; transition: all 0.2s ease;">
+          <div style="margin-bottom: 6px;"><i data-lucide="folder-open" class="icon-gold"
+              style="width: 32px; height: 32px;"></i></div>
+          <div id="lbl-presentation-selected-file" style="font-size: 0.86rem; font-weight: 700; color: #f8fafc;">
+            Haz clic para elegir tu archivo .PPTX / .PPT / .PDF o arrástralo aquí
+          </div>
+          <div id="lbl-presentation-selected-path"
+            style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px; word-break: break-all;">
+            Soporta diseños personalizados, tipografías incrustadas, gráficos e imágenes
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 165px; gap: 10px;">
+          <div>
+            <label>Título de la Presentación:</label>
+            <input type="text" id="input-presentation-title" placeholder="Ej. Mensaje Dominical - Parte 1" />
+          </div>
+          <div>
+            <label>Categoría:</label>
+            <select id="input-presentation-category">
+              <option value="Presentación" selected>Presentación</option>
+              <option value="Predicación">Predicación</option>
+              <option value="Anuncios">Anuncios</option>
+              <option value="Alabanza">Alabanza</option>
+              <option value="Enseñanza">Enseñanza</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label>Modo de Proyección:</label>
+          <select id="input-presentation-mode">
+            <option value="slides" selected>Diapositivas Visuales (Diseño original fiel 1:1 - Recomendado)</option>
+            <option value="text">Extraer solo Texto editable (Usar plantillas de la aplicación)</option>
+          </select>
+        </div>
+
+        <label
+          style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.78rem; color: #cbd5e1; margin: 0;">
+          <input type="checkbox" id="check-presentation-include-hidden" style="width: auto; margin: 0;" />
+          <span>Incluir diapositivas marcadas como ocultas en PowerPoint</span>
+        </label>
+
+        <!-- Barra de Progreso durante la conversión -->
+        <div id="presentation-import-progress-box"
+          style="display: none; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 10px 12px; flex-direction: column; gap: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem;">
+            <span id="lbl-presentation-progress-msg" style="color: #38bdf8; font-weight: 700;">Convirtiendo
+              diapositivas...</span>
+            <span id="lbl-presentation-progress-pct" style="color: #cbd5e1; font-weight: 800;">0%</span>
+          </div>
+          <div
+            style="width: 100%; height: 7px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden;">
+            <div id="bar-presentation-progress-fill"
+              style="width: 12%; height: 100%; background: linear-gradient(90deg, #f59e0b, #38bdf8); transition: width 0.2s ease;">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-import-presentation" class="btn-modal-cancel">Cancelar</button>
+        <button id="btn-confirm-import-presentation" class="btn-modal-save"
+          style="background: linear-gradient(135deg, #f59e0b, #ea580c);"><i data-lucide="presentation"></i> Importar y
+          Cargar</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Contenedor de Notificaciones Toast (Sin bloqueo de foco) -->
   <div id="app-toast-container" class="app-toast-container"></div>
@@ -1904,7 +2250,7 @@
       <span id="ctx-header-title">Opciones de Componente</span>
     </div>
     <div class="context-menu-divider"></div>
-    
+
     <div id="ctx-action-primary" class="context-menu-item">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -1945,6 +2291,14 @@
       <span class="context-menu-shortcut">Alt+Click</span>
     </div>
 
+    <div id="ctx-action-clear-deck-media" class="context-menu-item" style="display: none;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
+        <line x1="2" y1="2" x2="22" y2="22"></line>
+      </svg>
+      <span>Quitar Medio Asignado</span>
+    </div>
+
     <div class="context-menu-divider"></div>
 
     <div id="ctx-item-delete" class="context-menu-item item-danger">
@@ -1965,7 +2319,8 @@
           <span><i data-lucide="tag" class="icon-cyan" style="width: 18px; height: 18px;"></i></span>
           <div>
             <h3 style="margin: 0; font-size: 0.95rem;">Asignar Sección a la Diapositiva</h3>
-            <p id="lbl-section-picker-target" style="font-size: 0.73rem; color: var(--text-muted); margin: 2px 0 0 0;">Filmina actual: Estrofa 1</p>
+            <p id="lbl-section-picker-target" style="font-size: 0.73rem; color: var(--text-muted); margin: 2px 0 0 0;">
+              Filmina actual: Estrofa 1</p>
           </div>
         </div>
         <button id="btn-close-section-picker-modal" class="modal-close-btn">&times;</button>
@@ -1974,7 +2329,8 @@
         <label style="font-weight: 700; font-size: 0.76rem; color: #cbd5e1; display: block; margin-bottom: 6px;">
           Selecciona el tipo de sección:
         </label>
-        <div class="section-picker-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px;">
+        <div class="section-picker-grid"
+          style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px;">
           <button type="button" class="btn-picker-section" data-badge="badge-intro" data-name="Intro">
             <span class="sec-dot" style="background: #0284c7;"></span>
             <i data-lucide="music"></i>
@@ -2022,21 +2378,31 @@
           </button>
         </div>
 
-        <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-bottom: 12px;">
-          <label style="font-weight: 700; font-size: 0.78rem; color: #cbd5e1; display: block; margin-bottom: 4px;">Nombre personalizado o numeración:</label>
+        <div
+          style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-bottom: 12px;">
+          <label
+            style="font-weight: 700; font-size: 0.78rem; color: #cbd5e1; display: block; margin-bottom: 4px;">Nombre
+            personalizado o numeración:</label>
           <div style="display: flex; gap: 8px;">
-            <input type="text" id="input-custom-section-name" placeholder="Ej: Coro 2, Estrofa 3, Solo Saxo..." style="flex: 1; padding: 6px 10px; font-size: 0.85rem; background: var(--bg-darkest); border: 1px solid var(--border-color); border-radius: 6px; color: #fff; outline: none;" />
-            <button type="button" id="btn-apply-custom-section" class="btn-modal-save" style="font-size: 0.8rem; padding: 6px 14px; white-space: nowrap;">Aplicar</button>
+            <input type="text" id="input-custom-section-name" placeholder="Ej: Coro 2, Estrofa 3, Solo Saxo..."
+              style="flex: 1; padding: 6px 10px; font-size: 0.85rem; background: var(--bg-darkest); border: 1px solid var(--border-color); border-radius: 6px; color: #fff; outline: none;" />
+            <button type="button" id="btn-apply-custom-section" class="btn-modal-save"
+              style="font-size: 0.8rem; padding: 6px 14px; white-space: nowrap;">Aplicar</button>
           </div>
         </div>
 
-        <div id="wrapper-section-split-action" style="display: none; background: rgba(14, 165, 233, 0.08); border: 1px dashed var(--accent-cyan); border-radius: 8px; padding: 10px;">
+        <div id="wrapper-section-split-action"
+          style="display: none; background: rgba(14, 165, 233, 0.08); border: 1px dashed var(--accent-cyan); border-radius: 8px; padding: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div>
-              <strong style="font-size: 0.82rem; color: var(--accent-cyan);"><i data-lucide="scissors"></i> Dividir sección a partir de esta filmina</strong>
-              <p style="font-size: 0.72rem; color: #94a3b8; margin: 2px 0 0 0;">Crea una nueva sección independiente a partir de esta diapositiva.</p>
+              <strong style="font-size: 0.82rem; color: var(--accent-cyan);"><i data-lucide="scissors"></i> Dividir
+                sección a partir de esta filmina</strong>
+              <p style="font-size: 0.72rem; color: #94a3b8; margin: 2px 0 0 0;">Crea una nueva sección independiente a
+                partir de esta diapositiva.</p>
             </div>
-            <button type="button" id="btn-split-at-slide" class="btn-output" style="background: var(--accent-cyan); color: #000; font-weight: 700; font-size: 0.75rem; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;">Dividir Aquí</button>
+            <button type="button" id="btn-split-at-slide" class="btn-output"
+              style="background: var(--accent-cyan); color: #000; font-weight: 700; font-size: 0.75rem; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;">Dividir
+              Aquí</button>
           </div>
         </div>
       </div>
@@ -2046,28 +2412,97 @@
     </div>
   </div>
 
-  <!-- Modal de Ajustes de Red Local (Exposición de Pantalla de Audiencia) -->
+  <!-- Modal de Ajustes (Perfil Lite / Pro y Exposición en Red Local) -->
   <div id="modal-obs-resolume-settings" class="modal-overlay">
-    <div class="modal-card" style="max-width: 540px;">
+    <div class="modal-card" style="max-width: 560px;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <i data-lucide="globe" class="icon-cyan" style="width: 18px; height: 18px;"></i>
-          <h3 style="margin: 0; font-size: 0.95rem;">Ajustes — Exposición en Red Local (LAN)</h3>
+          <i data-lucide="settings" class="icon-cyan" style="width: 18px; height: 18px;"></i>
+          <h3 style="margin: 0; font-size: 0.95rem;">Ajustes de CapyWorship</h3>
         </div>
         <button id="btn-close-obs-settings" class="modal-close-btn">&times;</button>
       </div>
       <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
-        <div style="background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <!-- Selector de Perfil: Modo Lite vs Modo Pro -->
+        <div id="settings-app-mode-section" class="settings-mode-section">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+            <strong style="font-size: 0.82rem; color: #f8fafc;">Perfil de Operación</strong>
+            <span id="badge-settings-current-mode" class="badge mode-badge-pill">Modo Pro</span>
+          </div>
+          <p style="font-size: 0.74rem; color: var(--text-muted); margin: 0 0 10px 0; line-height: 1.4;">
+            Tus canciones, biblias, medios y plantillas son 100% compatibles entre ambos modos. Cambiar de perfil
+            reinicia la aplicación para liberar o iniciar servicios del sistema limpiamente.
+          </p>
+          <div class="mode-selector-grid">
+            <button type="button" id="btn-select-mode-lite" class="mode-option-card" data-target-mode="lite">
+              <div class="mode-option-top">
+                <span class="mode-option-title"><i data-lucide="monitor" style="width: 15px; height: 15px;"></i> Modo
+                  Lite</span>
+                <span class="mode-option-tag mode-tag-lite">1 pantalla</span>
+              </div>
+              <p class="mode-option-desc">Letras, Biblias, Fondos y Plantillas. Interfaz simple y liviana sin servidor
+                HTTP ni ventanas secundarias.</p>
+            </button>
+            <button type="button" id="btn-select-mode-pro" class="mode-option-card" data-target-mode="pro">
+              <div class="mode-option-top">
+                <span class="mode-option-title"><i data-lucide="sparkles" style="width: 15px; height: 15px;"></i> Modo
+                  Pro</span>
+                <span class="mode-option-tag mode-tag-pro">Avanzado</span>
+              </div>
+              <p class="mode-option-desc">Multipantalla, Videowall, Stage Display, Combinación Dual, Calendario,
+                transiciones avanzadas y Red Local / OBS.</p>
+            </button>
+          </div>
+        </div>
+
+        <!-- Exposición en Red Local (Solo activo en Modo Pro) -->
+        <div id="settings-lan-section"
+          style="background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
             <strong style="font-size: 0.8rem; color: #f8fafc;">Pantalla de Audiencia Normal en Red Local (LAN)</strong>
-            <span id="badge-lan-audience-status" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; font-size: 0.68rem;">Verificando...</span>
+            <span id="badge-lan-audience-status" class="badge"
+              style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; font-size: 0.68rem;">Verificando...</span>
           </div>
-          <label style="font-size: 0.74rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Abrí esta dirección en cualquier dispositivo conectado a la misma red (celular, tablet, TV o PC):</label>
-          <div style="display: flex; gap: 6px;">
-            <input type="text" id="input-lan-audience-url" readonly value="" placeholder="Detectando dirección de red local..." style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #34d399; padding: 6px 8px; border-radius: 6px;" />
-            <button type="button" id="btn-copy-lan-audience-url" class="btn-output" style="white-space: nowrap;"><i data-lucide="copy"></i> <span>Copiar</span></button>
+
+          <!-- 1. URL Fija por DNS Local (mDNS) -->
+          <div id="lan-audience-mdns-row">
+            <label id="lbl-lan-mdns-hint"
+              style="font-size: 0.74rem; color: #34d399; font-weight: 600; display: block; margin-bottom: 4px;">
+              Enlace Fijo (DNS Local — no cambia aunque cambie la IP):
+            </label>
+            <div style="display: flex; gap: 6px;">
+              <input type="text" id="input-lan-mdns-url" readonly value=""
+                placeholder="http://capyworship.local:3456/audience.html"
+                style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid rgba(16, 185, 129, 0.45); color: #34d399; padding: 6px 8px; border-radius: 6px;" />
+              <button type="button" id="btn-copy-lan-mdns-url" class="btn-output" style="white-space: nowrap;"><i
+                  data-lucide="copy"></i> <span>Copiar</span></button>
+            </div>
           </div>
-          <div id="lan-audience-extra-urls" style="display: none; margin-top: 8px; font-size: 0.72rem; color: var(--text-muted);"></div>
+
+          <!-- 2. URL por IP Dinámica (respaldo) -->
+          <div>
+            <label id="lbl-lan-audience-hint"
+              style="font-size: 0.74rem; color: var(--text-muted); display: block; margin-bottom: 4px;">
+              Enlace por IP Dinámica actual (respaldo para Smart TVs o Android antiguos):
+            </label>
+            <div style="display: flex; gap: 6px;">
+              <input type="text" id="input-lan-audience-url" readonly value=""
+                placeholder="Detectando dirección de red local..."
+                style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #93c5fd; padding: 6px 8px; border-radius: 6px;" />
+              <button type="button" id="btn-copy-lan-audience-url" class="btn-output" style="white-space: nowrap;"><i
+                  data-lucide="copy"></i> <span>Copiar IP</span></button>
+            </div>
+          </div>
+
+          <div id="lan-audience-extra-urls"
+            style="display: none; font-size: 0.72rem; color: var(--text-muted);"></div>
+        </div>
+
+        <div id="settings-lan-lite-note"
+          style="display: none; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px 12px; font-size: 0.74rem; color: #a7f3d0; line-height: 1.4;">
+          <i data-lucide="info" style="width: 14px; height: 14px; vertical-align: middle; margin-right: 4px;"></i>
+          El servidor HTTP/SSE local (puerto 3456) permanece apagado en <strong>Modo Lite</strong> para reducir consumo
+          de recursos y evitar avisos de firewall.
         </div>
       </div>
       <div class="modal-footer">
@@ -2075,5 +2510,250 @@
       </div>
     </div>
   </div>
+
+  <!-- Modal de Confirmación de Cambio de Modo (Lite <-> Pro) -->
+  <div id="modal-confirm-mode-switch" class="modal-overlay">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <i data-lucide="alert-triangle" class="icon-gold" style="width: 18px; height: 18px;"></i>
+          <h3 style="margin: 0; font-size: 0.95rem;">Cambiar Perfil de CapyWorship</h3>
+        </div>
+        <button id="btn-close-confirm-mode-switch" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 10px;">
+        <p id="lbl-confirm-mode-switch-msg" style="margin: 0; font-size: 0.85rem; color: #f8fafc; line-height: 1.45;">
+          Cambiar de modo reiniciará CapyWorship. ¿Continuar?
+        </p>
+        <p style="margin: 0; font-size: 0.75rem; color: var(--text-muted); line-height: 1.4;">
+          Todos tus shows, canciones, biblias y plantillas se conservarán intactos.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-mode-switch" class="btn-modal-cancel">Cancelar</button>
+        <button type="button" id="btn-confirm-mode-switch" class="btn-modal-save"
+          style="background: linear-gradient(135deg, var(--accent-cyan), #0284c7);">
+          <i data-lucide="rotate-ccw"></i> Reiniciar y Aplicar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Bienvenida Bloqueante (Primera Ejecución: Selección de Modo Lite / Pro) -->
+  <div id="modal-welcome-mode" class="modal-overlay welcome-mode-overlay" data-blocking="true">
+    <div class="modal-card welcome-mode-card">
+      <div class="welcome-mode-header">
+        <img src="./icon.png" alt="CapyWorship" class="welcome-mode-logo" />
+        <div>
+          <h2 class="welcome-mode-title">Bienvenido a CapyWorship</h2>
+          <p class="welcome-mode-subtitle">Elige cómo deseas operar hoy. Podrás cambiar de modo cuando quieras desde
+            Ajustes.</p>
+        </div>
+      </div>
+      <div class="welcome-mode-grid">
+        <div class="welcome-choice-card welcome-choice-lite">
+          <div class="welcome-choice-top">
+            <span class="welcome-choice-badge badge-lite">Recomendado para 1 pantalla</span>
+          </div>
+          <h3 class="welcome-choice-name"><i data-lucide="monitor" style="width: 18px; height: 18px;"></i> Modo Lite
+          </h3>
+          <p class="welcome-choice-desc">Letras, Biblias, Fondos y Plantillas. Interfaz simple y liviana.</p>
+          <ul class="welcome-choice-list">
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Salida Audiencia a pantalla completa</li>
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Shows, Biblias, Medios y Plantillas</li>
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Transiciones suaves sin complejidad</li>
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Menor uso de RAM/GPU y sin alertas de
+              firewall</li>
+          </ul>
+          <button type="button" id="btn-welcome-choose-lite" class="btn-welcome-choose btn-welcome-lite"
+            data-choose-mode="lite">
+            Iniciar en Modo Lite
+          </button>
+        </div>
+
+        <div class="welcome-choice-card welcome-choice-pro">
+          <div class="welcome-choice-top">
+            <span class="welcome-choice-badge badge-pro">Producción Avanzada</span>
+          </div>
+          <h3 class="welcome-choice-name"><i data-lucide="sparkles" style="width: 18px; height: 18px;"></i> Modo Pro
+          </h3>
+          <p class="welcome-choice-desc">Multipantalla, Videowall, Stage Display, Combinación Dual, Calendario e
+            integración OBS/Resolume.</p>
+          <ul class="welcome-choice-list">
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Audiencia + Canal Alpha, Videowall y
+              Stage Display</li>
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Combinación Dual y Cola de Videos
+              (Alt+Click)</li>
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Calendario y transiciones independientes
+              (100–1000ms)</li>
+            <li><i data-lucide="check" style="width: 13px; height: 13px;"></i> Servidor HTTP/SSE local (puerto 3456)
+            </li>
+          </ul>
+          <button type="button" id="btn-welcome-choose-pro" class="btn-welcome-choose btn-welcome-pro"
+            data-choose-mode="pro">
+            Iniciar en Modo Pro
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Modal de Carga Masiva de Canciones (Filtro Inteligente de Títulos) -->
+  <div id="modal-bulk-import" class="modal-overlay bulk-import-overlay">
+    <div class="modal-card bulk-import-card">
+      <!-- Header -->
+      <div class="modal-header bulk-import-header">
+        <div class="bulk-header-left">
+          <div class="bulk-header-icon">
+            <i data-lucide="sparkles"></i>
+          </div>
+          <div class="bulk-header-title-wrap">
+            <div class="bulk-header-title-row">
+              <h3>Carga Masiva de Canciones</h3>
+              <span class="bulk-feature-badge">Filtro Inteligente de Títulos</span>
+            </div>
+            <span class="bulk-header-subtitle">Pegá tu lista de WhatsApp o Notas, vinculá con tu librería y sumalas al Proyecto actual</span>
+          </div>
+        </div>
+        <div class="bulk-header-right">
+          <div id="bulk-status-pills" class="bulk-status-pills">
+            <!-- Dinámico -->
+          </div>
+          <button type="button" id="btn-bulk-confirm-top" class="btn-modal-save bulk-confirm-btn" disabled>
+            <i data-lucide="check-circle-2"></i>
+            <span id="lbl-bulk-confirm-top">Agregar 0 canciones listas al Show</span>
+          </button>
+          <button type="button" id="btn-close-bulk-import" class="modal-close-btn" title="Cerrar">&times;</button>
+        </div>
+      </div>
+
+      <!-- Body Split-View -->
+      <div class="bulk-import-body">
+        <!-- Panel Izquierdo: Entrada de Texto Crudo -->
+        <section class="bulk-left-panel">
+          <div class="bulk-panel-head">
+            <div class="bulk-panel-title">
+              <i data-lucide="message-square-text" class="icon-cyan"></i>
+              <span>1. Pegar Lista (WhatsApp / Notas)</span>
+            </div>
+            <div class="bulk-panel-actions">
+              <button type="button" id="btn-bulk-paste-clipboard" class="bulk-link-btn"
+                title="Pegar texto desde el portapapeles">
+                <i data-lucide="clipboard-paste"></i>
+                <span>Pegar</span>
+              </button>
+              <button type="button" id="btn-bulk-reset-sample" class="bulk-link-btn"
+                title="Cargar lista de ejemplo">
+                <i data-lucide="rotate-ccw"></i>
+                <span>Ejemplo</span>
+              </button>
+            </div>
+          </div>
+
+          <textarea id="bulk-raw-input" class="bulk-raw-textarea" rows="8"
+            placeholder="Pegá aquí tu lista de canciones...&#10;Ej:&#10;1. Cuan Grande es El (Voz: Leandro) - La&#10;2. Way Maker [E] - Sofi&#10;3. Santa Cena: Sublime Gracia (B)"></textarea>
+
+          <!-- Opciones de Filtrado Automático -->
+          <div class="bulk-options-box">
+            <span class="bulk-options-heading">Filtros de Limpieza Automática</span>
+
+            <label class="bulk-option-row">
+              <span class="bulk-option-label">Quitar emojis y símbolos <code class="bulk-code-amber">🔅</code> <code class="bulk-code-amber">🎵</code> <code class="bulk-code-muted">*</code></span>
+              <input type="checkbox" id="bulk-opt-strip-emojis" checked />
+            </label>
+
+            <label class="bulk-option-row">
+              <span class="bulk-option-label">Descartar tonalidades <code class="bulk-code-red">(B)</code> <code class="bulk-code-red">[Am]</code> <code class="bulk-code-red">- Re</code></span>
+              <input type="checkbox" id="bulk-opt-strip-keys" checked />
+            </label>
+
+            <label class="bulk-option-row">
+              <span class="bulk-option-label">Limpiar prefijos de momento <code class="bulk-code-amber">Santa Cena:</code></span>
+              <input type="checkbox" id="bulk-opt-strip-prefixes" checked />
+            </label>
+
+            <label class="bulk-option-row">
+              <span class="bulk-option-label">Ignorar cantantes y numeración <code class="bulk-code-muted">- Lucas</code></span>
+              <input type="checkbox" id="bulk-opt-strip-singers" checked />
+            </label>
+          </div>
+
+          <button type="button" id="btn-bulk-process" class="bulk-process-btn">
+            <i data-lucide="filter"></i>
+            <span>Limpiar y Procesar Texto</span>
+          </button>
+
+          <div class="bulk-rules-box">
+            <p class="bulk-rules-title">
+              <i data-lucide="info"></i>
+              <span>¿Cómo limpia el texto CapyWorship?</span>
+            </p>
+            <ul class="bulk-rules-list">
+              <li>Elimina emojis y viñetas de WhatsApp: <strong>"🔅Gracia sublime" → "Gracia sublime"</strong></li>
+              <li>Quita momentos previos a dos puntos: <strong>"Santa Cena: Sublime Gracia" → "Sublime Gracia"</strong></li>
+              <li>Descarta tonos al costado: <strong>(B), (G#m), [Am], - Re, en Do</strong></li>
+              <li>Ignora nombres de voces/cantantes, puntuación final y numeración para buscar solo el título puro.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- Panel Derecho: Revisión y Vinculación con Librería -->
+        <section class="bulk-right-panel">
+          <div class="bulk-results-toolbar">
+            <div class="bulk-panel-title">
+              <i data-lucide="list-checks" class="bulk-icon-green"></i>
+              <span>2. Revisión y Vinculación con tu Librería</span>
+            </div>
+            <div class="bulk-filter-group">
+              <span class="bulk-filter-label">Filtrar:</span>
+              <button type="button" class="bulk-filter-btn active" data-bulk-filter="all">Todas</button>
+              <button type="button" class="bulk-filter-btn is-green" data-bulk-filter="green">Listas</button>
+              <button type="button" class="bulk-filter-btn is-yellow" data-bulk-filter="yellow">Dudosas</button>
+              <button type="button" class="bulk-filter-btn is-red" data-bulk-filter="red">Faltantes</button>
+            </div>
+          </div>
+
+          <div id="bulk-songs-list" class="bulk-songs-list">
+            <!-- Tarjetas generadas dinámicamente -->
+          </div>
+        </section>
+      </div>
+
+      <!-- Footer -->
+      <div class="modal-footer bulk-import-footer">
+        <div class="bulk-footer-hint">
+          <i data-lucide="layers" class="icon-cyan"></i>
+          <span>Las canciones en <strong class="bulk-text-green">verde</strong> se añadirán directamente al orden del Proyecto (Show) actual.</span>
+        </div>
+        <div class="bulk-footer-actions">
+          <button type="button" id="btn-cancel-bulk-import" class="btn-modal-cancel">Cerrar</button>
+          <button type="button" id="btn-bulk-confirm-bottom" class="btn-modal-save bulk-confirm-btn-green" disabled>
+            <i data-lucide="plus-circle"></i>
+            <span id="lbl-bulk-confirm-bottom">Agregar 0 canciones listas al Show</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sub-Modal: Búsqueda Manual Rápida en Librería (Carga Masiva) -->
+  <div id="modal-bulk-search" class="modal-overlay bulk-search-overlay">
+    <div class="modal-card bulk-search-card">
+      <div class="modal-header">
+        <h3><i data-lucide="search" class="icon-cyan" style="margin-right: 6px;"></i> Buscar canción en librería</h3>
+        <button type="button" id="btn-close-bulk-search" class="modal-close-btn" title="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body bulk-search-body">
+        <input type="text" id="input-bulk-manual-search" class="bulk-search-input"
+          placeholder="Escribí el título, categoría o frase de la canción..." autocomplete="off" />
+        <div id="bulk-manual-search-results" class="bulk-search-results">
+          <!-- Resultados dinámicos -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-bulk-search" class="btn-modal-cancel">Cancelar</button>
+      </div>
+    </div>
+  </div>
 </body>
+
 </html>

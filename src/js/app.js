@@ -14,8 +14,10 @@ import { searchSongsOnline } from './song-search.js';
 import { calendarManager } from './calendar-manager.js';
 import { MediaCache } from './media-cache.js';
 import { importPresentationSource, isPresentationFileName } from './presentation-importer.js';
+import { DEFAULT_BULK_SAMPLE_TEXT, normalizeBulkTitle, parseBulkSongList } from './bulk-song-import.js';
 import { initIcons, iconSvg, getSectionIconSvg, getCategoryIconSvg } from './icons.js';
 import { resolumeClient } from './resolume-client.js';
+import { APP_MODES, normalizeAppMode, getFeatures } from '../config/features.js';
 import pkg from '../../package.json';
 
 // Frecuencia máxima con la que un slider en arrastre actualiza el store y las salidas (el valor final se
@@ -42,6 +44,10 @@ class ProPresenterApp {
     this.scriptureQuery = '';
     this.matchedBookSuggestion = null;
     this.isAudienceOpen = false;
+    this.bulkParsedItems = [];
+    this.bulkFilter = 'all';
+    this.bulkSearchItemId = null;
+    this.bulkReturnItemId = null;
     // Vista previa de video del operador: ON por defecto. Con OFF y la Audiencia abierta se pausa (A4).
     this.operatorPreviewEnabled = (() => { try { return localStorage.getItem('propresenter_operator_preview') !== 'off'; } catch (_) { return true; } })();
     this._previewSuspendedApplied = false;
@@ -55,6 +61,9 @@ class ProPresenterApp {
     this.originalEditLines = [];
     this.originalSlideEditLines = [];
     this._lastResolumeTriggerKey = '';
+    this.appMode = null;
+    this.features = getFeatures(APP_MODES.LITE);
+    this.pendingSwitchMode = null;
 
     // Track Audience window status for operator audio echo prevention
     sync.onAudiencePresence((isOpen) => {
@@ -104,10 +113,12 @@ class ProPresenterApp {
     this.initDOM();
     this.templateScope = 'songs';
     this.bindEvents();
+    this.initModeSwitcherEvents();
     this.initModalBackdropListeners();
     this.initUniversalInputFocusHandler();
     this.initKeyboardShortcuts();
     this.bindContextMenuEvents();
+    this._appModeReadyPromise = this.initAppMode();
     this._mediaThumbHydrationPromise = this.initMediaCacheHydration();
     // Las Biblias importadas se cargan de IndexedDB de forma asíncrona: repintar el panel bíblico cuando estén listas
     whenCustomBiblesReady().then(() => {
@@ -177,6 +188,9 @@ class ProPresenterApp {
 
     // Completar hidratación de miniaturas y carpetas físicas en segundo plano
     try {
+      if (this._appModeReadyPromise) {
+        await this._appModeReadyPromise.catch(() => { });
+      }
       if (this._mediaThumbHydrationPromise) {
         await this._mediaThumbHydrationPromise.catch(() => { });
       }
@@ -197,6 +211,10 @@ class ProPresenterApp {
     this.slideGroupsWrapper = document.getElementById('slide-groups-wrapper');
     this.activeDeckTitle = document.getElementById('active-deck-title');
     this.activeDeckCategory = document.getElementById('active-deck-category');
+    this.activeDeckBannerEl = document.getElementById('active-deck-banner');
+    this.activeDeckMediaChipEl = document.getElementById('active-deck-media-chip');
+    this._draggingMediaItem = null;
+    this.bindActiveDeckMediaDropTarget();
 
     this.liveTextEl = document.getElementById('operator-live-text');
     this.stageCurrentEl = document.getElementById('stage-current-preview');
@@ -286,6 +304,7 @@ class ProPresenterApp {
             this.showToast("Selecciona una canción para editar en pantalla completa.", "warn");
           }
         } else if (mode === 'stage') {
+          if (!this.features.dualMix) return;
           this.openStageModeView();
         } else if (mode === 'show') {
           this.closeFullScreenSongEditor();
@@ -310,6 +329,7 @@ class ProPresenterApp {
     });
 
     document.getElementById('btn-open-stage')?.addEventListener('click', () => {
+      if (!this.features.stageDisplay) return;
       if (window.electronAPI && window.electronAPI.openStageWindow) {
         window.electronAPI.openStageWindow();
       } else {
@@ -320,6 +340,7 @@ class ProPresenterApp {
     this.initVideowallControls();
 
     document.getElementById('btn-toggle-alpha-bg')?.addEventListener('click', () => {
+      if (!this.features.alphaChannel) return;
       const active = store.toggleForceTransparentBackground();
       this.showToast(
         active
@@ -506,10 +527,11 @@ class ProPresenterApp {
     // 4. Resource Dock Tabs Switching (Sincroniza Contenido y Sub-sidebar Izquierdo)
     document.querySelectorAll('.res-tab').forEach(tab => {
       tab.addEventListener('click', () => {
+        const resType = tab.getAttribute('data-res');
+        if (resType === 'calendar' && !this.features.calendar) return;
         document.querySelectorAll('.res-tab').forEach(t => t.classList.remove('active'));
         tab.classList.add('active');
 
-        const resType = tab.getAttribute('data-res');
         this.activeResTab = resType || 'shows';
         document.querySelectorAll('.res-tab-content').forEach(c => c.classList.remove('active'));
         document.querySelectorAll('.sub-sidebar-content').forEach(s => s.classList.remove('active'));
@@ -793,7 +815,9 @@ class ProPresenterApp {
           </div>
         `).join('');
       } else if (localMatches.length === 0) {
-        html = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 6px;">${iconSvg('x-circle', { size: 15, color: '#ef4444' })} No se encontraron canciones locales ni online para "${q}".</div>`;
+        html = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 6px;">${iconSvg('x-circle', { size: 15, color: '#ef4444' })} No se encontraron coincidencias locales ni online para "${this.escapeHtml(q)}".</div>`;
+      } else {
+        html += `<div style="padding: 12px; text-align: center; color: var(--text-dim); font-size: 0.76rem; display: flex; align-items: center; justify-content: center; gap: 6px;">${iconSvg('info', { size: 14, color: 'var(--text-dim)' })} No se encontraron coincidencias online para "${this.escapeHtml(q)}".</div>`;
       }
 
       songResultsList.innerHTML = html;
@@ -883,15 +907,33 @@ class ProPresenterApp {
       }
     });
 
-    const openModalShow = () => {
+    const openModalShow = (opts = {}) => {
+      const options = (opts && typeof opts === 'object' && !(opts instanceof Event)) ? opts : {};
+      const initialTitle = typeof options.initialTitle === 'string' ? options.initialTitle.trim() : '';
+      const returnToBulkItemId = options.returnToBulkItemId || null;
+
       this.closeAllModals();
       this.editingDeckId = null;
       this.originalEditLines = [];
+      this.bulkReturnItemId = returnToBulkItemId;
+
       const headerTitleEl = document.getElementById('modal-show-header-title');
-      if (headerTitleEl) headerTitleEl.innerHTML = `${iconSvg('music', { size: 16, color: 'var(--accent-pink)' })} Agregar Nueva Canción o Presentación`;
-      if (this.btnSaveShow) this.btnSaveShow.innerHTML = `${iconSvg('save', { size: 13 })} Guardar y Proyectar`;
-      if (this.inputShowTitle) this.inputShowTitle.value = "";
+      if (headerTitleEl) {
+        headerTitleEl.innerHTML = returnToBulkItemId
+          ? `${iconSvg('music', { size: 16, color: 'var(--accent-pink)' })} Nueva Canción desde 0 (Carga Masiva)`
+          : `${iconSvg('music', { size: 16, color: 'var(--accent-pink)' })} Agregar Nueva Canción o Presentación`;
+      }
+      if (this.btnSaveShow) {
+        this.btnSaveShow.innerHTML = returnToBulkItemId
+          ? `${iconSvg('save', { size: 13 })} Guardar en Librería`
+          : `${iconSvg('save', { size: 13 })} Guardar y Proyectar`;
+      }
+      if (this.inputShowTitle) this.inputShowTitle.value = initialTitle;
       if (this.inputShowText) this.inputShowText.value = "";
+      const songSearchInput = document.getElementById('input-song-search-query');
+      if (songSearchInput && initialTitle) {
+        songSearchInput.value = initialTitle;
+      }
       this.renderSongEditDiff();
 
       if (this.modalCreateShow) {
@@ -918,8 +960,8 @@ class ProPresenterApp {
         // Auto-seleccionar la categoría activa actual
         if (this.activeFilter && this.activeFilter !== 'all' && this.inputShowCategory) {
           const filterCategory = this.activeFilter;
-          const options = Array.from(this.inputShowCategory.options);
-          let matchedOption = options.find(opt =>
+          const optionsList = Array.from(this.inputShowCategory.options);
+          let matchedOption = optionsList.find(opt =>
             opt.value.toLowerCase() === filterCategory.toLowerCase()
           );
 
@@ -934,11 +976,14 @@ class ProPresenterApp {
           }
         }
 
-        this.ensureModalInteractive(this.modalCreateShow, this.inputShowTitle);
+        this.ensureModalInteractive(this.modalCreateShow, initialTitle ? this.inputShowText : this.inputShowTitle);
       }
     };
+    this.openCreateShowModal = openModalShow;
 
     const closeModalShow = () => {
+      const shouldReturnToBulk = Boolean(this.bulkReturnItemId);
+      this.bulkReturnItemId = null;
       if (this.modalCreateShow) {
         this.modalCreateShow.classList.remove('open');
         this.editingDeckId = null;
@@ -947,11 +992,15 @@ class ProPresenterApp {
         if (this.inputShowText) this.inputShowText.value = "";
         this.renderSongEditDiff();
       }
+      if (shouldReturnToBulk && typeof this.reopenBulkImportModal === 'function') {
+        this.reopenBulkImportModal();
+      }
     };
+    this.closeCreateShowModal = closeModalShow;
 
-    document.getElementById('btn-open-create-modal')?.addEventListener('click', openModalShow);
-    document.getElementById('btn-add-deck-manual')?.addEventListener('click', openModalShow);
-    document.getElementById('btn-add-deck-header')?.addEventListener('click', openModalShow);
+    document.getElementById('btn-open-create-modal')?.addEventListener('click', () => openModalShow());
+    document.getElementById('btn-add-deck-manual')?.addEventListener('click', () => openModalShow());
+    document.getElementById('btn-add-deck-header')?.addEventListener('click', () => openModalShow());
     document.getElementById('btn-close-modal')?.addEventListener('click', closeModalShow);
     document.getElementById('btn-cancel-show')?.addEventListener('click', closeModalShow);
 
@@ -976,14 +1025,33 @@ class ProPresenterApp {
           maxLines
         });
         this.showToast(`Canción "${title}" actualizada correctamente.`, "success");
-      } else {
-        store.createNewShow(title, category, text, {
+        closeModalShow();
+        return;
+      }
+
+      if (this.bulkReturnItemId) {
+        const targetBulkItemId = this.bulkReturnItemId;
+        const createdDeck = store.createNewShow(title, category, text, {
           templateId,
           splitMode,
-          maxLines
+          maxLines,
+          addToProject: false,
+          activate: false
         });
-        this.showToast(`Canción "${title}" guardada y proyectada.`, "success");
+        if (typeof this.resolveBulkItemWithCreatedDeck === 'function') {
+          this.resolveBulkItemWithCreatedDeck(targetBulkItemId, createdDeck);
+        }
+        this.showToast(`"${title}" guardada en librería y marcada como lista.`, "success");
+        closeModalShow();
+        return;
       }
+
+      store.createNewShow(title, category, text, {
+        templateId,
+        splitMode,
+        maxLines
+      });
+      this.showToast(`Canción "${title}" guardada y proyectada.`, "success");
       closeModalShow();
     });
 
@@ -1016,6 +1084,9 @@ class ProPresenterApp {
 
     // 7b. Importador de Presentaciones (PPTX / PPT / PPSX / ODP / PDF)
     this.initPresentationImportEvents();
+
+    // 7c. Carga Masiva de Canciones (Filtro Inteligente de Títulos)
+    this.initBulkImportEvents();
 
     // Control de Tamaño / Zoom de Slide-Cards en el Banner del Grid
     const inputCardSize = document.getElementById('input-slide-card-size');
@@ -1403,7 +1474,13 @@ class ProPresenterApp {
       btn.addEventListener('click', () => {
         const type = btn.getAttribute('data-trans-type');
         const mode = btn.getAttribute('data-mode');
-        if (type === 'text') {
+        if (type === 'simple') {
+          store.setTextTransition(mode);
+          store.setMediaTransition(mode);
+          if (mode === 'fade') {
+            store.setFadeDuration(300);
+          }
+        } else if (type === 'text') {
           store.setTextTransition(mode);
         } else if (type === 'media') {
           store.setMediaTransition(mode);
@@ -1715,6 +1792,7 @@ class ProPresenterApp {
   }
 
   async toggleVideowallWindow() {
+    if (!this.features.videowall) return;
     const selectEl = document.getElementById('select-videowall-display');
     const displayId = selectEl ? selectEl.value : this.selectedVideowallDisplayId;
     if (displayId) {
@@ -1866,7 +1944,21 @@ class ProPresenterApp {
     if (sectionEl) sectionEl.style.display = target.type === 'slide' ? 'flex' : 'none';
 
     const queueMediaEl = document.getElementById('ctx-action-queue-media');
-    if (queueMediaEl) queueMediaEl.style.display = target.type === 'media' ? 'flex' : 'none';
+    if (queueMediaEl) queueMediaEl.style.display = (target.type === 'media' && this.features.videoQueue) ? 'flex' : 'none';
+
+    const clearDeckMediaEl = document.getElementById('ctx-action-clear-deck-media');
+    if (clearDeckMediaEl) {
+      let hasAssignedMedia = false;
+      if (target.type === 'deck' || target.type === 'project-item') {
+        const targetDeck = store.decks.find(d => d.id === target.id);
+        hasAssignedMedia = Boolean(targetDeck && targetDeck.assignedMedia);
+      } else if (target.type === 'slide') {
+        const targetDeck = store.decks.find(d => d.id === target.deckId) || store.activeDeck;
+        const targetSlide = targetDeck?.groups?.[target.groupIndex]?.slides?.[target.slideIndex];
+        hasAssignedMedia = Boolean(targetSlide && targetSlide.assignedMedia);
+      }
+      clearDeckMediaEl.style.display = hasAssignedMedia ? 'flex' : 'none';
+    }
 
     const menu = document.getElementById('custom-context-menu');
     if (!menu) return;
@@ -1977,6 +2069,120 @@ class ProPresenterApp {
       if (!target || target.type !== 'media') return;
       store.enqueueMedia(target.id || target);
     });
+
+    document.getElementById('ctx-action-clear-deck-media')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = this.contextTarget;
+      this.hideContextMenu();
+      if (!target) return;
+      if (target.type === 'deck' || target.type === 'project-item') {
+        if (store.clearDeckAssignedMedia(target.id)) {
+          this.showToast(`Medio asignado quitado de "${target.name || 'Show'}"`, 'info');
+        }
+      } else if (target.type === 'slide') {
+        if (store.clearSlideAssignedMedia(target.deckId, target.groupIndex, target.slideIndex)) {
+          this.showToast(`Medio asignado quitado de "${target.name || 'Filmina'}"`, 'info');
+        }
+      }
+    });
+  }
+
+  isMediaDragEvent(e) {
+    if (this._draggingMediaItem) return true;
+    const types = e?.dataTransfer?.types;
+    if (!types) return false;
+    return Array.from(types).includes('application/x-capyworship-media');
+  }
+
+  getDraggedMediaPayload(e) {
+    if (this._draggingMediaItem && this._draggingMediaItem.url) {
+      return this._draggingMediaItem;
+    }
+    try {
+      const raw = e?.dataTransfer?.getData('application/x-capyworship-media');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.url) return parsed;
+      }
+    } catch (_) { }
+    return null;
+  }
+
+  bindShowMediaDropTarget(el, deckIdOrGetter) {
+    if (!el || el.dataset.mediaDropBound === '1') return;
+    el.dataset.mediaDropBound = '1';
+
+    el.addEventListener('dragover', (e) => {
+      if (!this.isMediaDragEvent(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      el.classList.add('media-drop-target-hover');
+    });
+
+    el.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      el.classList.remove('media-drop-target-hover');
+    });
+
+    el.addEventListener('drop', (e) => {
+      if (!this.isMediaDragEvent(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove('media-drop-target-hover');
+      document.body.classList.remove('dragging-media-active');
+
+      const deckId = typeof deckIdOrGetter === 'function' ? deckIdOrGetter() : deckIdOrGetter;
+      const payload = this.getDraggedMediaPayload(e);
+      this._draggingMediaItem = null;
+      if (!deckId || !payload || !payload.url) return;
+
+      const assigned = store.assignMediaToDeck(deckId, payload);
+      if (assigned) {
+        const deck = store.decks.find(d => d.id === deckId);
+        this.showToast(`Fondo "${assigned.name}" asignado a "${deck?.title || 'Show'}"`, 'success');
+      }
+    });
+  }
+
+  bindActiveDeckMediaDropTarget() {
+    if (!this.activeDeckBannerEl) return;
+    this.bindShowMediaDropTarget(this.activeDeckBannerEl, () => store.activeDeckId);
+  }
+
+  bindSlideMediaDropTarget(el, deckId, groupIndex, slideIndex, cardIdx) {
+    if (!el || el.dataset.slideMediaDropBound === '1') return;
+    el.dataset.slideMediaDropBound = '1';
+
+    el.addEventListener('dragover', (e) => {
+      if (!this.isMediaDragEvent(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      el.classList.add('media-drop-target-hover');
+    });
+
+    el.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      el.classList.remove('media-drop-target-hover');
+    });
+
+    el.addEventListener('drop', (e) => {
+      if (!this.isMediaDragEvent(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove('media-drop-target-hover');
+      document.body.classList.remove('dragging-media-active');
+
+      const payload = this.getDraggedMediaPayload(e);
+      this._draggingMediaItem = null;
+      if (!deckId || !payload || !payload.url) return;
+
+      const assigned = store.assignMediaToSlide(deckId, groupIndex, slideIndex, payload);
+      if (assigned) {
+        this.showToast(`Fondo "${assigned.name}" asignado a Filmina #${cardIdx}`, 'success');
+      }
+    });
   }
 
   /**
@@ -1984,9 +2190,10 @@ class ProPresenterApp {
    * del operador no la informa. Las reglas de duplicados están en media-ended.js (shouldAdvanceOnMediaEnded).
    */
   handleActiveVideoEnded(endedUrl = '') {
+    if (!this.features.videoQueue && !this.features.dualMix) return;
     const now = Date.now();
     const url = typeof endedUrl === 'string' ? endedUrl : '';
-    const stageActive = Boolean(store.state.stageMedia && store.state.stageMedia.active);
+    const stageActive = this.features.dualMix && Boolean(store.state.stageMedia && store.state.stageMedia.active);
     const activeUrl = stageActive
       ? (store.state.stageMedia.mainVideo?.src || '')
       : (store.state.activeVideoUrl || '');
@@ -2005,7 +2212,7 @@ class ProPresenterApp {
       store.advanceStageMainQueue();
       return;
     }
-    if (Array.isArray(store.state.mediaQueue) && store.state.mediaQueue.length > 0) {
+    if (this.features.videoQueue && Array.isArray(store.state.mediaQueue) && store.state.mediaQueue.length > 0) {
       this.lastQueueAdvanceTime = now;
       this.lastQueueAdvanceUrl = url || activeUrl;
       store.advanceMediaQueue();
@@ -2514,6 +2721,413 @@ class ProPresenterApp {
     });
   }
 
+  // =========================================================================
+  // MÓDULO CARGA MASIVA DE CANCIONES (FILTRO INTELIGENTE DE TÍTULOS)
+  // =========================================================================
+  initBulkImportEvents() {
+    const modal = document.getElementById('modal-bulk-import');
+    const rawInput = document.getElementById('bulk-raw-input');
+    const optStripEmojis = document.getElementById('bulk-opt-strip-emojis');
+    const optStripKeys = document.getElementById('bulk-opt-strip-keys');
+    const optStripPrefixes = document.getElementById('bulk-opt-strip-prefixes');
+    const optStripSingers = document.getElementById('bulk-opt-strip-singers');
+    const statusPillsEl = document.getElementById('bulk-status-pills');
+    const songsListEl = document.getElementById('bulk-songs-list');
+    const btnConfirmTop = document.getElementById('btn-bulk-confirm-top');
+    const btnConfirmBottom = document.getElementById('btn-bulk-confirm-bottom');
+    const lblConfirmTop = document.getElementById('lbl-bulk-confirm-top');
+    const lblConfirmBottom = document.getElementById('lbl-bulk-confirm-bottom');
+    const filterButtons = Array.from(document.querySelectorAll('.bulk-filter-btn'));
+
+    // Sub-modal de búsqueda manual rápida
+    const searchModal = document.getElementById('modal-bulk-search');
+    const searchInput = document.getElementById('input-bulk-manual-search');
+    const searchResultsEl = document.getElementById('bulk-manual-search-results');
+
+    const getOptions = () => ({
+      stripEmojis: optStripEmojis ? optStripEmojis.checked : true,
+      stripKeys: optStripKeys ? optStripKeys.checked : true,
+      stripPrefixes: optStripPrefixes ? optStripPrefixes.checked : true,
+      stripSingers: optStripSingers ? optStripSingers.checked : true
+    });
+
+    const renderTransformCue = (item) => {
+      const wasCleaned = normalizeBulkTitle(item.rawLine) !== normalizeBulkTitle(item.cleanTitle);
+      if (!wasCleaned) {
+        return `<div class="bulk-transform-cue"><span>Entrada: "${this.escapeHtml(item.rawLine)}"</span></div>`;
+      }
+      return `
+        <div class="bulk-transform-cue">
+          <span>Entrada: <span class="bulk-transform-raw">"${this.escapeHtml(item.rawLine)}"</span></span>
+          <span class="bulk-transform-arrow">→</span>
+          <span class="bulk-transform-clean">Título limpio: "${this.escapeHtml(item.cleanTitle)}"</span>
+        </div>
+      `;
+    };
+
+    const renderHeaderStats = () => {
+      const total = this.bulkParsedItems.length;
+      const greenCount = this.bulkParsedItems.filter(i => i.status === 'green').length;
+      const yellowCount = this.bulkParsedItems.filter(i => i.status === 'yellow').length;
+      const redCount = this.bulkParsedItems.filter(i => i.status === 'red').length;
+
+      if (statusPillsEl) {
+        statusPillsEl.innerHTML = `
+          <span class="bulk-pill">
+            <span class="bulk-pill-dot"></span>
+            ${total} Detectada${total === 1 ? '' : 's'}
+          </span>
+          <span class="bulk-pill is-green">
+            <span class="bulk-pill-dot"></span>
+            ${greenCount} Lista${greenCount === 1 ? '' : 's'}
+          </span>
+          ${yellowCount > 0 ? `
+            <span class="bulk-pill is-yellow">
+              <span class="bulk-pill-dot"></span>
+              ${yellowCount} Dudosa${yellowCount === 1 ? '' : 's'}
+            </span>` : ''}
+          ${redCount > 0 ? `
+            <span class="bulk-pill is-red">
+              <span class="bulk-pill-dot"></span>
+              ${redCount} Faltante${redCount === 1 ? '' : 's'}
+            </span>` : ''}
+        `;
+      }
+
+      const ctaLabel = `Agregar ${greenCount} ${greenCount === 1 ? 'canción lista' : 'canciones listas'} al Show`;
+      if (lblConfirmTop) lblConfirmTop.textContent = ctaLabel;
+      if (lblConfirmBottom) lblConfirmBottom.textContent = ctaLabel;
+      if (btnConfirmTop) btnConfirmTop.disabled = greenCount === 0;
+      if (btnConfirmBottom) btnConfirmBottom.disabled = greenCount === 0;
+    };
+
+    const renderGreenCard = (item) => {
+      const song = item.matchedSong;
+      const category = song?.category || song?.type || 'Canción';
+      return `
+        <div class="bulk-song-card status-green">
+          <div class="bulk-card-row">
+            <div class="bulk-card-main">
+              <div class="bulk-status-icon is-green">${iconSvg('check', { size: 16, strokeWidth: 2.5 })}</div>
+              <div class="bulk-card-content">
+                ${renderTransformCue(item)}
+                <div class="bulk-song-title-row">
+                  <h4 class="bulk-song-title">${this.escapeHtml(song?.title || item.cleanTitle)}</h4>
+                  <span class="bulk-song-meta">• ${this.escapeHtml(category)}</span>
+                  ${item.newlyCreated
+                    ? `<span class="bulk-state-tag is-new">${iconSvg('sparkles', { size: 11 })} Cargada en librería</span>`
+                    : `<span class="bulk-state-tag is-in-lib">● En librería</span>`}
+                </div>
+              </div>
+            </div>
+            <div class="bulk-card-actions">
+              <button type="button" class="bulk-btn-secondary" data-bulk-action="open-search" data-item-id="${this.escapeHtml(item.id)}">
+                ${iconSvg('refresh-cw', { size: 12 })}
+                <span>Cambiar canción</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderYellowCard = (item) => `
+      <div class="bulk-song-card status-yellow">
+        <div class="bulk-card-main">
+          <div class="bulk-status-icon is-yellow">${iconSvg('help-circle', { size: 16, strokeWidth: 2.2 })}</div>
+          <div class="bulk-card-content">
+            <div class="bulk-yellow-header">
+              ${renderTransformCue(item)}
+              <span class="bulk-yellow-hint">Coincidencia dudosa — Elegí una opción:</span>
+            </div>
+            <div class="bulk-candidates-grid">
+              ${item.candidates.map(cand => `
+                <div class="bulk-candidate-card" data-bulk-action="select-candidate" data-item-id="${this.escapeHtml(item.id)}" data-deck-id="${this.escapeHtml(cand.id)}">
+                  <div class="bulk-candidate-info">
+                    <span class="bulk-candidate-title" title="${this.escapeHtml(cand.title)}">${this.escapeHtml(cand.title)}</span>
+                    <span class="bulk-candidate-cat">${this.escapeHtml(cand.category || 'Canción')}</span>
+                    <span class="bulk-candidate-sim">${cand.similarity}% similitud</span>
+                  </div>
+                  <button type="button" class="bulk-candidate-select">Seleccionar</button>
+                </div>
+              `).join('')}
+            </div>
+            <div class="bulk-yellow-footer">
+              <button type="button" class="bulk-text-link-btn" data-bulk-action="create-from-zero" data-item-id="${this.escapeHtml(item.id)}">
+                ${iconSvg('plus-circle', { size: 14, color: 'var(--color-brand-amber)' })}
+                <span>Ninguna coincide, cargar "${this.escapeHtml(item.cleanTitle)}" desde 0</span>
+              </button>
+              <button type="button" class="bulk-text-link-btn" data-bulk-action="open-search" data-item-id="${this.escapeHtml(item.id)}">
+                ${iconSvg('search', { size: 12 })}
+                <span>Buscar otra en librería</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const renderRedCard = (item) => `
+      <div class="bulk-song-card status-red">
+        <div class="bulk-card-row">
+          <div class="bulk-card-main">
+            <div class="bulk-status-icon is-red">${iconSvg('alert-circle', { size: 16, strokeWidth: 2.2 })}</div>
+            <div class="bulk-card-content">
+              ${renderTransformCue(item)}
+              <div class="bulk-song-title-row">
+                <h4 class="bulk-song-title">${this.escapeHtml(item.cleanTitle)}</h4>
+                <span class="bulk-state-tag is-missing">No existe en librería</span>
+              </div>
+            </div>
+          </div>
+          <div class="bulk-card-actions">
+            <button type="button" class="bulk-btn-create-zero" data-bulk-action="create-from-zero" data-item-id="${this.escapeHtml(item.id)}">
+              ${iconSvg('plus', { size: 14 })}
+              <span>Cargar canción desde 0</span>
+            </button>
+            <button type="button" class="bulk-text-link-btn" data-bulk-action="open-search" data-item-id="${this.escapeHtml(item.id)}">
+              ${iconSvg('search', { size: 12 })}
+              <span>Vincular con canción existente</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const renderBulkUI = () => {
+      renderHeaderStats();
+      if (!songsListEl) return;
+
+      const filtered = this.bulkParsedItems.filter(
+        item => this.bulkFilter === 'all' || item.status === this.bulkFilter
+      );
+
+      if (filtered.length === 0) {
+        const msg = this.bulkParsedItems.length === 0
+          ? 'Pegá tu lista de canciones a la izquierda para detectar y vincular títulos automáticamente.'
+          : 'No hay canciones en esta categoría.';
+        songsListEl.innerHTML = `<div class="bulk-empty-state">${msg}</div>`;
+        return;
+      }
+
+      songsListEl.innerHTML = filtered.map(item => {
+        if (item.status === 'green') return renderGreenCard(item);
+        if (item.status === 'yellow') return renderYellowCard(item);
+        return renderRedCard(item);
+      }).join('');
+    };
+
+    const runBulkParse = ({ preserveOverrides = true, showNotification = false } = {}) => {
+      const rawText = rawInput ? rawInput.value : '';
+      this.bulkParsedItems = parseBulkSongList(
+        rawText,
+        store.decks,
+        getOptions(),
+        preserveOverrides ? this.bulkParsedItems : []
+      );
+      renderBulkUI();
+      if (showNotification) {
+        this.showToast(`Texto filtrado: ${this.bulkParsedItems.length} títulos limpios extraídos.`, 'success');
+      }
+    };
+
+    const renderManualSearchResults = () => {
+      if (!searchResultsEl) return;
+      const query = searchInput ? searchInput.value.trim() : '';
+      const matches = store.decks.filter(d => !query || deckMatchesQueryShared(d, query));
+
+      if (matches.length === 0) {
+        searchResultsEl.innerHTML = `<div class="bulk-empty-state" style="padding: 20px;">No se encontraron canciones con ese término.</div>`;
+        return;
+      }
+
+      searchResultsEl.innerHTML = matches.slice(0, 60).map(deck => `
+        <div class="bulk-search-row" data-bulk-pick-deck="${this.escapeHtml(deck.id)}">
+          <div style="min-width: 0;">
+            <div class="bulk-search-row-title">${this.escapeHtml(deck.title)}</div>
+            <div class="bulk-search-row-cat">${this.escapeHtml(deck.category || deck.type || 'Canción')}</div>
+          </div>
+          <span class="bulk-search-row-cta">Seleccionar</span>
+        </div>
+      `).join('');
+    };
+
+    const openManualSearchModal = (itemId) => {
+      this.bulkSearchItemId = itemId;
+      if (searchInput) searchInput.value = '';
+      if (searchModal) {
+        searchModal.classList.add('open');
+        renderManualSearchResults();
+        this.ensureModalInteractive(searchModal, searchInput);
+      }
+    };
+
+    const closeManualSearchModal = () => {
+      if (searchModal) searchModal.classList.remove('open');
+      this.bulkSearchItemId = null;
+    };
+
+    const linkItemToDeck = (itemId, deckId) => {
+      const item = this.bulkParsedItems.find(i => i.id === itemId);
+      const deck = store.decks.find(d => d.id === deckId);
+      if (!item || !deck) return;
+      item.status = 'green';
+      item.matchedSong = deck;
+      item.newlyCreated = false;
+      item.manualOverride = true;
+      renderBulkUI();
+      this.showToast(`Vinculada con "${deck.title}".`, 'success');
+    };
+
+    this.resolveBulkItemWithCreatedDeck = (itemId, createdDeck) => {
+      if (!itemId || !createdDeck) return;
+      const item = this.bulkParsedItems.find(i => i.id === itemId);
+      if (item) {
+        item.status = 'green';
+        item.matchedSong = createdDeck;
+        item.newlyCreated = true;
+        item.manualOverride = true;
+      }
+    };
+
+    const openBulkModal = (preserveState = false) => {
+      this.closeAllModals();
+      if (!preserveState && rawInput && !rawInput.value.trim()) {
+        rawInput.value = DEFAULT_BULK_SAMPLE_TEXT;
+      }
+      if (modal) {
+        modal.classList.add('open');
+        if (preserveState && this.bulkParsedItems.length > 0) {
+          renderBulkUI();
+        } else {
+          runBulkParse({ preserveOverrides: true, showNotification: false });
+        }
+        this.ensureModalInteractive(modal, rawInput);
+      }
+    };
+
+    this.reopenBulkImportModal = () => openBulkModal(true);
+
+    const closeBulkModal = () => {
+      closeManualSearchModal();
+      if (modal) modal.classList.remove('open');
+    };
+
+    const confirmBulkImport = () => {
+      const readyItems = this.bulkParsedItems.filter(i => i.status === 'green' && i.matchedSong);
+      if (readyItems.length === 0) return;
+
+      const deckIds = readyItems.map(i => i.matchedSong.id);
+      const addedCount = store.addManyToProject(deckIds);
+      const alreadyCount = deckIds.length - addedCount;
+      const unresolvedCount = this.bulkParsedItems.length - readyItems.length;
+
+      closeBulkModal();
+
+      if (addedCount > 0 && unresolvedCount > 0) {
+        this.showToast(
+          `Se agregaron ${addedCount} ${addedCount === 1 ? 'canción' : 'canciones'} al Proyecto (${unresolvedCount} pendientes omitidas).`,
+          'info'
+        );
+      } else if (addedCount > 0) {
+        this.showToast(
+          `¡Listo! ${addedCount} ${addedCount === 1 ? 'canción agregada' : 'canciones agregadas'} al Proyecto.`,
+          'success'
+        );
+      } else if (alreadyCount > 0) {
+        this.showToast('Las canciones listas ya se encontraban en el Proyecto actual.', 'info');
+      }
+    };
+
+    // Triggers para abrir la Carga Masiva
+    document.getElementById('btn-open-bulk-import')?.addEventListener('click', () => openBulkModal(false));
+    document.getElementById('btn-bulk-import-header')?.addEventListener('click', () => openBulkModal(false));
+
+    // Cierre y confirmación
+    document.getElementById('btn-close-bulk-import')?.addEventListener('click', closeBulkModal);
+    document.getElementById('btn-cancel-bulk-import')?.addEventListener('click', closeBulkModal);
+    btnConfirmTop?.addEventListener('click', confirmBulkImport);
+    btnConfirmBottom?.addEventListener('click', confirmBulkImport);
+
+    // Input de lista y opciones de filtrado
+    rawInput?.addEventListener('input', () => runBulkParse({ preserveOverrides: true }));
+    optStripEmojis?.addEventListener('change', () => runBulkParse({ preserveOverrides: true }));
+    optStripKeys?.addEventListener('change', () => runBulkParse({ preserveOverrides: true }));
+    optStripPrefixes?.addEventListener('change', () => runBulkParse({ preserveOverrides: true }));
+    optStripSingers?.addEventListener('change', () => runBulkParse({ preserveOverrides: true }));
+
+    document.getElementById('btn-bulk-process')?.addEventListener('click', () => {
+      runBulkParse({ preserveOverrides: false, showNotification: true });
+    });
+
+    document.getElementById('btn-bulk-reset-sample')?.addEventListener('click', () => {
+      if (rawInput) rawInput.value = DEFAULT_BULK_SAMPLE_TEXT;
+      runBulkParse({ preserveOverrides: false, showNotification: true });
+    });
+
+    document.getElementById('btn-bulk-paste-clipboard')?.addEventListener('click', async () => {
+      try {
+        const clipText = await navigator.clipboard.readText();
+        if (clipText && clipText.trim()) {
+          if (rawInput) rawInput.value = clipText;
+          runBulkParse({ preserveOverrides: false, showNotification: true });
+        } else {
+          this.showToast('El portapapeles está vacío.', 'warn');
+        }
+      } catch {
+        this.showToast('Pegá la lista directamente con Ctrl+V en el cuadro de texto.', 'info');
+        rawInput?.focus();
+      }
+    });
+
+    // Filtros de estado (Todas / Listas / Dudosas / Faltantes)
+    filterButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.bulkFilter = btn.getAttribute('data-bulk-filter') || 'all';
+        filterButtons.forEach(b => b.classList.toggle('active', b === btn));
+        renderBulkUI();
+      });
+    });
+
+    // Delegación de acciones en tarjetas de canciones
+    songsListEl?.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-bulk-action]');
+      if (!target) return;
+      const action = target.getAttribute('data-bulk-action');
+      const itemId = target.getAttribute('data-item-id');
+      if (!itemId) return;
+
+      if (action === 'select-candidate') {
+        const deckId = target.getAttribute('data-deck-id');
+        if (deckId) linkItemToDeck(itemId, deckId);
+      } else if (action === 'open-search') {
+        openManualSearchModal(itemId);
+      } else if (action === 'create-from-zero') {
+        const item = this.bulkParsedItems.find(i => i.id === itemId);
+        if (item && typeof this.openCreateShowModal === 'function') {
+          this.openCreateShowModal({
+            initialTitle: item.cleanTitle,
+            returnToBulkItemId: item.id
+          });
+        }
+      }
+    });
+
+    // Eventos del sub-modal de búsqueda manual
+    document.getElementById('btn-close-bulk-search')?.addEventListener('click', closeManualSearchModal);
+    document.getElementById('btn-cancel-bulk-search')?.addEventListener('click', closeManualSearchModal);
+    searchInput?.addEventListener('input', renderManualSearchResults);
+    searchResultsEl?.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-bulk-pick-deck]');
+      if (!row || !this.bulkSearchItemId) return;
+      const deckId = row.getAttribute('data-bulk-pick-deck');
+      if (deckId) {
+        linkItemToDeck(this.bulkSearchItemId, deckId);
+        closeManualSearchModal();
+      }
+    });
+  }
+
   openEditDeckModal(deckId) {
     const deck = store.decks.find(d => d.id === deckId);
     if (deck && deck.type === 'presentation') {
@@ -2528,6 +3142,7 @@ class ProPresenterApp {
   // MÓDULO STAGE: REPRODUCTOR DUAL SINCRONIZADO (PANTALLA PRINCIPAL + VIDEOWALL)
   // =========================================================================
   openStageModeView() {
+    if (!this.features.dualMix) return;
     this.closeAllModals();
     const appEl = document.getElementById('app');
     if (appEl) {
@@ -3508,6 +4123,7 @@ class ProPresenterApp {
 
   renderEditorHeader(deck) {
     const titleEl = document.getElementById('editor-deck-title');
+    const catSelectEl = document.getElementById('select-editor-deck-category');
     const catEl = document.getElementById('editor-deck-category');
     const totalSlides = (deck.groups || []).reduce((acc, g) => acc + (g.slides?.length || 0), 0);
 
@@ -3518,8 +4134,48 @@ class ProPresenterApp {
         store.notify();
       };
     }
+
+    if (catSelectEl) {
+      const currentCategory = (deck.category || 'Alabanza').trim();
+      const baseOptions = [
+        { value: 'Alabanza', label: 'Alabanza' },
+        { value: 'Adoración', label: 'Adoración' },
+        { value: 'Sermón', label: 'Sermón / Predicación' },
+        { value: 'Lectura', label: 'Lectura Bíblica' },
+        { value: 'Anuncio', label: 'Anuncios / Avisos' },
+        { value: 'Overlays Stream', label: 'Overlays Stream / Lower Thirds' }
+      ];
+      const knownValues = new Set(baseOptions.map(o => o.value.toLowerCase()));
+      const extraCategories = [];
+      (store.decks || []).forEach(d => {
+        const c = (d?.category || '').trim();
+        if (c && !knownValues.has(c.toLowerCase())) {
+          knownValues.add(c.toLowerCase());
+          extraCategories.push({ value: c, label: c });
+        }
+      });
+      if (currentCategory && !knownValues.has(currentCategory.toLowerCase())) {
+        extraCategories.push({ value: currentCategory, label: currentCategory });
+      }
+
+      const allOptions = [...baseOptions, ...extraCategories];
+      catSelectEl.innerHTML = allOptions
+        .map(o => `<option value="${this.escapeHtml(o.value)}">${this.escapeHtml(o.label)}</option>`)
+        .join('');
+
+      const matchedOpt = allOptions.find(o => o.value.toLowerCase() === currentCategory.toLowerCase());
+      catSelectEl.value = matchedOpt ? matchedOpt.value : currentCategory;
+
+      catSelectEl.onchange = () => {
+        const newCat = catSelectEl.value;
+        if (store.updateDeckCategory(deck.id, newCat)) {
+          this.showToast(`Categoría actualizada a "${newCat}".`, 'success');
+        }
+      };
+    }
+
     if (catEl) {
-      catEl.textContent = `${deck.category || 'Alabanza'} • ${totalSlides} Diapositiva${totalSlides === 1 ? '' : 's'}`;
+      catEl.textContent = `• ${totalSlides} Diapositiva${totalSlides === 1 ? '' : 's'}`;
     }
   }
 
@@ -4892,6 +5548,7 @@ class ProPresenterApp {
   closeAllModals() {
     this.hideContextMenu();
     document.querySelectorAll('.modal-overlay').forEach(modal => {
+      if (modal.getAttribute('data-blocking') === 'true') return;
       modal.classList.remove('open');
     });
   }
@@ -4989,8 +5646,18 @@ class ProPresenterApp {
     window.addEventListener('keydown', (e) => {
       const openModal = document.querySelector('.modal-overlay.open');
       if (openModal) {
-        if (e.code === 'Escape' || e.key === 'Escape') {
+        if ((e.code === 'Escape' || e.key === 'Escape') && openModal.getAttribute('data-blocking') !== 'true') {
           e.preventDefault();
+          const bulkSearchModal = document.getElementById('modal-bulk-search');
+          if (bulkSearchModal && bulkSearchModal.classList.contains('open')) {
+            bulkSearchModal.classList.remove('open');
+            this.bulkSearchItemId = null;
+            return;
+          }
+          if (this.modalCreateShow && this.modalCreateShow.classList.contains('open') && this.bulkReturnItemId) {
+            this.closeCreateShowModal?.();
+            return;
+          }
           this.closeAllModals();
         }
         return;
@@ -5006,6 +5673,7 @@ class ProPresenterApp {
         store.clearMedia();
         return;
       } else if (e.code === 'F4' || e.key === 'F4') {
+        if (!this.features.overlaysShortcut) return;
         e.preventDefault();
         store.clearOverlays();
         return;
@@ -5211,7 +5879,7 @@ class ProPresenterApp {
     if (projectBadge) projectBadge.textContent = decks.length;
     if (dockInfo) dockInfo.textContent = `${filteredDecks.length} de ${decks.length} textos`;
 
-    const showsCacheKey = JSON.stringify(filteredDecks.map(d => d.id + d.title + d.category + (d.groups?.length || 0))) + '|' + this.searchQuery + '|' + this.activeFilter;
+    const showsCacheKey = JSON.stringify(filteredDecks.map(d => d.id + d.title + d.category + (d.groups?.length || 0) + (d.assignedMedia ? `|${d.assignedMedia.id || d.assignedMedia.url}:${d.assignedMedia.name}` : ''))) + '|' + this.searchQuery + '|' + this.activeFilter;
 
     if (this.lastShowsCacheKey !== showsCacheKey) {
       this.lastShowsCacheKey = showsCacheKey;
@@ -5233,13 +5901,22 @@ class ProPresenterApp {
           const thumbPreview = isPresentation && (firstSlide.thumb || firstSlide.image)
             ? `<div style="height: 62px; margin-bottom: 6px; border-radius: 5px; overflow: hidden; background: #000; border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center;"><img src="${firstSlide.thumb || firstSlide.image}" style="width: 100%; height: 100%; object-fit: contain;" alt="" /></div>`
             : '';
+          const assignedMedia = store.resolveDeckAssignedMedia(deck);
+          const isAssignedImg = assignedMedia && ((assignedMedia.type && assignedMedia.type.startsWith('image/')) || (assignedMedia.url && /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(assignedMedia.url)));
+          const assignedMediaBadge = assignedMedia
+            ? `<div class="show-card-assigned-media" title="Fondo asignado: ${this.escapeHtml(assignedMedia.name)} (se proyectará con este show)">
+                <span class="show-card-assigned-media-label">${iconSvg(isAssignedImg ? 'image' : 'film', { size: 11 })} <span>${this.escapeHtml(assignedMedia.name)}</span></span>
+                <button class="btn-clear-deck-media" data-clear-media-deck-id="${deck.id}" title="Quitar medio asignado">&times;</button>
+              </div>`
+            : '';
 
           return `
-            <div class="show-dock-card ${isActive ? 'active-dock-show' : ''}" data-deck-id="${deck.id}">
+            <div class="show-dock-card ${isActive ? 'active-dock-show' : ''} ${assignedMedia ? 'has-assigned-media' : ''}" data-deck-id="${deck.id}">
               <div class="show-card-top">
                 <span class="show-card-title" title="${deck.title}">${isPresentation ? iconSvg('presentation', { size: 13, className: 'lucide-icon icon-gold' }) + ' ' : ''}${deck.title}</span>
                 <span class="show-card-badge">${deck.category || 'General'}</span>
               </div>
+              ${assignedMediaBadge}
               ${thumbPreview}
               <div class="show-card-snippet">${snippetText}</div>
               <div class="show-card-footer">
@@ -5263,12 +5940,24 @@ class ProPresenterApp {
             if (
               e.target.closest('.btn-delete-show') ||
               e.target.closest('.btn-toggle-project-show') ||
-              e.target.closest('.btn-edit-show-card')
+              e.target.closest('.btn-edit-show-card') ||
+              e.target.closest('.btn-clear-deck-media')
             ) return;
             store.setActiveDeck(id);
           });
           card.addEventListener('contextmenu', (e) => {
             if (deckObj) this.showContextMenu(e, { type: 'deck', id: deckObj.id, name: deckObj.title });
+          });
+          this.bindShowMediaDropTarget(card, id);
+        });
+
+        this.showsGridEl.querySelectorAll('.btn-clear-deck-media').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute('data-clear-media-deck-id');
+            if (id && store.clearDeckAssignedMedia(id)) {
+              this.showToast('Medio asignado quitado del show', 'info');
+            }
           });
         });
 
@@ -5503,16 +6192,19 @@ class ProPresenterApp {
               queuePositions.push(`#${qIdx + 1}`);
             }
           });
-          const isQueued = queuePositions.length > 0;
+          const isQueued = this.features.videoQueue && queuePositions.length > 0;
           const offlineBadgeHTML = item.isOffline
             ? `<span class="video-card-offline-badge" title="La carpeta o unidad no está disponible. Si está en la cola, se saltea al avanzar.">SIN CONEXIÓN</span>`
             : '';
           const queueBadgeHTML = isQueued
             ? `<span class="video-card-queue-badge" title="En cola de reproducción (${queuePositions.join(', ')})">${iconSvg('skip-forward', { size: 11, className: 'lucide-icon' })} ${queuePositions.join(', ')}</span>`
             : '';
+          const cardTooltip = this.features.videoQueue
+            ? 'Clic: Proyectar ahora • Alt + Clic: Agregar a la cola • Arrastrar sobre un Show: Asignar fondo'
+            : 'Clic: Proyectar ahora • Arrastrar sobre un Show: Asignar fondo';
 
           return `
-            <div class="video-card ${isActive ? 'active-video' : ''} ${isQueued ? 'queued-video' : ''} ${item.isOffline ? 'offline-media' : ''}" data-media-id="${item.id}" data-video-url="${item.url}" data-video-name="${item.name}" data-video-type="${item.type || ''}" title="Clic: Proyectar ahora • Alt + Clic: Agregar a la cola de reproducción">
+            <div class="video-card ${isActive ? 'active-video' : ''} ${isQueued ? 'queued-video' : ''} ${item.isOffline ? 'offline-media' : ''}" draggable="true" data-media-id="${item.id}" data-video-url="${item.url}" data-video-name="${item.name}" data-video-type="${item.type || ''}" title="${cardTooltip}">
               <div class="video-card-top-bar">
                 <div style="display: flex; align-items: center; gap: 4px; overflow: hidden;">
                   ${typeBadge}
@@ -5579,7 +6271,7 @@ class ProPresenterApp {
             const url = card.getAttribute('data-video-url');
             const name = card.getAttribute('data-video-name');
             const type = card.getAttribute('data-video-type') || (mediaItem ? mediaItem.type : '');
-            if (e.altKey) {
+            if (e.altKey && this.features.videoQueue) {
               e.preventDefault();
               e.stopPropagation();
               store.enqueueMedia(mediaItem || { id: mediaId, name, url, type });
@@ -5591,6 +6283,32 @@ class ProPresenterApp {
             if (mediaItem) {
               this.showContextMenu(e, { type: 'media', id: mediaItem.id, name: mediaItem.name, url: mediaItem.url });
             }
+          });
+          card.addEventListener('dragstart', (e) => {
+            const url = card.getAttribute('data-video-url');
+            const name = card.getAttribute('data-video-name');
+            const type = card.getAttribute('data-video-type') || (mediaItem ? mediaItem.type : '');
+            if (!url) {
+              e.preventDefault();
+              return;
+            }
+            const payload = { id: mediaId || '', url, name: name || 'Fondo Multimedia', type };
+            this._draggingMediaItem = payload;
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'copy';
+              try {
+                e.dataTransfer.setData('application/x-capyworship-media', JSON.stringify(payload));
+                e.dataTransfer.setData('text/plain', payload.name);
+              } catch (_) { }
+            }
+            card.classList.add('is-dragging');
+            document.body.classList.add('dragging-media-active');
+          });
+          card.addEventListener('dragend', () => {
+            this._draggingMediaItem = null;
+            card.classList.remove('is-dragging');
+            document.body.classList.remove('dragging-media-active');
+            document.querySelectorAll('.media-drop-target-hover').forEach(el => el.classList.remove('media-drop-target-hover'));
           });
         });
 
@@ -5719,7 +6437,7 @@ class ProPresenterApp {
     const dockPanel = document.getElementById('media-dock-queue-panel');
     const sidebarBox = document.getElementById('right-sidebar-queue-box');
 
-    if (queue.length === 0) {
+    if (!this.features.videoQueue || queue.length === 0) {
       if (dockPanel) dockPanel.style.display = 'none';
       if (sidebarBox) sidebarBox.style.display = 'none';
       return;
@@ -6942,6 +7660,9 @@ class ProPresenterApp {
     const btnCancel = document.getElementById('btn-cancel-obs-settings');
     const btnCopyLan = document.getElementById('btn-copy-lan-audience-url');
     const inputLanUrl = document.getElementById('input-lan-audience-url');
+    const inputLanMdnsUrl = document.getElementById('input-lan-mdns-url');
+    const btnCopyLanMdns = document.getElementById('btn-copy-lan-mdns-url');
+    const lblLanMdnsHint = document.getElementById('lbl-lan-mdns-hint');
     const badgeLanStatus = document.getElementById('badge-lan-audience-status');
     const lanExtraUrlsEl = document.getElementById('lan-audience-extra-urls');
     const btnCopyMixed = document.getElementById('btn-copy-obs-url');
@@ -6966,6 +7687,8 @@ class ProPresenterApp {
     }
 
     const syncModalFields = async () => {
+      this.syncSettingsModeUI();
+
       if (checkAlphaBg) {
         checkAlphaBg.checked = Boolean(store.state.forceTransparentBackground);
       }
@@ -6973,6 +7696,16 @@ class ProPresenterApp {
       if (checkResolumeEnabled) checkResolumeEnabled.checked = Boolean(cfg.enabled);
       if (inputResolumeHost) inputResolumeHost.value = cfg.host || '127.0.0.1';
       if (inputResolumePort) inputResolumePort.value = String(cfg.port || 8080);
+
+      if (!this.features.httpServer) {
+        if (inputLanMdnsUrl) inputLanMdnsUrl.value = '';
+        if (btnCopyLanMdns) btnCopyLanMdns.disabled = true;
+        if (inputLanUrl) inputLanUrl.value = '';
+        if (btnCopyLan) btnCopyLan.disabled = true;
+        if (badgeLanStatus) badgeLanStatus.textContent = 'Apagado (Modo Lite)';
+        if (lanExtraUrlsEl) lanExtraUrlsEl.style.display = 'none';
+        return;
+      }
 
       let serverInfo = null;
       if (window.electronAPI?.getAudienceServerInfo) {
@@ -6999,9 +7732,28 @@ class ProPresenterApp {
       if (serverInfo) {
         if (inputMixedUrl && serverInfo.url) inputMixedUrl.value = serverInfo.url;
         if (inputForceUrl && serverInfo.forceUrl) inputForceUrl.value = serverInfo.forceUrl;
+        const mdnsUrl = serverInfo.mdnsUrl || '';
+        const ipUrl = serverInfo.lanUrl || '';
+        if (inputLanMdnsUrl) {
+          if (mdnsUrl) {
+            inputLanMdnsUrl.value = mdnsUrl;
+            inputLanMdnsUrl.placeholder = '';
+          } else {
+            inputLanMdnsUrl.value = '';
+            inputLanMdnsUrl.placeholder = 'DNS local inactivo (verificá conexión Wi-Fi/Ethernet o puerto UDP 5353)';
+          }
+        }
+        if (btnCopyLanMdns) {
+          btnCopyLanMdns.disabled = !mdnsUrl;
+        }
+        if (lblLanMdnsHint) {
+          lblLanMdnsHint.textContent = mdnsUrl
+            ? 'Enlace Fijo (DNS Local — no cambia aunque cambie la IP):'
+            : 'Enlace Fijo (DNS Local — no disponible en esta red):';
+        }
         if (inputLanUrl) {
-          if (serverInfo.lanUrl) {
-            inputLanUrl.value = serverInfo.lanUrl;
+          if (ipUrl) {
+            inputLanUrl.value = ipUrl;
             inputLanUrl.placeholder = '';
           } else {
             inputLanUrl.value = '';
@@ -7009,10 +7761,14 @@ class ProPresenterApp {
           }
         }
         if (btnCopyLan) {
-          btnCopyLan.disabled = !serverInfo.lanUrl;
+          btnCopyLan.disabled = !ipUrl;
         }
         if (badgeLanStatus) {
-          if (serverInfo.running && serverInfo.lanExposed && serverInfo.lanUrl) {
+          if (serverInfo.running && serverInfo.lanExposed && mdnsUrl) {
+            badgeLanStatus.textContent = `DNS Local Activo :${serverInfo.port}`;
+            badgeLanStatus.style.color = '#34d399';
+            badgeLanStatus.style.background = 'rgba(16, 185, 129, 0.16)';
+          } else if (serverInfo.running && serverInfo.lanExposed && ipUrl) {
             badgeLanStatus.textContent = `Red Local Activa :${serverInfo.port}`;
             badgeLanStatus.style.color = '#34d399';
             badgeLanStatus.style.background = 'rgba(16, 185, 129, 0.16)';
@@ -7084,6 +7840,9 @@ class ProPresenterApp {
       this.ensureModalInteractive(modal, inputLanUrl || inputMixedUrl);
     });
 
+    inputLanMdnsUrl?.addEventListener('click', () => {
+      if (inputLanMdnsUrl.value) inputLanMdnsUrl.select();
+    });
     inputLanUrl?.addEventListener('click', () => {
       if (inputLanUrl.value) inputLanUrl.select();
     });
@@ -7091,7 +7850,8 @@ class ProPresenterApp {
     const closeObsModal = () => modal?.classList.remove('open');
     btnClose?.addEventListener('click', closeObsModal);
     btnCancel?.addEventListener('click', closeObsModal);
-    btnCopyLan?.addEventListener('click', () => copyUrlInput(inputLanUrl, 'URL Audiencia Red Local (LAN)'));
+    btnCopyLanMdns?.addEventListener('click', () => copyUrlInput(inputLanMdnsUrl, 'Enlace Fijo (DNS Local)'));
+    btnCopyLan?.addEventListener('click', () => copyUrlInput(inputLanUrl, 'URL por IP Dinámica'));
     btnCopyMixed?.addEventListener('click', () => copyUrlInput(inputMixedUrl, 'URL Modo Mixto OBS'));
     btnCopyForce?.addEventListener('click', () => copyUrlInput(inputForceUrl, 'URL Fondo Forzado OBS'));
 
@@ -7128,6 +7888,7 @@ class ProPresenterApp {
   }
 
   handleResolumeSceneTrigger(state) {
+    if (!this.features.alphaChannel && !this.features.httpServer) return;
     if (!state || state.isTextCleared || !state.liveSlideId) return;
     const triggerKey = `${state.liveDeckId || ''}:${state.liveSlideId}`;
     if (triggerKey === this._lastResolumeTriggerKey) return;
@@ -7156,7 +7917,7 @@ class ProPresenterApp {
     const projectBadge = document.querySelector('.project-count-badge');
     if (projectBadge) projectBadge.textContent = filteredSidebarDecks.length;
 
-    const projectSidebarKey = `${this.projectSearchQuery || ''}|${store.activeDeckId || ''}|${store.projectDeckIds.join(',')}|${filteredSidebarDecks.map(d => `${d.id}:${d.title}:${d.category || d.type}`).join('|')}`;
+    const projectSidebarKey = `${this.projectSearchQuery || ''}|${store.activeDeckId || ''}|${store.projectDeckIds.join(',')}|${filteredSidebarDecks.map(d => `${d.id}:${d.title}:${d.category || d.type}:${d.assignedMedia?.url || ''}:${d.assignedMedia?.name || ''}`).join('|')}`;
     if (this._lastProjectSidebarKey !== projectSidebarKey) {
       this._lastProjectSidebarKey = projectSidebarKey;
       if (filteredSidebarDecks.length === 0 && hasProjSearch) {
@@ -7168,10 +7929,19 @@ class ProPresenterApp {
       } else {
         this.deckListEl.innerHTML = filteredSidebarDecks.map(deck => {
           const isInProject = store.projectDeckIds.includes(deck.id);
+          const assignedMedia = store.resolveDeckAssignedMedia(deck);
+          const isAssignedImg = assignedMedia && ((assignedMedia.type && assignedMedia.type.startsWith('image/')) || (assignedMedia.url && /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(assignedMedia.url)));
+          const assignedBadgeHtml = assignedMedia
+            ? `<span class="deck-item-media-badge" title="Medio asignado: ${this.escapeHtml(assignedMedia.name)} (se proyectará con este show)">
+                ${iconSvg(isAssignedImg ? 'image' : 'film', { size: 11 })}
+                <button class="btn-clear-deck-media" data-clear-media-deck-id="${deck.id}" title="Quitar medio asignado">&times;</button>
+              </span>`
+            : '';
           return `
-            <div class="deck-item ${deck.id === store.activeDeckId ? 'active' : ''}" data-deck-id="${deck.id}">
+            <div class="deck-item ${deck.id === store.activeDeckId ? 'active' : ''} ${assignedMedia ? 'has-assigned-media' : ''}" data-deck-id="${deck.id}">
               <span class="deck-item-title" title="${deck.title}">${deck.title}</span>
               <div class="deck-item-actions">
+                ${assignedBadgeHtml}
                 <span class="deck-item-tag">${deck.category || deck.type}</span>
                 <button class="btn-edit-project-item" data-edit-id="${deck.id}" title="Editar canción">${iconSvg('pencil', { size: 12 })}</button>
                 ${isInProject ? `<button class="btn-remove-project-item" data-remove-id="${deck.id}" title="Quitar del proyecto (mantener en biblioteca)">${iconSvg('x', { size: 12 })}</button>` : ''}
@@ -7185,11 +7955,26 @@ class ProPresenterApp {
         const id = el.getAttribute('data-deck-id');
         const deckObj = decks.find(d => d.id === id);
         el.addEventListener('click', (e) => {
-          if (e.target.closest('.btn-remove-project-item') || e.target.closest('.btn-edit-project-item')) return;
+          if (
+            e.target.closest('.btn-remove-project-item') ||
+            e.target.closest('.btn-edit-project-item') ||
+            e.target.closest('.btn-clear-deck-media')
+          ) return;
           store.setActiveDeck(id);
         });
         el.addEventListener('contextmenu', (e) => {
           if (deckObj) this.showContextMenu(e, { type: 'project-item', id: deckObj.id, name: deckObj.title });
+        });
+        this.bindShowMediaDropTarget(el, id);
+      });
+
+      this.deckListEl.querySelectorAll('.btn-clear-deck-media').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.getAttribute('data-clear-media-deck-id');
+          if (id && store.clearDeckAssignedMedia(id)) {
+            this.showToast('Medio asignado quitado del show', 'info');
+          }
         });
       });
 
@@ -7224,6 +8009,35 @@ class ProPresenterApp {
     if (activeDeck) {
       this.activeDeckTitle.textContent = activeDeck.title;
       this.activeDeckCategory.textContent = `${activeDeck.category || activeDeck.type} • ${activeDeck.groups.length} Secciones`;
+
+      const activeDeckAssigned = store.resolveDeckAssignedMedia(activeDeck);
+      if (this.activeDeckMediaChipEl) {
+        if (activeDeckAssigned && activeDeckAssigned.url) {
+          const isAssignedImg = (activeDeckAssigned.type && activeDeckAssigned.type.startsWith('image/')) ||
+            /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(activeDeckAssigned.url);
+          const chipThumb = activeDeckAssigned.thumbnail || (isAssignedImg ? activeDeckAssigned.url : '');
+          const chipKey = `${activeDeck.id}|${activeDeckAssigned.url}|${activeDeckAssigned.name}|${chipThumb ? '1' : '0'}`;
+          if (this._lastActiveDeckMediaChipKey !== chipKey) {
+            this._lastActiveDeckMediaChipKey = chipKey;
+            this.activeDeckMediaChipEl.style.display = 'inline-flex';
+            this.activeDeckMediaChipEl.innerHTML = `
+              ${chipThumb ? `<img class="deck-assigned-media-chip-thumb" src="${chipThumb}" alt="" />` : `<span class="deck-assigned-media-chip-icon">${iconSvg(isAssignedImg ? 'image' : 'film', { size: 11 })}</span>`}
+              <span class="deck-assigned-media-chip-name" title="Fondo asignado: ${this.escapeHtml(activeDeckAssigned.name)}">${this.escapeHtml(activeDeckAssigned.name)}</span>
+              <button type="button" class="btn-clear-deck-media" data-clear-media-deck-id="${activeDeck.id}" title="Quitar fondo asignado">&times;</button>
+            `;
+            this.activeDeckMediaChipEl.querySelector('.btn-clear-deck-media')?.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (store.clearDeckAssignedMedia(activeDeck.id)) {
+                this.showToast('Medio asignado quitado del show', 'info');
+              }
+            });
+          }
+        } else {
+          this._lastActiveDeckMediaChipKey = '';
+          this.activeDeckMediaChipEl.style.display = 'none';
+          this.activeDeckMediaChipEl.innerHTML = '';
+        }
+      }
 
       // Render Deck Sections Quick Navigation Bar
       const sectionsNavEl = document.getElementById('deck-sections-nav');
@@ -7272,19 +8086,37 @@ class ProPresenterApp {
         }
       }
 
-      const activeMediaUrlForKey = (!state.isMediaCleared && state.activeVideoUrl) ? state.activeVideoUrl : '';
-      const activeMediaItemForKey = activeMediaUrlForKey ? state.mediaLibrary?.find(m => m.url === activeMediaUrlForKey) : null;
+      const liveMediaUrlForKey = (!state.isMediaCleared && state.activeVideoUrl) ? state.activeVideoUrl : '';
+      const isDeckLiveNow = state.liveDeckId === activeDeck.id && !state.isTextCleared && state.liveContentType === 'slide';
+      const useAssignedForPreview = Boolean(!isDeckLiveNow && activeDeckAssigned && activeDeckAssigned.url && !activeDeckAssigned.isOffline);
+      const previewMediaUrlForKey = useAssignedForPreview ? activeDeckAssigned.url : liveMediaUrlForKey;
+      const previewMediaItemForKey = useAssignedForPreview
+        ? activeDeckAssigned
+        : (liveMediaUrlForKey ? state.mediaLibrary?.find(m => m.url === liveMediaUrlForKey) : null);
       const slideCardsStructuralKey = JSON.stringify({
         deckId: activeDeck.id,
         templateId: activeDeck.templateId,
         activeTplId: store.activeTemplateId,
         deckStyle: activeDeck.style,
-        mediaUrl: activeMediaUrlForKey,
-        mediaThumb: activeMediaItemForKey?.thumbnail ? '1' : '0',
+        mediaUrl: previewMediaUrlForKey,
+        mediaThumb: previewMediaItemForKey?.thumbnail ? '1' : '0',
         groups: activeDeck.groups.map(g => ({
           name: g.name,
           badge: g.badge,
-          slides: g.slides.map(s => ({ id: s.id, text: s.text, image: s.image, notes: s.notes, style: s.style, isLt: s.isLowerThird }))
+          slides: g.slides.map(s => {
+            const resolvedSlideMedia = store.resolveSlideAssignedMedia(s);
+            return {
+              id: s.id,
+              text: s.text,
+              image: s.image,
+              notes: s.notes,
+              style: s.style,
+              isLt: s.isLowerThird,
+              mediaUrl: resolvedSlideMedia?.url || '',
+              mediaName: resolvedSlideMedia?.name || '',
+              mediaThumb: resolvedSlideMedia?.thumbnail ? '1' : '0'
+            };
+          })
         }))
       });
 
@@ -7351,10 +8183,29 @@ class ProPresenterApp {
               maxLines > 0 ? `display: -webkit-box; -webkit-line-clamp: ${maxLines}; -webkit-box-orient: vertical; overflow: hidden;` : 'display: inline-block;'
             ].join('; ');
 
-            const activeMediaUrl = (!state.isMediaCleared && state.activeVideoUrl) ? state.activeVideoUrl : '';
-            const activeMediaItem = activeMediaUrl ? state.mediaLibrary?.find(m => m.url === activeMediaUrl) : null;
+            const slideAssigned = store.resolveSlideAssignedMedia(slide);
+            const hasSlideAssigned = Boolean(slideAssigned && slideAssigned.url && !slideAssigned.isOffline);
+            const isSlideAssignedImg = hasSlideAssigned && (
+              (slideAssigned.type && slideAssigned.type.startsWith('image/')) ||
+              /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(slideAssigned.url)
+            );
+            const slideAssignedBadgeHTML = slideAssigned && slideAssigned.url
+              ? `<span class="slide-card-media-badge" title="Medio asignado a esta filmina: ${this.escapeHtml(slideAssigned.name)}">
+                  ${iconSvg(isSlideAssignedImg ? 'image' : 'film', { size: 10 })}
+                  <span class="slide-card-media-badge-name">${this.escapeHtml(slideAssigned.name)}</span>
+                  <button type="button" class="btn-clear-slide-media" data-gidx="${gIdx}" data-sidx="${sIdx}" title="Quitar medio de esta filmina">&times;</button>
+                </span>`
+              : '';
+
+            const activeMediaUrl = hasSlideAssigned ? slideAssigned.url : previewMediaUrlForKey;
+            const activeMediaItem = hasSlideAssigned ? slideAssigned : previewMediaItemForKey;
             const activeMediaThumb = activeMediaItem?.thumbnail || '';
-            const isImg = (state.activeVideoType && state.activeVideoType.startsWith('image/')) || (state.activeVideoIsImage && !state.activeVideoType?.startsWith('video/')) || (activeMediaUrl && !activeMediaUrl.startsWith('blob:') && !!activeMediaUrl.match(/\.(jpeg|jpg|gif|png|webp|svg)($|\?)/i));
+            const effectiveMediaType = hasSlideAssigned
+              ? (slideAssigned.type || '')
+              : (useAssignedForPreview ? (activeDeckAssigned?.type || '') : (state.activeVideoType || ''));
+            const isImg = (effectiveMediaType && effectiveMediaType.startsWith('image/')) ||
+              (!hasSlideAssigned && !useAssignedForPreview && state.activeVideoIsImage && !effectiveMediaType?.startsWith('video/')) ||
+              (activeMediaUrl && !activeMediaUrl.startsWith('blob:') && !!activeMediaUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i));
             const slideImgSrc = slide.thumb || slide.image || '';
 
             if (slideImgSrc) {
@@ -7362,10 +8213,11 @@ class ProPresenterApp {
                 ? `<span title="Notas del orador: ${this.escapeHtml(slide.notes)}" style="position: absolute; bottom: 26px; right: 6px; background: rgba(15, 23, 42, 0.85); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); border-radius: 4px; font-size: 0.62rem; font-weight: 700; padding: 1px 5px; z-index: 3; display: inline-flex; align-items: center; gap: 3px;">${iconSvg('file-text', { size: 10 })} Notas</span>`
                 : '';
               return `
-                <div class="slide-card ${isLive ? 'active-live' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" style="background: #000;">
+                <div class="slide-card ${isLive ? 'active-live' : ''} ${slideAssigned ? 'has-assigned-media' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" data-card-idx="${cardIdx}" style="background: #000;">
                   <img src="${slideImgSrc}" alt="Diapositiva ${cardIdx}" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; pointer-events: none;" />
                   <span class="slide-card-index">${cardIdx}</span>
                   <span class="slide-card-live-badge">EN VIVO</span>
+                  ${slideAssignedBadgeHTML}
                   ${notesIndicator}
                   <div class="slide-card-footer-line">
                     <span class="badge ${group.badge} slide-card-section-badge" data-gidx="${gIdx}" data-sidx="${sIdx}" title="Diapositiva ${cardIdx}">
@@ -7388,10 +8240,11 @@ class ProPresenterApp {
             }
 
             return `
-              <div class="slide-card ${isLive ? 'active-live' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}">
+              <div class="slide-card ${isLive ? 'active-live' : ''} ${slideAssigned ? 'has-assigned-media' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" data-card-idx="${cardIdx}">
                 ${cardBgHTML}
                 <span class="slide-card-index">${cardIdx}</span>
                 <span class="slide-card-live-badge">EN VIVO</span>
+                ${slideAssignedBadgeHTML}
                 <div class="slide-card-text-wrapper" style="position: absolute; left: 5%; right: 5%; top: ${posY}%; transform: translateY(-50%); text-align: ${textAlign}; pointer-events: none; z-index: 2;">
                   <div class="slide-card-text" style="${tplStyles}">${slide.text.replace(/\n/g, '<br/>')}</div>
                 </div>
@@ -7415,12 +8268,23 @@ class ProPresenterApp {
         this.slideGroupsWrapper.querySelectorAll('.slide-card').forEach(card => {
           const gIdx = parseInt(card.getAttribute('data-gidx'));
           const sIdx = parseInt(card.getAttribute('data-sidx'));
+          const cardIdx = parseInt(card.getAttribute('data-card-idx')) || (sIdx + 1);
           const groupObj = activeDeck.groups[gIdx];
           const slideObj = groupObj?.slides[sIdx];
 
-          card.addEventListener('click', () => {
+          card.addEventListener('click', (e) => {
+            if (e.target.closest('.btn-clear-slide-media')) return;
             store.setLiveSlide(gIdx, sIdx);
           });
+
+          card.querySelector('.btn-clear-slide-media')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (store.clearSlideAssignedMedia(activeDeck.id, gIdx, sIdx)) {
+              this.showToast(`Medio asignado quitado de Filmina #${cardIdx}`, 'info');
+            }
+          });
+
+          this.bindSlideMediaDropTarget(card, activeDeck.id, gIdx, sIdx, cardIdx);
 
           card.querySelector('.slide-card-section-badge')?.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -7473,7 +8337,7 @@ class ProPresenterApp {
     });
 
     // Sync Fondo Alpha (Resolume) toggle & preview checkerboard state
-    const isAlphaBgActive = Boolean(state.forceTransparentBackground);
+    const isAlphaBgActive = this.features.alphaChannel && Boolean(state.forceTransparentBackground);
     const btnAlphaBg = document.getElementById('btn-toggle-alpha-bg');
     const lblAlphaBg = document.getElementById('lbl-alpha-bg-toggle');
     if (btnAlphaBg) {
@@ -7512,7 +8376,7 @@ class ProPresenterApp {
     }
 
     if (bgA && bgB) {
-      const stageActive = Boolean(state.stageMedia && state.stageMedia.active);
+      const stageActive = this.features.dualMix && Boolean(state.stageMedia && state.stageMedia.active);
       const targetOperatorMediaUrl = stageActive
         ? (state.stageMedia.mainVideo?.src || '')
         : state.activeVideoUrl;
@@ -7523,7 +8387,7 @@ class ProPresenterApp {
       const shouldOperatorMute = this.isAudienceOpen || !!state.isMediaAudioMuted;
       const operatorVolume = typeof state.mediaAudioVolume === 'number' ? state.mediaAudioVolume : 1.0;
       const playbackRate = typeof state.mediaPlaybackRate === 'number' ? Math.max(0.25, Math.min(2.0, state.mediaPlaybackRate)) : 1.0;
-      const hasQueue = Array.isArray(state.mediaQueue) && state.mediaQueue.length > 0;
+      const hasQueue = this.features.videoQueue && Array.isArray(state.mediaQueue) && state.mediaQueue.length > 0;
       const shouldLoop = stageActive ? Boolean(state.stageMedia.mainVideo?.loop) : !hasQueue;
 
       bgA.muted = shouldOperatorMute;
@@ -7810,10 +8674,13 @@ class ProPresenterApp {
     }
 
     // Update transition toggle buttons & slider active state
+    const simpleMode = (state.textTransition === 'cut' && state.mediaTransition === 'cut') ? 'cut' : 'fade';
     document.querySelectorAll('.btn-trans-toggle').forEach(btn => {
       const type = btn.getAttribute('data-trans-type');
       const mode = btn.getAttribute('data-mode');
-      if (type === 'text') {
+      if (type === 'simple') {
+        btn.classList.toggle('active', simpleMode === mode);
+      } else if (type === 'text') {
         btn.classList.toggle('active', state.textTransition === mode);
       } else if (type === 'media') {
         btn.classList.toggle('active', state.mediaTransition === mode);
@@ -7893,8 +8760,8 @@ class ProPresenterApp {
     const statusText = document.getElementById('status-text');
     const statusBgLayer = document.getElementById('status-bg-layer');
     if (statusBgLayer) {
-      const qLen = Array.isArray(state.mediaQueue) ? state.mediaQueue.length : 0;
-      if (state.forceTransparentBackground) {
+      const qLen = this.features.videoQueue && Array.isArray(state.mediaQueue) ? state.mediaQueue.length : 0;
+      if (this.features.alphaChannel && state.forceTransparentBackground) {
         statusBgLayer.textContent = "ALPHA (RESOLUME)";
         statusBgLayer.style.color = "#34d399";
       } else if (state.isMediaCleared || !state.activeVideoUrl) {
@@ -7915,6 +8782,233 @@ class ProPresenterApp {
       statusDot?.classList.remove('live');
       if (statusText) statusText.textContent = "Consola lista • Esperando diapositiva";
     }
+  }
+
+  // =========================================================================
+  // PERFILES MODO LITE / MODO PRO (Feature Flags & Cambio de Perfil)
+  // =========================================================================
+  async initAppMode() {
+    let resolvedMode = null;
+    try {
+      if (window.electronAPI && typeof window.electronAPI.getAppMode === 'function') {
+        resolvedMode = normalizeAppMode(await window.electronAPI.getAppMode());
+      } else if (typeof localStorage !== 'undefined') {
+        resolvedMode = normalizeAppMode(localStorage.getItem('capyworship_app_mode'));
+      }
+    } catch (_) {
+      resolvedMode = null;
+    }
+
+    if (!resolvedMode) {
+      // Primera ejecución: aplicar Modo Lite detrás y mostrar modal de bienvenida bloqueante
+      this.applyAppMode(APP_MODES.LITE, { isPendingSelection: true });
+      const welcomeModal = document.getElementById('modal-welcome-mode');
+      if (welcomeModal) {
+        welcomeModal.classList.add('open');
+      }
+      return;
+    }
+
+    this.applyAppMode(resolvedMode);
+  }
+
+  applyAppMode(mode, { isPendingSelection = false } = {}) {
+    const normalized = normalizeAppMode(mode) || APP_MODES.LITE;
+    this.appMode = isPendingSelection ? null : normalized;
+    this.features = getFeatures(normalized);
+    const isPro = normalized === APP_MODES.PRO;
+
+    if (document.body) {
+      document.body.dataset.appMode = normalized;
+    }
+
+    // Badge indicador en barra superior
+    if (this.brandBadgeEl) {
+      const ver = pkg && pkg.version ? ` v${pkg.version}` : '';
+      this.brandBadgeEl.textContent = `${isPro ? 'PRO' : 'LITE'}${ver}`;
+      this.brandBadgeEl.classList.toggle('mode-pro', isPro);
+      this.brandBadgeEl.classList.toggle('mode-lite', !isPro);
+      this.brandBadgeEl.classList.add('mode-clickable');
+      this.brandBadgeEl.title = isPro
+        ? 'Modo Pro activo — Clic para cambiar de perfil en Ajustes'
+        : 'Modo Lite activo — Clic para cambiar de perfil en Ajustes';
+    }
+
+    // 1. Combinación Dual (tab en barra superior)
+    const stageModeTab = document.querySelector('.mode-tab[data-mode="stage"]');
+    if (stageModeTab) stageModeTab.style.display = this.features.dualMix ? '' : 'none';
+    if (!this.features.dualMix) {
+      this.closeStageModeView(true);
+    }
+
+    // 2. Stage Display (botón header + panel derecho)
+    const btnOpenStage = document.getElementById('btn-open-stage');
+    if (btnOpenStage) btnOpenStage.style.display = this.features.stageDisplay ? '' : 'none';
+    const rightStageTabs = document.getElementById('right-stage-panel-tabs');
+    if (rightStageTabs) rightStageTabs.style.display = this.features.stageDisplay ? '' : 'none';
+    const tabMonitors = document.getElementById('tab-monitors');
+    if (tabMonitors) tabMonitors.style.display = this.features.stageDisplay ? '' : 'none';
+
+    // 3. Videowall (grupo completo en barra superior)
+    const videowallGroup = document.getElementById('videowall-output-group');
+    if (videowallGroup) videowallGroup.style.display = this.features.videowall ? '' : 'none';
+
+    // 4. Canal Alpha (botón header + badge en preview)
+    const btnAlpha = document.getElementById('btn-toggle-alpha-bg');
+    if (btnAlpha) btnAlpha.style.display = this.features.alphaChannel ? '' : 'none';
+    const alphaBadge = document.getElementById('operator-alpha-badge');
+    if (alphaBadge) alphaBadge.style.display = this.features.alphaChannel ? '' : 'none';
+
+    // 5. Dock Inferior: Calendar (4 pestañas en Lite, 5 en Pro)
+    const calendarTab = document.querySelector('.res-tab[data-res="calendar"]');
+    if (calendarTab) calendarTab.style.display = this.features.calendar ? '' : 'none';
+    if (!this.features.calendar && this.activeResTab === 'calendar') {
+      document.querySelector('.res-tab[data-res="shows"]')?.click();
+    }
+
+    // 6. Cola de Videos (píldora de ayuda y paneles de cola)
+    const queueHintPill = document.getElementById('media-queue-hint-pill');
+    if (queueHintPill) queueHintPill.style.display = this.features.videoQueue ? '' : 'none';
+    if (!this.features.videoQueue) {
+      const dockQueue = document.getElementById('media-dock-queue-panel');
+      const sidebarQueue = document.getElementById('right-sidebar-queue-box');
+      if (dockQueue) dockQueue.style.display = 'none';
+      if (sidebarQueue) sidebarQueue.style.display = 'none';
+    }
+
+    // 7. Motor de Transiciones (Simplificado en Lite vs Avanzado en Pro)
+    const transSimpleRow = document.getElementById('transition-row-simple');
+    const transTextRow = document.getElementById('transition-row-text');
+    const transMediaRow = document.getElementById('transition-row-media');
+    const transDurRow = document.getElementById('transition-row-duration');
+    if (transSimpleRow) transSimpleRow.style.display = this.features.advancedTransitions ? 'none' : '';
+    if (transTextRow) transTextRow.style.display = this.features.advancedTransitions ? '' : 'none';
+    if (transMediaRow) transMediaRow.style.display = this.features.advancedTransitions ? '' : 'none';
+    if (transDurRow) transDurRow.style.display = this.features.advancedTransitions ? '' : 'none';
+
+    // 8. Atajo / botón Overlays (F4)
+    const btnClearOverlays = document.getElementById('btn-clear-overlays');
+    if (btnClearOverlays) btnClearOverlays.style.display = this.features.overlaysShortcut ? '' : 'none';
+
+    // 9. Sección LAN en Ajustes (solo si httpServer está activo)
+    const lanSection = document.getElementById('settings-lan-section');
+    const lanLiteNote = document.getElementById('settings-lan-lite-note');
+    if (lanSection) lanSection.style.display = this.features.httpServer ? '' : 'none';
+    if (lanLiteNote) lanLiteNote.style.display = this.features.httpServer ? 'none' : 'block';
+
+    this.syncSettingsModeUI();
+
+    // Re-renderizar grilla de medios y controles con los nuevos flags
+    this.lastMediaCacheKey = null;
+    if (!isPendingSelection) {
+      this.renderUI(store.state, store.decks);
+    }
+  }
+
+  syncSettingsModeUI() {
+    const activeMode = this.appMode || APP_MODES.LITE;
+    const isPro = activeMode === APP_MODES.PRO;
+
+    const badge = document.getElementById('badge-settings-current-mode');
+    if (badge) {
+      badge.textContent = isPro ? 'Modo Pro Activo' : 'Modo Lite Activo';
+      badge.classList.toggle('mode-pro', isPro);
+      badge.classList.toggle('mode-lite', !isPro);
+    }
+
+    const btnLite = document.getElementById('btn-select-mode-lite');
+    const btnPro = document.getElementById('btn-select-mode-pro');
+    if (btnLite) btnLite.classList.toggle('active', !isPro);
+    if (btnPro) btnPro.classList.toggle('active', isPro);
+  }
+
+  initModeSwitcherEvents() {
+    // Clic en el badge LITE/PRO del header abre Ajustes
+    this.brandBadgeEl?.addEventListener('click', () => {
+      document.getElementById('btn-quick-settings')?.click();
+    });
+
+    // Botones del modal de bienvenida (primera ejecución)
+    const welcomeModal = document.getElementById('modal-welcome-mode');
+    const handleInitialModeChoice = async (chosenMode) => {
+      const normalized = normalizeAppMode(chosenMode);
+      if (!normalized) return;
+      try {
+        if (window.electronAPI && typeof window.electronAPI.setAppMode === 'function') {
+          await window.electronAPI.setAppMode(normalized, { relaunch: false });
+        } else if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('capyworship_app_mode', normalized);
+        }
+      } catch (err) {
+        console.warn('[AppMode] No se pudo guardar el perfil inicial:', err);
+      }
+      if (welcomeModal) {
+        welcomeModal.classList.remove('open');
+      }
+      this.applyAppMode(normalized);
+      this.showToast(
+        normalized === APP_MODES.PRO
+          ? 'Modo Pro activado: todas las funciones avanzadas están listas.'
+          : 'Modo Lite activado: interfaz simple y liviana lista para operar.',
+        'success'
+      );
+    };
+
+    document.getElementById('btn-welcome-choose-lite')?.addEventListener('click', () => {
+      handleInitialModeChoice(APP_MODES.LITE);
+    });
+    document.getElementById('btn-welcome-choose-pro')?.addEventListener('click', () => {
+      handleInitialModeChoice(APP_MODES.PRO);
+    });
+
+    // Selector de perfil en Ajustes -> abre modal de confirmación
+    const confirmModal = document.getElementById('modal-confirm-mode-switch');
+    const confirmMsg = document.getElementById('lbl-confirm-mode-switch-msg');
+    const requestModeSwitch = (targetMode) => {
+      const normalized = normalizeAppMode(targetMode);
+      if (!normalized || normalized === this.appMode) return;
+      this.pendingSwitchMode = normalized;
+      if (confirmMsg) {
+        const label = normalized === APP_MODES.PRO ? 'Modo Pro' : 'Modo Lite';
+        confirmMsg.textContent = `Cambiar a ${label} reiniciará CapyWorship. ¿Continuar?`;
+      }
+      confirmModal?.classList.add('open');
+    };
+
+    document.getElementById('btn-select-mode-lite')?.addEventListener('click', () => {
+      requestModeSwitch(APP_MODES.LITE);
+    });
+    document.getElementById('btn-select-mode-pro')?.addEventListener('click', () => {
+      requestModeSwitch(APP_MODES.PRO);
+    });
+
+    const closeConfirmModal = () => {
+      this.pendingSwitchMode = null;
+      confirmModal?.classList.remove('open');
+    };
+
+    document.getElementById('btn-cancel-mode-switch')?.addEventListener('click', closeConfirmModal);
+    document.getElementById('btn-close-confirm-mode-switch')?.addEventListener('click', closeConfirmModal);
+
+    document.getElementById('btn-confirm-mode-switch')?.addEventListener('click', async () => {
+      const targetMode = this.pendingSwitchMode;
+      if (!targetMode) {
+        closeConfirmModal();
+        return;
+      }
+      try {
+        if (window.electronAPI && typeof window.electronAPI.setAppMode === 'function') {
+          await window.electronAPI.setAppMode(targetMode);
+        } else if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('capyworship_app_mode', targetMode);
+          window.location.reload();
+        }
+      } catch (err) {
+        console.warn('[AppMode] Error al cambiar de modo:', err);
+        this.showToast('No se pudo cambiar el modo de la aplicación.', 'warn');
+        closeConfirmModal();
+      }
+    });
   }
 }
 

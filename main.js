@@ -11,6 +11,7 @@ const { scanPhysicalFolder } = require('./electron/physical-folder-scan');
 const { createPersistentBibles, BIBLES_STORAGE_KEY } = require('./electron/persistent-bibles');
 const { writeFileAtomic, writeFileAtomicSync, createSerialRunner } = require('./electron/atomic-write');
 const { getSystemFonts, getWindowsScreensInfo, mapDisplaysWithOsNumbers } = require('./electron/system-info');
+const { normalizeAppMode, loadAppMode, saveAppMode, isProMode, sanitizeBroadcastStateForMode } = require('./electron/app-config');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
 // ejecutables portables y versiones instaladas compartan y conserven el 100% de canciones, biblias y medios.
@@ -178,9 +179,42 @@ let videowallWindow = null;
 let lastBroadcastState = null;
 let localAudienceServer = null;
 let appSettings = loadAppSettings(__dirname);
+let currentAppMode = null;
 let splashShownAt = 0;
 let isMainRevealed = false;
 let splashFallbackTimer = null;
+
+function getAppConfigPath() {
+  return path.join(app.getPath('userData'), 'app-config.json');
+}
+
+function startLocalAudienceServerIfNeeded() {
+  if (!isProMode(currentAppMode)) return null;
+  if (localAudienceServer) return localAudienceServer;
+
+  const rawPort = appSettings?.AudienceServer?.Port ?? appSettings?.audienceServer?.port ?? appSettings?.httpPort;
+  const parsedPort = Number.parseInt(rawPort, 10);
+  const audienceServerPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 3456;
+  const audienceServerHost = appSettings?.AudienceServer?.Host || '0.0.0.0';
+  const audienceServerMdnsHostname = appSettings?.AudienceServer?.LocalDomain || 'capyworship.local';
+  const audienceServerEnableMdns = appSettings?.AudienceServer?.EnableMdns !== false;
+
+  const distDir = path.join(__dirname, 'dist');
+  const preferDist = !isDev || app.isPackaged || !fs.existsSync(path.join(__dirname, 'audience.html'));
+  const staticRootDir = preferDist && fs.existsSync(distDir) ? distDir : __dirname;
+  const staticFallbackDir = staticRootDir === distDir ? __dirname : (fs.existsSync(distDir) ? distDir : null);
+
+  localAudienceServer = new LocalAudienceServer({
+    host: audienceServerHost,
+    port: audienceServerPort,
+    rootDir: staticRootDir,
+    fallbackRootDir: staticFallbackDir,
+    mdnsHostname: audienceServerMdnsHostname,
+    enableMdns: audienceServerEnableMdns
+  });
+  localAudienceServer.start();
+  return localAudienceServer;
+}
 
 const isDev = process.env.NODE_ENV === 'development' || (!app.isPackaged && process.env.NODE_ENV !== 'production');
 const DEV_PORT = process.env.PORT || 3000;
@@ -432,9 +466,10 @@ function closeAudienceWindow() {
 
 
 function openStageWindow() {
+  if (!isProMode(currentAppMode)) return false;
   if (stageWindow && !stageWindow.isDestroyed()) {
     stageWindow.focus();
-    return;
+    return true;
   }
 
   const displays = screen.getAllDisplays();
@@ -492,6 +527,7 @@ function resolveTargetDisplay(displayId) {
 }
 
 function openVideowallWindow(displayId) {
+  if (!isProMode(currentAppMode)) return false;
   const targetDisplay = resolveTargetDisplay(displayId);
 
   if (videowallWindow && !videowallWindow.isDestroyed()) {
@@ -563,6 +599,7 @@ function openVideowallWindow(displayId) {
 }
 
 function closeVideowallWindow() {
+  if (!isProMode(currentAppMode)) return false;
   if (videowallWindow && !videowallWindow.isDestroyed()) {
     videowallWindow.close();
   }
@@ -575,14 +612,32 @@ ipcMain.on('open-audience-window', (_event, displayId) => openAudienceWindow(dis
 ipcMain.handle('open-audience-window', (_event, displayId) => openAudienceWindow(displayId));
 ipcMain.on('close-audience-window', () => closeAudienceWindow());
 ipcMain.handle('close-audience-window', () => closeAudienceWindow());
-ipcMain.on('open-stage-window', () => openStageWindow());
+ipcMain.on('open-stage-window', () => {
+  if (!isProMode(currentAppMode)) return;
+  openStageWindow();
+});
 ipcMain.handle('is-audience-open', () => !!(audienceWindow && !audienceWindow.isDestroyed()));
 
-ipcMain.on('open-videowall', (_event, displayId) => openVideowallWindow(displayId));
-ipcMain.handle('open-videowall', (_event, displayId) => openVideowallWindow(displayId));
-ipcMain.on('close-videowall', () => closeVideowallWindow());
-ipcMain.handle('close-videowall', () => closeVideowallWindow());
-ipcMain.handle('is-videowall-open', () => !!(videowallWindow && !videowallWindow.isDestroyed()));
+ipcMain.on('open-videowall', (_event, displayId) => {
+  if (!isProMode(currentAppMode)) return;
+  openVideowallWindow(displayId);
+});
+ipcMain.handle('open-videowall', (_event, displayId) => {
+  if (!isProMode(currentAppMode)) return false;
+  return openVideowallWindow(displayId);
+});
+ipcMain.on('close-videowall', () => {
+  if (!isProMode(currentAppMode)) return;
+  closeVideowallWindow();
+});
+ipcMain.handle('close-videowall', () => {
+  if (!isProMode(currentAppMode)) return false;
+  return closeVideowallWindow();
+});
+ipcMain.handle('is-videowall-open', () => {
+  if (!isProMode(currentAppMode)) return false;
+  return !!(videowallWindow && !videowallWindow.isDestroyed());
+});
 
 ipcMain.on('focus-main-window', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -872,18 +927,21 @@ ipcMain.handle('delete-presentation-assets', async (_event, assetId) => {
 
 // Real-Time High Performance Local IPC Broadcast Synchronization
 ipcMain.on('broadcast-update', (event, state) => {
-  lastBroadcastState = state;
+  const effectiveState = sanitizeBroadcastStateForMode(state, currentAppMode);
+  lastBroadcastState = effectiveState;
   if (audienceWindow && !audienceWindow.isDestroyed()) {
-    audienceWindow.webContents.send('broadcast-update', state);
+    audienceWindow.webContents.send('broadcast-update', effectiveState);
   }
-  if (stageWindow && !stageWindow.isDestroyed()) {
-    stageWindow.webContents.send('broadcast-update', state);
-  }
-  if (videowallWindow && !videowallWindow.isDestroyed()) {
-    videowallWindow.webContents.send('broadcast-update', state);
-  }
-  if (localAudienceServer) {
-    localAudienceServer.broadcastState(state);
+  if (isProMode(currentAppMode)) {
+    if (stageWindow && !stageWindow.isDestroyed()) {
+      stageWindow.webContents.send('broadcast-update', state);
+    }
+    if (videowallWindow && !videowallWindow.isDestroyed()) {
+      videowallWindow.webContents.send('broadcast-update', state);
+    }
+    if (localAudienceServer) {
+      localAudienceServer.broadcastState(state);
+    }
   }
 });
 
@@ -894,7 +952,42 @@ ipcMain.on('media-ended', (_event, url) => {
 });
 
 ipcMain.handle('get-app-settings', () => appSettings);
-ipcMain.handle('get-audience-server-info', () => (localAudienceServer ? localAudienceServer.getInfo() : null));
+ipcMain.handle('get-audience-server-info', () => (isProMode(currentAppMode) && localAudienceServer ? localAudienceServer.getInfo() : null));
+ipcMain.handle('get-app-mode', () => currentAppMode);
+ipcMain.handle('set-app-mode', (_event, mode, options = {}) => {
+  const normalized = normalizeAppMode(mode);
+  if (!normalized) {
+    throw new Error(`Modo de aplicación inválido: ${mode}`);
+  }
+  const wasUnconfigured = currentAppMode === null;
+  saveAppMode(getAppConfigPath(), normalized);
+  currentAppMode = normalized;
+
+  // En primera ejecución (appMode era null), permitir aplicar sin reiniciar si se solicita
+  if (options && options.relaunch === false && wasUnconfigured) {
+    if (isProMode(currentAppMode)) {
+      startLocalAudienceServerIfNeeded();
+    }
+    return currentAppMode;
+  }
+
+  // Cambio de modo con reinicio limpio para inicializar o liberar servidor HTTP/SSE y ventanas
+  if (savePersistentDbTimer) {
+    clearTimeout(savePersistentDbTimer);
+    savePersistentDbTimer = null;
+  }
+  if (pendingPersistentStorage) {
+    flushPersistentStorageToDiskSync();
+  }
+  persistentBibles.flushSync();
+  if (localAudienceServer) {
+    try { localAudienceServer.stop(); } catch (_) {}
+    localAudienceServer = null;
+  }
+  app.relaunch();
+  app.exit(0);
+  return currentAppMode;
+});
 
 // Respaldo Persistente en Disco (Protección Total ante Actualizaciones o Reinstalaciones)
 ipcMain.on('load-persistent-storage-sync', (event) => {
@@ -928,29 +1021,19 @@ ipcMain.on('app-ready', () => {
 });
 
 app.whenReady().then(() => {
+  // Leer el perfil persistido ANTES de crear ventanas o levantar servidores
+  currentAppMode = loadAppMode(getAppConfigPath());
+
   const extraSettingsPaths = [
     process.resourcesPath ? path.join(process.resourcesPath, 'appsettings.json') : null,
     path.join(app.getPath('userData'), 'appsettings.json')
   ].filter(Boolean);
   appSettings = loadAppSettings(__dirname, extraSettingsPaths);
 
-  const rawPort = appSettings?.AudienceServer?.Port ?? appSettings?.audienceServer?.port ?? appSettings?.httpPort;
-  const parsedPort = Number.parseInt(rawPort, 10);
-  const audienceServerPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 3456;
-  const audienceServerHost = appSettings?.AudienceServer?.Host || '0.0.0.0';
-
-  const distDir = path.join(__dirname, 'dist');
-  const preferDist = !isDev || app.isPackaged || !fs.existsSync(path.join(__dirname, 'audience.html'));
-  const staticRootDir = preferDist && fs.existsSync(distDir) ? distDir : __dirname;
-  const staticFallbackDir = staticRootDir === distDir ? __dirname : (fs.existsSync(distDir) ? distDir : null);
-
-  localAudienceServer = new LocalAudienceServer({
-    host: audienceServerHost,
-    port: audienceServerPort,
-    rootDir: staticRootDir,
-    fallbackRootDir: staticFallbackDir
-  });
-  localAudienceServer.start();
+  // Solo iniciar servidor HTTP/SSE (puerto 3456) en Modo Pro
+  if (isProMode(currentAppMode)) {
+    startLocalAudienceServerIfNeeded();
+  }
 
   isMainRevealed = false;
   createSplashWindow();

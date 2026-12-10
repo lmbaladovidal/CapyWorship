@@ -186,15 +186,16 @@ export async function searchSongsOnline(query) {
         data.slice(0, 8).forEach(item => {
           const title = item.trackName || item.name;
           if (title) {
-            let plainText = item.plainLyrics || "";
+            let plainText = (item.plainLyrics || "").trim();
             if (!plainText && item.syncedLyrics) {
               plainText = item.syncedLyrics.replace(/\[\d+:\d+\.\d+\]/g, '').trim();
             }
+            if (!plainText) return;
             results.push({
               title: title,
               artist: item.artistName || "Artista Desconocido",
-              source: item.albumName ? `letras.com / ${item.albumName}` : "letras.com",
-              lyrics: plainText || `Estrofa 1:\nLetra de ${title}\nLínea 2 de la canción\n\nCoro:\nCoro de ${title}`
+              source: item.albumName ? `lrclib.net / ${item.albumName}` : "lrclib.net",
+              lyrics: plainText
             });
           }
         });
@@ -220,16 +221,6 @@ export async function searchSongsOnline(query) {
       results.push(local);
     }
   });
-
-  // 3. Fallback genérico estructurado si no hay coincidencias
-  if (results.length === 0) {
-    results.push({
-      title: query.trim(),
-      artist: "Composición / Artista Desconocido",
-      source: "busqueda-web.com",
-      lyrics: `Estrofa 1:\nLínea 1 de '${query.trim()}'\nLínea 2 de la canción\n\nCoro:\nCoro principal de la canción\nLínea 2 del coro`
-    });
-  }
 
   return results;
 }

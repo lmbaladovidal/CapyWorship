@@ -187,6 +187,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   getAudienceServerInfo: () => ipcRenderer.invoke('get-audience-server-info'),
+  getAppMode: () => ipcRenderer.invoke('get-app-mode'),
+  setAppMode: (mode, options) => ipcRenderer.invoke('set-app-mode', mode, options),
   savePersistentStorageSnapshot: () => pushLocalStorageSnapshotToDisk(),
   loadPersistentBibles: () => ipcRenderer.invoke('persistent-bibles-load'),
   getPersistentBiblesInfo: () => ipcRenderer.invoke('persistent-bibles-info'),

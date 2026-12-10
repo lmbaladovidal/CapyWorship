@@ -1026,6 +1026,102 @@ export class Store {
     this.notify();
   }
 
+  resolveAssignedMedia(assigned) {
+    if (!assigned) return null;
+    const libItem = (this.state.mediaLibrary || []).find(m =>
+      (assigned.id && m.id === assigned.id) || (assigned.url && m.url === assigned.url)
+    );
+    if (libItem) {
+      return {
+        id: libItem.id || assigned.id || "",
+        url: libItem.url || assigned.url || "",
+        name: libItem.name || assigned.name || "Fondo Multimedia",
+        type: libItem.type || assigned.type || "",
+        thumbnail: libItem.thumbnail || "",
+        isOffline: Boolean(libItem.isOffline)
+      };
+    }
+    if (!assigned.url) return null;
+    return {
+      id: assigned.id || "",
+      url: assigned.url,
+      name: assigned.name || "Fondo Multimedia",
+      type: assigned.type || "",
+      thumbnail: "",
+      isOffline: false
+    };
+  }
+
+  resolveDeckAssignedMedia(deck) {
+    if (!deck || !deck.assignedMedia) return null;
+    return this.resolveAssignedMedia(deck.assignedMedia);
+  }
+
+  resolveSlideAssignedMedia(slide) {
+    if (!slide || !slide.assignedMedia) return null;
+    return this.resolveAssignedMedia(slide.assignedMedia);
+  }
+
+  _normalizeMediaAssignment(mediaItemOrId) {
+    if (!mediaItemOrId) return null;
+    let resolved = null;
+    if (typeof mediaItemOrId === "string") {
+      resolved = (this.state.mediaLibrary || []).find(m => m.id === mediaItemOrId || m.url === mediaItemOrId) || null;
+    } else if (typeof mediaItemOrId === "object") {
+      const libMatch = (this.state.mediaLibrary || []).find(m =>
+        (mediaItemOrId.id && m.id === mediaItemOrId.id) || (mediaItemOrId.url && m.url === mediaItemOrId.url)
+      );
+      resolved = libMatch || mediaItemOrId;
+    }
+    if (!resolved || !resolved.url) return null;
+    return {
+      id: resolved.id || "",
+      url: resolved.url,
+      name: resolved.name || "Fondo Multimedia",
+      type: resolved.type || ""
+    };
+  }
+
+  assignMediaToDeck(deckId, mediaItemOrId) {
+    const deck = this.decks.find(d => d.id === deckId);
+    if (!deck) return null;
+    const normalized = this._normalizeMediaAssignment(mediaItemOrId);
+    if (!normalized) return null;
+
+    deck.assignedMedia = normalized;
+    this.notify();
+    return deck.assignedMedia;
+  }
+
+  clearDeckAssignedMedia(deckId) {
+    const deck = this.decks.find(d => d.id === deckId);
+    if (!deck || !deck.assignedMedia) return false;
+    delete deck.assignedMedia;
+    this.notify();
+    return true;
+  }
+
+  assignMediaToSlide(deckId, groupIndex, slideIndex, mediaItemOrId) {
+    const deck = this.decks.find(d => d.id === deckId);
+    const slide = deck?.groups?.[groupIndex]?.slides?.[slideIndex];
+    if (!slide) return null;
+    const normalized = this._normalizeMediaAssignment(mediaItemOrId);
+    if (!normalized) return null;
+
+    slide.assignedMedia = normalized;
+    this.notify();
+    return slide.assignedMedia;
+  }
+
+  clearSlideAssignedMedia(deckId, groupIndex, slideIndex) {
+    const deck = this.decks.find(d => d.id === deckId);
+    const slide = deck?.groups?.[groupIndex]?.slides?.[slideIndex];
+    if (!slide || !slide.assignedMedia) return false;
+    delete slide.assignedMedia;
+    this.notify();
+    return true;
+  }
+
   setLiveSlide(groupIndex, slideIndex) {
     const deck = this.activeDeck;
     if (!deck || !deck.groups[groupIndex]) return;
@@ -1034,7 +1130,35 @@ export class Store {
     const slide = group.slides[slideIndex];
     if (!slide) return;
 
-    // Importante: proyectar una letra o diapositiva de Show NO debe cambiar ni desactivar el fondo activo (ni de Media ni de Combinación)
+    const prevLiveDeckId = this.state.liveDeckId;
+    const wasTextCleared = this.state.isTextCleared;
+    const prevLiveContentType = this.state.liveContentType;
+
+    // Prioridad 1: Medio asignado directamente a esta filmina (slide-card).
+    // Prioridad 2: Medio asignado al show (deck) al ingresar a él.
+    // Si ninguno tiene medio asignado, se conserva el medio que ya está proyectándose.
+    const slideAssigned = this.resolveSlideAssignedMedia(slide);
+    if (slideAssigned && slideAssigned.url && !slideAssigned.isOffline) {
+      const needsMediaSwitch =
+        this.state.activeVideoUrl !== slideAssigned.url ||
+        this.state.isMediaCleared ||
+        Boolean(this.state.stageMedia?.active);
+      if (needsMediaSwitch) {
+        this._applyActiveVideoState(slideAssigned.url, slideAssigned.name, slideAssigned.type);
+      }
+    } else {
+      const assignedMedia = this.resolveDeckAssignedMedia(deck);
+      if (assignedMedia && assignedMedia.url && !assignedMedia.isOffline) {
+        const isEnteringDeck = prevLiveDeckId !== deck.id || wasTextCleared || prevLiveContentType !== "slide";
+        const needsMediaSwitch =
+          this.state.activeVideoUrl !== assignedMedia.url ||
+          this.state.isMediaCleared ||
+          Boolean(this.state.stageMedia?.active);
+        if (isEnteringDeck && needsMediaSwitch) {
+          this._applyActiveVideoState(assignedMedia.url, assignedMedia.name, assignedMedia.type);
+        }
+      }
+    }
 
     if (slide.isLowerThird) {
       const parts = slide.text.split("\n");
@@ -1162,6 +1286,40 @@ export class Store {
     }
   }
 
+  updateDeckCategory(deckId, category) {
+    const deck = this.decks.find(d => d.id === deckId);
+    const cleanCategory = String(category || '').trim();
+    if (!deck || !cleanCategory) return false;
+    deck.category = cleanCategory;
+    const isOverlay = cleanCategory.toLowerCase().includes('overlay') || cleanCategory.toLowerCase().includes('lowerthird');
+    if (isOverlay && deck.type !== 'presentation') {
+      deck.type = 'lowerthird';
+    } else if (deck.type === 'lowerthird' && !isOverlay) {
+      deck.type = 'song';
+    }
+    setStorageItem("propresenter_decks", JSON.stringify(this.decks));
+    this.notify();
+    return true;
+  }
+
+  addManyToProject(deckIds = []) {
+    if (!Array.isArray(deckIds) || deckIds.length === 0) return 0;
+    let added = 0;
+    for (const deckId of deckIds) {
+      if (!deckId) continue;
+      if (!this.decks.some(d => d.id === deckId)) continue;
+      if (!this.projectDeckIds.includes(deckId)) {
+        this.projectDeckIds.push(deckId);
+        added++;
+      }
+    }
+    if (added > 0) {
+      setStorageItem("propresenter_project_deck_ids", JSON.stringify(this.projectDeckIds));
+      this.notify();
+    }
+    return added;
+  }
+
   removeFromProject(deckId) {
     if (this.projectDeckIds.length <= 1) {
       alert("El proyecto debe conservar al menos un elemento.");
@@ -1175,14 +1333,17 @@ export class Store {
     this.notify();
   }
 
-  addDeck(deck) {
+  addDeck(deck, options = {}) {
+    const { addToProject = true, activate = true } = options;
     this.decks.push(deck);
-    if (!this.projectDeckIds.includes(deck.id)) {
+    if (addToProject && !this.projectDeckIds.includes(deck.id)) {
       this.projectDeckIds.push(deck.id);
       setStorageItem("propresenter_project_deck_ids", JSON.stringify(this.projectDeckIds));
     }
     setStorageItem("propresenter_decks", JSON.stringify(this.decks));
-    this.activeDeckId = deck.id;
+    if (activate) {
+      this.activeDeckId = deck.id;
+    }
     this.notify();
   }
 
@@ -1258,8 +1419,11 @@ export class Store {
       });
     }
 
-    this.addDeck(newDeck);
-    if (targetTemplateId) {
+    this.addDeck(newDeck, {
+      addToProject: opts.addToProject !== false,
+      activate: opts.activate !== false
+    });
+    if (targetTemplateId && opts.activate !== false) {
       this.setActiveTemplate(targetTemplateId, false);
     }
     return newDeck;
@@ -1984,13 +2148,29 @@ export class Store {
     if (Array.isArray(this.state.mediaQueue)) {
       this.state.mediaQueue = this.state.mediaQueue.filter(q => q.id !== itemId && q.url !== target.url);
     }
+    this.decks.forEach(d => {
+      if (d.assignedMedia && (d.assignedMedia.id === itemId || d.assignedMedia.url === target.url)) {
+        delete d.assignedMedia;
+      }
+      if (Array.isArray(d.groups)) {
+        d.groups.forEach(g => {
+          if (Array.isArray(g.slides)) {
+            g.slides.forEach(s => {
+              if (s.assignedMedia && (s.assignedMedia.id === itemId || s.assignedMedia.url === target.url)) {
+                delete s.assignedMedia;
+              }
+            });
+          }
+        });
+      }
+    });
     if (this.state.activeVideoUrl === target.url) {
       this.clearMedia();
     }
     this.notify();
   }
 
-  setActiveVideo(url, name = "", type = "") {
+  _applyActiveVideoState(url, name = "", type = "") {
     this.deactivateStageMedia(false);
     const libItem = this.state.mediaLibrary.find(m => m.url === url) || null;
     this.state.activeVideoUrl = url;
@@ -2007,6 +2187,10 @@ export class Store {
     this.state.isMediaPaused = false;
     this.state.mediaPlaybackRate = 1.0;
     this.state.mediaPlaybackCommand = null;
+  }
+
+  setActiveVideo(url, name = "", type = "") {
+    this._applyActiveVideoState(url, name, type);
     this.notify();
   }
 
