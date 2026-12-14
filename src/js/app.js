@@ -364,12 +364,12 @@ class ProPresenterApp {
     const opVidB = document.getElementById('operator-video-preview-b');
     opVidA?.addEventListener('ended', () => {
       if ((opVidA === this.getActiveOperatorVideo() || opVidA.style.opacity === '1') && !opVidA.loop) {
-        this.handleActiveVideoEnded();
+        this.handleActiveVideoEnded(opVidA.dataset.mediaUrl || '');
       }
     });
     opVidB?.addEventListener('ended', () => {
       if ((opVidB === this.getActiveOperatorVideo() || opVidB.style.opacity === '1') && !opVidB.loop) {
-        this.handleActiveVideoEnded();
+        this.handleActiveVideoEnded(opVidB.dataset.mediaUrl || '');
       }
     });
 
@@ -1955,7 +1955,7 @@ class ProPresenterApp {
       } else if (target.type === 'slide') {
         const targetDeck = store.decks.find(d => d.id === target.deckId) || store.activeDeck;
         const targetSlide = targetDeck?.groups?.[target.groupIndex]?.slides?.[target.slideIndex];
-        hasAssignedMedia = Boolean(targetSlide && targetSlide.assignedMedia);
+        hasAssignedMedia = Boolean(targetSlide && (targetSlide.assignedMedia || targetSlide.assignedColumnsMedia));
       }
       clearDeckMediaEl.style.display = hasAssignedMedia ? 'flex' : 'none';
     }
@@ -2108,6 +2108,39 @@ class ProPresenterApp {
     return null;
   }
 
+  bindMediaCardDragSource(card, getPayload) {
+    if (!card || card.dataset.mediaDragBound === '1') return;
+    card.dataset.mediaDragBound = '1';
+    card.setAttribute('draggable', 'true');
+
+    card.addEventListener('dragstart', (e) => {
+      const payload = typeof getPayload === 'function' ? getPayload() : getPayload;
+      if (!payload || !payload.url) {
+        e.preventDefault();
+        return;
+      }
+      this._draggingMediaItem = payload;
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'copy';
+        try {
+          e.dataTransfer.setData('application/x-capyworship-media', JSON.stringify(payload));
+          e.dataTransfer.setData('text/plain', payload.name || '');
+        } catch (_) { }
+      }
+      card.classList.add('is-dragging');
+      document.body.classList.add('dragging-media-active');
+    });
+
+    card.addEventListener('dragend', () => {
+      this._draggingMediaItem = null;
+      card.classList.remove('is-dragging');
+      document.body.classList.remove('dragging-media-active');
+      document.querySelectorAll('.media-drop-target-hover, .media-drop-left, .media-drop-right').forEach(el => {
+        el.classList.remove('media-drop-target-hover', 'media-drop-left', 'media-drop-right');
+      });
+    });
+  }
+
   bindShowMediaDropTarget(el, deckIdOrGetter) {
     if (!el || el.dataset.mediaDropBound === '1') return;
     el.dataset.mediaDropBound = '1';
@@ -2154,33 +2187,44 @@ class ProPresenterApp {
     if (!el || el.dataset.slideMediaDropBound === '1') return;
     el.dataset.slideMediaDropBound = '1';
 
+    const getDropSide = (e) => {
+      const rect = el.getBoundingClientRect();
+      return (e.clientX - rect.left) < (rect.width / 2) ? 'left' : 'right';
+    };
+
     el.addEventListener('dragover', (e) => {
       if (!this.isMediaDragEvent(e)) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      const side = getDropSide(e);
       el.classList.add('media-drop-target-hover');
+      el.classList.toggle('media-drop-left', side === 'left');
+      el.classList.toggle('media-drop-right', side === 'right');
     });
 
     el.addEventListener('dragleave', (e) => {
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
-      el.classList.remove('media-drop-target-hover');
+      el.classList.remove('media-drop-target-hover', 'media-drop-left', 'media-drop-right');
     });
 
     el.addEventListener('drop', (e) => {
       if (!this.isMediaDragEvent(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      el.classList.remove('media-drop-target-hover');
+      const side = getDropSide(e);
+      el.classList.remove('media-drop-target-hover', 'media-drop-left', 'media-drop-right');
       document.body.classList.remove('dragging-media-active');
 
       const payload = this.getDraggedMediaPayload(e);
       this._draggingMediaItem = null;
       if (!deckId || !payload || !payload.url) return;
 
-      const assigned = store.assignMediaToSlide(deckId, groupIndex, slideIndex, payload);
+      const slot = side === 'right' ? 'columns' : 'main';
+      const assigned = store.assignMediaToSlide(deckId, groupIndex, slideIndex, payload, slot);
       if (assigned) {
-        this.showToast(`Fondo "${assigned.name}" asignado a Filmina #${cardIdx}`, 'success');
+        const slotLabel = slot === 'columns' ? 'Columnas' : 'Principal';
+        this.showToast(`Fondo ${slotLabel} "${assigned.name}" asignado a Filmina #${cardIdx}`, 'success');
       }
     });
   }
@@ -3729,11 +3773,11 @@ class ProPresenterApp {
           const thumbSrc = item.thumbnail || (isImg ? item.url : '');
 
           const thumbHtml = thumbSrc
-            ? `<img src="${thumbSrc}" class="stage-card-thumb" alt="${this.escapeHtml(item.name)}" loading="lazy" />`
+            ? `<img src="${thumbSrc}" class="stage-card-thumb" draggable="false" alt="${this.escapeHtml(item.name)}" loading="lazy" />`
             : `<div class="stage-card-thumb-fallback">${iconSvg(isImg ? 'image' : 'film', { size: 28 })}</div>`;
 
           return `
-            <div class="stage-video-card ${isSingleSelected ? 'selected-single' : ''} ${isInQueue ? 'in-queue' : ''} ${isLive ? 'is-live-playing' : ''}" data-stage-dock="main" data-item-id="${item.id}" data-item-url="${this.escapeHtml(item.url || '')}" title="${this.escapeHtml(item.name)} ➔ ${this.escapeHtml(mainMonLabel)} • Clic: Seleccionar • Botón '+ Cola' o Alt+Click: Agregar/Quitar de la cola">
+            <div class="stage-video-card ${isSingleSelected ? 'selected-single' : ''} ${isInQueue ? 'in-queue' : ''} ${isLive ? 'is-live-playing' : ''}" draggable="true" data-stage-dock="main" data-item-id="${item.id}" data-item-url="${this.escapeHtml(item.url || '')}" data-item-name="${this.escapeHtml(item.name || '')}" data-item-type="${this.escapeHtml(item.type || (isImg ? 'image/png' : 'video/mp4'))}" title="${this.escapeHtml(item.name)} ➔ ${this.escapeHtml(mainMonLabel)} • Clic: Seleccionar • Botón '+ Cola' o Alt+Click: Agregar/Quitar de la cola • Arrastrar sobre un Show o Filmina: Asignar fondo">
               ${thumbHtml}
               ${isInQueue ? `<span class="stage-card-queue-badge" title="Posición #${queuePos + 1} en la cola">${queuePos + 1}</span>` : ''}
               ${isLive ? `<span class="stage-card-live-pill">EN VIVO (${this.escapeHtml(mainMonLabel)})</span>` : ''}
@@ -3760,6 +3804,12 @@ class ProPresenterApp {
               store.selectStageMainVideo(itemId);
             }
           });
+          this.bindMediaCardDragSource(card, () => ({
+            id: card.getAttribute('data-item-id') || '',
+            url: card.getAttribute('data-item-url') || '',
+            name: card.getAttribute('data-item-name') || 'Fondo Multimedia',
+            type: card.getAttribute('data-item-type') || ''
+          }));
         });
       }
     } else {
@@ -3836,11 +3886,11 @@ class ProPresenterApp {
           const thumbSrc = item.thumbnail || (isImg ? item.url : '');
 
           const thumbHtml = thumbSrc
-            ? `<img src="${thumbSrc}" class="stage-card-thumb" alt="${this.escapeHtml(item.name)}" loading="lazy" />`
+            ? `<img src="${thumbSrc}" class="stage-card-thumb" draggable="false" alt="${this.escapeHtml(item.name)}" loading="lazy" />`
             : `<div class="stage-card-thumb-fallback">${iconSvg(isImg ? 'image' : 'film', { size: 28 })}</div>`;
 
           return `
-            <div class="stage-video-card ${isSelected ? 'selected-single' : ''} ${isLive ? 'is-live-playing' : ''}" data-stage-dock="secondary" data-item-id="${item.id}" data-item-url="${this.escapeHtml(item.url || '')}" title="${this.escapeHtml(item.name)} ➔ ${this.escapeHtml(secMonLabel)} • Clic: Seleccionar para este monitor">
+            <div class="stage-video-card ${isSelected ? 'selected-single' : ''} ${isLive ? 'is-live-playing' : ''}" draggable="true" data-stage-dock="secondary" data-item-id="${item.id}" data-item-url="${this.escapeHtml(item.url || '')}" data-item-name="${this.escapeHtml(item.name || '')}" data-item-type="${this.escapeHtml(item.type || (isImg ? 'image/png' : 'video/mp4'))}" title="${this.escapeHtml(item.name)} ➔ ${this.escapeHtml(secMonLabel)} • Clic: Seleccionar para este monitor • Arrastrar sobre un Show o Filmina: Asignar fondo">
               ${thumbHtml}
               ${isLive ? `<span class="stage-card-live-pill">EN VIVO (${this.escapeHtml(secMonLabel)})</span>` : ''}
               <span class="stage-card-type-tag ${isImg ? 'is-img' : ''}">${isImg ? 'IMAGEN' : 'VIDEO'}</span>
@@ -3858,6 +3908,12 @@ class ProPresenterApp {
             if (!itemId) return;
             store.selectStageSecondaryVideo(itemId);
           });
+          this.bindMediaCardDragSource(card, () => ({
+            id: card.getAttribute('data-item-id') || '',
+            url: card.getAttribute('data-item-url') || '',
+            name: card.getAttribute('data-item-name') || 'Fondo Multimedia',
+            type: card.getAttribute('data-item-type') || ''
+          }));
         });
       }
     } else {
@@ -4182,6 +4238,7 @@ class ProPresenterApp {
   getSlideEffectiveStyle(deck, slide = null) {
     const safeDeck = deck || {};
     const tpl = (store.templates || []).find(t => t.id === safeDeck.templateId)
+      || (store.scriptureTemplates || []).find(t => t.id === safeDeck.templateId)
       || (store.templates || []).find(t => t.id === store.activeTemplateId)
       || (store.templates || [])[0]
       || (typeof DEFAULT_TEMPLATES !== 'undefined' && DEFAULT_TEMPLATES[0])
@@ -6308,7 +6365,9 @@ class ProPresenterApp {
             this._draggingMediaItem = null;
             card.classList.remove('is-dragging');
             document.body.classList.remove('dragging-media-active');
-            document.querySelectorAll('.media-drop-target-hover').forEach(el => el.classList.remove('media-drop-target-hover'));
+            document.querySelectorAll('.media-drop-target-hover, .media-drop-left, .media-drop-right').forEach(el => {
+              el.classList.remove('media-drop-target-hover', 'media-drop-left', 'media-drop-right');
+            });
           });
         });
 
@@ -7052,22 +7111,37 @@ class ProPresenterApp {
     let matchedBooks = BIBLE_BOOKS;
     this.matchedBookSuggestion = null;
 
+    const rawQuery = String(this.scriptureQuery || '');
+    const parsedForHint = this.parseScriptureReference(rawQuery);
+    const hasColonInQuery = rawQuery.includes(':');
+    const hasTrailingNumber = /\d+\s*$/.test(rawQuery);
+
     if (normQuery) {
+      const bookQueryPart = parsedForHint
+        ? parsedForHint.book.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        : normQuery;
+
       matchedBooks = BIBLE_BOOKS.filter(b => {
         const normName = b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        return normName.includes(normQuery);
+        return normName.includes(bookQueryPart);
       });
 
-      // Find prefix match for Tab autocomplete
+      // Find prefix match for Tab autocomplete (only when user hasn't typed a chapter yet)
       const prefixMatch = BIBLE_BOOKS.find(b => {
         const normName = b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         return normName.startsWith(normQuery);
       });
 
-      if (prefixMatch) {
+      if (parsedForHint && parsedForHint.book && parsedForHint.chapter !== null && !hasColonInQuery) {
+        this.matchedBookSuggestion = parsedForHint.book;
+        if (autocompleteHintEl) {
+          autocompleteHintEl.textContent = `Tab ↹ ${parsedForHint.book.name} ${parsedForHint.chapter}:`;
+          autocompleteHintEl.style.display = 'block';
+        }
+      } else if (prefixMatch && !hasColonInQuery && !hasTrailingNumber) {
         this.matchedBookSuggestion = prefixMatch;
         if (autocompleteHintEl) {
-          autocompleteHintEl.textContent = `Tab ↹ ${prefixMatch.name}`;
+          autocompleteHintEl.textContent = `Tab ↹ ${prefixMatch.name} `;
           autocompleteHintEl.style.display = 'block';
         }
       } else if (autocompleteHintEl) {
@@ -7129,11 +7203,21 @@ class ProPresenterApp {
     });
 
     // 3. Verses Column
-    const activeRefText = `${activeBookObj.name} ${this.selectedChapter}`;
+    let activeRefText = `${activeBookObj.name} ${this.selectedChapter}`;
+    const allChapterVerses = getChapterVerses(this.selectedBookId, this.selectedChapter, this.selectedBibleVersion);
+    let verses = allChapterVerses;
+    if (this.selectedVerseRange && this.selectedVerseRange.start !== null) {
+      const { start, end } = this.selectedVerseRange;
+      activeRefText = start === end
+        ? `${activeBookObj.name} ${this.selectedChapter}:${start}`
+        : `${activeBookObj.name} ${this.selectedChapter}:${start}-${end}`;
+      const filteredVerses = allChapterVerses.filter(v => Number(v.number) >= start && Number(v.number) <= end);
+      if (filteredVerses.length > 0) {
+        verses = filteredVerses;
+      }
+    }
     if (labelChapterRefEl) labelChapterRefEl.textContent = activeRefText;
     if (activeRefTagEl) activeRefTagEl.innerHTML = this.selectedBibleVersion ? `${iconSvg('book-open', { size: 13, className: 'lucide-icon icon-blue' })} ${activeRefText} (${this.selectedBibleVersion})` : `${iconSvg('book-open', { size: 13, className: 'lucide-icon icon-muted' })} Ninguna Biblia Seleccionada`;
-
-    const verses = getChapterVerses(this.selectedBookId, this.selectedChapter, this.selectedBibleVersion);
 
     if (verses.length === 0) {
       versesListEl.innerHTML = `
@@ -7496,16 +7580,25 @@ class ProPresenterApp {
     const trimmed = String(rawQuery || '').trim();
     if (!trimmed) return null;
 
-    // Soporta "Juan 3:16", "genesis 1:10-11", "Salmos 23", "1 Corintios 13:4-7"
-    const refRegex = /^([1-3]?\s*[a-zA-ZñÑáéíóúÁÉÍÓÚ]+)\s*(\d+)?(?::(\d+)(?:\s*[-–]\s*(\d+))?)?$/i;
+    // Soporta "Juan 3:16", "mateo 10:4-12", "Mateo 10:", "Mateo 10: 4 - 12", "1 Corintios 13:4-7", "Cantar de los Cantares 2:1-4"
+    const refRegex = /^([1-3]?\s*[a-zA-ZñÑáéíóúÁÉÍÓÚ]+(?:\s+[a-zA-ZñÑáéíóúÁÉÍÓÚ]+)*)(?:\s+(\d+))?(?:\s*:\s*(\d+)?(?:\s*[-–]\s*(\d+)?)?)?$/i;
     const match = trimmed.match(refRegex);
     if (!match) return null;
 
-    const rawBookName = match[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-    const matchedBook = BIBLE_BOOKS.find(b => {
-      const bNorm = b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      return bNorm.startsWith(rawBookName) || bNorm.includes(rawBookName);
-    });
+    const rawBookName = match[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+    const matchedBook =
+      BIBLE_BOOKS.find(b => {
+        const bNorm = b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        return bNorm === rawBookName;
+      }) ||
+      BIBLE_BOOKS.find(b => {
+        const bNorm = b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        return bNorm.startsWith(rawBookName);
+      }) ||
+      BIBLE_BOOKS.find(b => {
+        const bNorm = b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        return bNorm.includes(rawBookName);
+      });
     if (!matchedBook) return null;
 
     let chapter = null;
@@ -7526,7 +7619,8 @@ class ProPresenterApp {
       book: matchedBook,
       chapter,
       startVerse,
-      endVerse
+      endVerse,
+      hasColon: trimmed.includes(':')
     };
   }
 
@@ -7554,11 +7648,30 @@ class ProPresenterApp {
 
     searchInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
-        if (this.matchedBookSuggestion) {
+        const currentVal = searchInput.value || '';
+        const parsed = this.parseScriptureReference(currentVal);
+
+        // 1. Libro + capítulo válido sin ":" todavía -> completar con ":" para escribir el versículo
+        if (parsed && parsed.book && parsed.chapter !== null && !currentVal.includes(':')) {
           e.preventDefault();
-          this.scriptureQuery = this.matchedBookSuggestion.name;
-          searchInput.value = this.matchedBookSuggestion.name;
-          this.selectedBookId = this.matchedBookSuggestion.id;
+          const completed = `${parsed.book.name} ${parsed.chapter}:`;
+          this.scriptureQuery = completed;
+          searchInput.value = completed;
+          this.selectedBookId = parsed.book.id;
+          this.selectedChapter = parsed.chapter;
+          this.selectedVerseRange = null;
+          this.renderScripture3ColView();
+          return;
+        }
+
+        // 2. Prefijo de libro (sin capítulo todavía) -> autocompletar nombre del libro + espacio
+        const bookTarget = this.matchedBookSuggestion || (parsed && parsed.chapter === null && !/\d/.test(currentVal.replace(/^[1-3]\s*/, '')) ? parsed.book : null);
+        if (bookTarget && !currentVal.includes(':')) {
+          e.preventDefault();
+          const completed = `${bookTarget.name} `;
+          this.scriptureQuery = completed;
+          searchInput.value = completed;
+          this.selectedBookId = bookTarget.id;
           this.selectedChapter = 1;
           this.selectedVerseRange = null;
           this.renderScripture3ColView();
@@ -7623,12 +7736,14 @@ class ProPresenterApp {
       if (this.selectedVerseRange && this.selectedVerseRange.start !== null) {
         const { start, end } = this.selectedVerseRange;
         const filtered = allVerses.filter(v => Number(v.number) >= start && Number(v.number) <= end);
-        if (filtered.length > 0) {
-          verses = filtered;
-          refLabel = start === end
-            ? `${activeBookObj.name} ${this.selectedChapter}:${start}`
-            : `${activeBookObj.name} ${this.selectedChapter}:${start}-${end}`;
+        if (filtered.length === 0) {
+          this.showToast(`No se encontraron los versículos ${start}${end !== start ? `-${end}` : ''} en ${activeBookObj.name} ${this.selectedChapter}.`, 'warn');
+          return;
         }
+        verses = filtered;
+        refLabel = start === end
+          ? `${activeBookObj.name} ${this.selectedChapter}:${start}`
+          : `${activeBookObj.name} ${this.selectedChapter}:${start}-${end}`;
       }
 
       const title = `${refLabel} (${this.selectedBibleVersion})`;
@@ -7648,8 +7763,17 @@ class ProPresenterApp {
       });
 
       const rawPassageText = passageBlocks.join('\n\n');
-      store.createNewShow(title, "Lectura", rawPassageText);
-      this.showToast(`Se ha creado el show "${title}" con ${passageBlocks.length} diapositivas adaptadas.`, "success");
+      const scriptureTplId = store.activeScriptureTemplateId
+        || store.state.activeScriptureTemplate?.id
+        || store.scriptureTemplates?.[0]?.id
+        || '';
+      store.createNewShow(title, "Lectura", rawPassageText, {
+        templateId: scriptureTplId,
+        splitMode: 'paragraph',
+        maxLines: 0,
+        preserveBlocks: true
+      });
+      this.showToast(`Se ha creado el show "${title}" con ${passageBlocks.length} diapositivas (manteniendo plantilla de Escrituras).`, "success");
     });
   }
 
@@ -8105,6 +8229,7 @@ class ProPresenterApp {
           badge: g.badge,
           slides: g.slides.map(s => {
             const resolvedSlideMedia = store.resolveSlideAssignedMedia(s);
+            const resolvedSlideColumns = store.resolveSlideAssignedColumnsMedia(s);
             return {
               id: s.id,
               text: s.text,
@@ -8114,7 +8239,10 @@ class ProPresenterApp {
               isLt: s.isLowerThird,
               mediaUrl: resolvedSlideMedia?.url || '',
               mediaName: resolvedSlideMedia?.name || '',
-              mediaThumb: resolvedSlideMedia?.thumbnail ? '1' : '0'
+              mediaThumb: resolvedSlideMedia?.thumbnail ? '1' : '0',
+              colMediaUrl: resolvedSlideColumns?.url || '',
+              colMediaName: resolvedSlideColumns?.name || '',
+              colMediaThumb: resolvedSlideColumns?.thumbnail ? '1' : '0'
             };
           })
         }))
@@ -8183,29 +8311,56 @@ class ProPresenterApp {
               maxLines > 0 ? `display: -webkit-box; -webkit-line-clamp: ${maxLines}; -webkit-box-orient: vertical; overflow: hidden;` : 'display: inline-block;'
             ].join('; ');
 
-            const slideAssigned = store.resolveSlideAssignedMedia(slide);
-            const hasSlideAssigned = Boolean(slideAssigned && slideAssigned.url && !slideAssigned.isOffline);
-            const isSlideAssignedImg = hasSlideAssigned && (
-              (slideAssigned.type && slideAssigned.type.startsWith('image/')) ||
-              /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(slideAssigned.url)
+            const slideMainAssigned = store.resolveSlideAssignedMedia(slide);
+            const slideColumnsAssigned = store.resolveSlideAssignedColumnsMedia(slide);
+            const hasSlideMain = Boolean(slideMainAssigned && slideMainAssigned.url && !slideMainAssigned.isOffline);
+            const hasSlideColumns = Boolean(slideColumnsAssigned && slideColumnsAssigned.url && !slideColumnsAssigned.isOffline);
+            const hasDualSlideMedia = hasSlideMain && hasSlideColumns;
+            const hasAnySlideAssigned = Boolean((slideMainAssigned && slideMainAssigned.url) || (slideColumnsAssigned && slideColumnsAssigned.url));
+
+            const isMediaObjImage = (m) => Boolean(
+              m && (
+                (m.type && m.type.startsWith('image/')) ||
+                (m.url && !m.url.startsWith('blob:') && /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(m.url))
+              )
             );
-            const slideAssignedBadgeHTML = slideAssigned && slideAssigned.url
-              ? `<span class="slide-card-media-badge" title="Medio asignado a esta filmina: ${this.escapeHtml(slideAssigned.name)}">
-                  ${iconSvg(isSlideAssignedImg ? 'image' : 'film', { size: 10 })}
-                  <span class="slide-card-media-badge-name">${this.escapeHtml(slideAssigned.name)}</span>
-                  <button type="button" class="btn-clear-slide-media" data-gidx="${gIdx}" data-sidx="${sIdx}" title="Quitar medio de esta filmina">&times;</button>
+
+            const renderBgMediaTag = (mediaObj, fallbackType = '', fallbackIsImg = false, extraStyle = '') => {
+              if (!mediaObj || !mediaObj.url) return '';
+              const thumb = mediaObj.thumbnail || '';
+              const isImgItem = isMediaObjImage(mediaObj) ||
+                (fallbackType && fallbackType.startsWith('image/')) ||
+                (fallbackIsImg && !fallbackType?.startsWith('video/'));
+              if (isImgItem || thumb) {
+                return `<img src="${thumb || mediaObj.url}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.58; pointer-events: none; ${extraStyle}" alt="" />`;
+              }
+              return `<video src="${mediaObj.url}" muted preload="metadata" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.58; pointer-events: none; ${extraStyle}"></video>`;
+            };
+
+            const mainBadgeHTML = (slideMainAssigned && slideMainAssigned.url)
+              ? `<span class="slide-card-media-badge badge-main" title="${hasDualSlideMedia ? 'Pantalla Principal' : 'Principal (y Columnas al ser único fondo)'}: ${this.escapeHtml(slideMainAssigned.name)}">
+                  ${iconSvg(isMediaObjImage(slideMainAssigned) ? 'image' : 'film', { size: 10 })}
+                  <span class="slide-card-media-badge-name">${this.escapeHtml(slideMainAssigned.name)}</span>
+                  <button type="button" class="btn-clear-slide-media" data-slot="main" data-gidx="${gIdx}" data-sidx="${sIdx}" title="Quitar fondo principal">&times;</button>
                 </span>`
               : '';
+            const columnsBadgeHTML = (slideColumnsAssigned && slideColumnsAssigned.url)
+              ? `<span class="slide-card-media-badge badge-columns" title="${hasDualSlideMedia ? 'Columnas (Videowall)' : 'Columnas (y Principal al ser único fondo)'}: ${this.escapeHtml(slideColumnsAssigned.name)}">
+                  ${iconSvg(isMediaObjImage(slideColumnsAssigned) ? 'image' : 'film', { size: 10 })}
+                  <span class="slide-card-media-badge-name">${this.escapeHtml(slideColumnsAssigned.name)}</span>
+                  <button type="button" class="btn-clear-slide-media" data-slot="columns" data-gidx="${gIdx}" data-sidx="${sIdx}" title="Quitar fondo de columnas">&times;</button>
+                </span>`
+              : '';
+            const slideAssignedBadgesHTML = hasAnySlideAssigned
+              ? `<div class="slide-card-media-badges-row">${mainBadgeHTML}${columnsBadgeHTML}</div>`
+              : '';
+            const dropZonesOverlayHTML = `
+              <div class="slide-card-drop-zones" aria-hidden="true">
+                <div class="slide-card-drop-zone zone-left"><span>Principal</span></div>
+                <div class="slide-card-drop-zone zone-right"><span>Columnas</span></div>
+              </div>
+            `;
 
-            const activeMediaUrl = hasSlideAssigned ? slideAssigned.url : previewMediaUrlForKey;
-            const activeMediaItem = hasSlideAssigned ? slideAssigned : previewMediaItemForKey;
-            const activeMediaThumb = activeMediaItem?.thumbnail || '';
-            const effectiveMediaType = hasSlideAssigned
-              ? (slideAssigned.type || '')
-              : (useAssignedForPreview ? (activeDeckAssigned?.type || '') : (state.activeVideoType || ''));
-            const isImg = (effectiveMediaType && effectiveMediaType.startsWith('image/')) ||
-              (!hasSlideAssigned && !useAssignedForPreview && state.activeVideoIsImage && !effectiveMediaType?.startsWith('video/')) ||
-              (activeMediaUrl && !activeMediaUrl.startsWith('blob:') && !!activeMediaUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i));
             const slideImgSrc = slide.thumb || slide.image || '';
 
             if (slideImgSrc) {
@@ -8213,11 +8368,12 @@ class ProPresenterApp {
                 ? `<span title="Notas del orador: ${this.escapeHtml(slide.notes)}" style="position: absolute; bottom: 26px; right: 6px; background: rgba(15, 23, 42, 0.85); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); border-radius: 4px; font-size: 0.62rem; font-weight: 700; padding: 1px 5px; z-index: 3; display: inline-flex; align-items: center; gap: 3px;">${iconSvg('file-text', { size: 10 })} Notas</span>`
                 : '';
               return `
-                <div class="slide-card ${isLive ? 'active-live' : ''} ${slideAssigned ? 'has-assigned-media' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" data-card-idx="${cardIdx}" style="background: #000;">
+                <div class="slide-card ${isLive ? 'active-live' : ''} ${hasAnySlideAssigned ? 'has-assigned-media' : ''} ${hasDualSlideMedia ? 'has-dual-media' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" data-card-idx="${cardIdx}" style="background: #000;">
                   <img src="${slideImgSrc}" alt="Diapositiva ${cardIdx}" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; pointer-events: none;" />
+                  ${dropZonesOverlayHTML}
                   <span class="slide-card-index">${cardIdx}</span>
                   <span class="slide-card-live-badge">EN VIVO</span>
-                  ${slideAssignedBadgeHTML}
+                  ${slideAssignedBadgesHTML}
                   ${notesIndicator}
                   <div class="slide-card-footer-line">
                     <span class="badge ${group.badge} slide-card-section-badge" data-gidx="${gIdx}" data-sidx="${sIdx}" title="Diapositiva ${cardIdx}">
@@ -8229,22 +8385,43 @@ class ProPresenterApp {
             }
 
             let cardBgHTML = '';
-            if (activeMediaUrl) {
-              if (isImg || activeMediaThumb) {
-                cardBgHTML = `<img src="${activeMediaThumb || activeMediaUrl}" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.55; z-index: 0; pointer-events: none;" />`;
-              } else {
-                cardBgHTML = `<video src="${activeMediaUrl}" muted preload="metadata" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.55; z-index: 0; pointer-events: none;"></video>`;
-              }
+            if (hasDualSlideMedia) {
+              cardBgHTML = `
+                <div class="slide-card-dual-bg">
+                  <div class="slide-card-dual-half half-left">${renderBgMediaTag(slideMainAssigned)}</div>
+                  <div class="slide-card-dual-half half-right">${renderBgMediaTag(slideColumnsAssigned)}</div>
+                </div>
+              `;
             } else {
-              cardBgHTML = `<div style="position: absolute; inset: 0; background: #000000; z-index: 0; pointer-events: none;"></div>`;
+              const singleSlideAssigned = hasSlideMain ? slideMainAssigned : (hasSlideColumns ? slideColumnsAssigned : null);
+              const activeMediaUrl = singleSlideAssigned ? singleSlideAssigned.url : previewMediaUrlForKey;
+              const activeMediaItem = singleSlideAssigned || previewMediaItemForKey;
+              const activeMediaThumb = activeMediaItem?.thumbnail || '';
+              const effectiveMediaType = singleSlideAssigned
+                ? (singleSlideAssigned.type || '')
+                : (useAssignedForPreview ? (activeDeckAssigned?.type || '') : (state.activeVideoType || ''));
+              const isImg = (effectiveMediaType && effectiveMediaType.startsWith('image/')) ||
+                (!singleSlideAssigned && !useAssignedForPreview && state.activeVideoIsImage && !effectiveMediaType?.startsWith('video/')) ||
+                (activeMediaUrl && !activeMediaUrl.startsWith('blob:') && !!activeMediaUrl.match(/\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i));
+
+              if (activeMediaUrl) {
+                if (isImg || activeMediaThumb) {
+                  cardBgHTML = `<img src="${activeMediaThumb || activeMediaUrl}" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.55; z-index: 0; pointer-events: none;" />`;
+                } else {
+                  cardBgHTML = `<video src="${activeMediaUrl}" muted preload="metadata" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.55; z-index: 0; pointer-events: none;"></video>`;
+                }
+              } else {
+                cardBgHTML = `<div style="position: absolute; inset: 0; background: #000000; z-index: 0; pointer-events: none;"></div>`;
+              }
             }
 
             return `
-              <div class="slide-card ${isLive ? 'active-live' : ''} ${slideAssigned ? 'has-assigned-media' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" data-card-idx="${cardIdx}">
+              <div class="slide-card ${isLive ? 'active-live' : ''} ${hasAnySlideAssigned ? 'has-assigned-media' : ''} ${hasDualSlideMedia ? 'has-dual-media' : ''}" data-gidx="${gIdx}" data-sidx="${sIdx}" data-card-idx="${cardIdx}">
                 ${cardBgHTML}
+                ${dropZonesOverlayHTML}
                 <span class="slide-card-index">${cardIdx}</span>
                 <span class="slide-card-live-badge">EN VIVO</span>
-                ${slideAssignedBadgeHTML}
+                ${slideAssignedBadgesHTML}
                 <div class="slide-card-text-wrapper" style="position: absolute; left: 5%; right: 5%; top: ${posY}%; transform: translateY(-50%); text-align: ${textAlign}; pointer-events: none; z-index: 2;">
                   <div class="slide-card-text" style="${tplStyles}">${slide.text.replace(/\n/g, '<br/>')}</div>
                 </div>
@@ -8277,11 +8454,15 @@ class ProPresenterApp {
             store.setLiveSlide(gIdx, sIdx);
           });
 
-          card.querySelector('.btn-clear-slide-media')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (store.clearSlideAssignedMedia(activeDeck.id, gIdx, sIdx)) {
-              this.showToast(`Medio asignado quitado de Filmina #${cardIdx}`, 'info');
-            }
+          card.querySelectorAll('.btn-clear-slide-media').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const slot = btn.getAttribute('data-slot') || 'all';
+              if (store.clearSlideAssignedMedia(activeDeck.id, gIdx, sIdx, slot)) {
+                const label = slot === 'columns' ? 'de Columnas' : (slot === 'main' ? 'Principal' : '');
+                this.showToast(`Fondo ${label} quitado de Filmina #${cardIdx}`.replace(/\s+/g, ' '), 'info');
+              }
+            });
           });
 
           this.bindSlideMediaDropTarget(card, activeDeck.id, gIdx, sIdx, cardIdx);
@@ -8464,6 +8645,7 @@ class ProPresenterApp {
           }
         } else if (incomingMedia.video) {
           incomingMedia.video.src = targetOperatorMediaUrl;
+          incomingMedia.video.dataset.mediaUrl = targetOperatorMediaUrl;
           incomingMedia.video.currentTime = 0;
           incomingMedia.video.loop = shouldLoop;
           incomingMedia.video.muted = shouldOperatorMute;

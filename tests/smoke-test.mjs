@@ -3497,6 +3497,151 @@ test('SLIDE-MEDIA-01: Drag & drop de medio sobre slide-card individual tiene pri
   }
 });
 
+test('SLIDE-MEDIA-02: Doble fondo en slide-card (izquierdo Principal + derecho Columnas) proyecta en dual y con un solo fondo mantiene proyección unificada', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const deckA = s.decks[0];
+
+  s.addMediaBatch([
+    { id: 'dm-main', name: 'Principal Loop', url: 'https://example.com/main.mp4', type: 'video/mp4' },
+    { id: 'dm-col', name: 'Columnas Loop', url: 'https://example.com/cols.mp4', type: 'video/mp4' },
+    { id: 'dm-main2', name: 'Principal 2', url: 'https://example.com/main2.mp4', type: 'video/mp4' }
+  ]);
+
+  // 1. Asignar ambos lados a filmina (0, 0): izquierdo = Principal, derecho = Columnas
+  s.assignMediaToSlide(deckA.id, 0, 0, 'dm-main', 'main');
+  s.assignMediaToSlide(deckA.id, 0, 0, 'dm-col', 'columns');
+  s.setActiveDeck(deckA.id);
+  s.setLiveSlide(0, 0);
+
+  if (!s.state.stageMedia?.active || s.state.stageMedia.source !== 'slide') {
+    throw new Error('Con ambos lados asignados debió activar stageMedia dual con source="slide"');
+  }
+  if (s.state.stageMedia.mainVideo?.src !== 'https://example.com/main.mp4') {
+    throw new Error(`Principal esperado main.mp4, obtenido: ${s.state.stageMedia.mainVideo?.src}`);
+  }
+  if (s.state.stageMedia.secondaryVideo?.src !== 'https://example.com/cols.mp4') {
+    throw new Error(`Columnas esperado cols.mp4, obtenido: ${s.state.stageMedia.secondaryVideo?.src}`);
+  }
+  const initialSyncTs = s.state.stageMedia.syncTimestamp;
+
+  // 2. Filmina (0, 1) con nuevo Principal pero MISMAS Columnas -> cambia mainVideo y conserva syncTimestamp de Columnas
+  s.assignMediaToSlide(deckA.id, 0, 1, 'dm-main2', 'main');
+  s.assignMediaToSlide(deckA.id, 0, 1, 'dm-col', 'columns');
+  s.setLiveSlide(0, 1);
+  if (s.state.stageMedia.mainVideo?.src !== 'https://example.com/main2.mp4') {
+    throw new Error('Debió actualizar mainVideo a main2.mp4');
+  }
+  if (s.state.stageMedia.syncTimestamp !== initialSyncTs) {
+    throw new Error('Debió conservar syncTimestamp para no reiniciar Columnas si no cambió su video');
+  }
+
+  // 3. Quitar el lado izquierdo de (0, 0) dejando SOLO un fondo (derecho) -> vuelve a lógica unificada (ambas pantallas)
+  s.clearSlideAssignedMedia(deckA.id, 0, 0, 'main');
+  s.setLiveSlide(0, 0);
+  if (s.state.stageMedia?.active) {
+    throw new Error('Con un solo fondo asignado no debe usar stageMedia dual, sino activeVideoUrl en ambas pantallas');
+  }
+  if (s.state.activeVideoUrl !== 'https://example.com/cols.mp4') {
+    throw new Error(`Esperado cols.mp4 como fondo único para ambas pantallas, obtenido: ${s.state.activeVideoUrl}`);
+  }
+
+  // 4. Eliminar dm-col de la biblioteca debe limpiar assignedColumnsMedia en todas las filminas
+  s.deleteMediaItem('dm-col');
+  if (deckA.groups[0].slides[0].assignedColumnsMedia || deckA.groups[0].slides[1].assignedColumnsMedia) {
+    throw new Error('deleteMediaItem debió limpiar assignedColumnsMedia en las filminas');
+  }
+});
+
+test('COMB-QUEUE-01: Cola de Combinación avanza al siguiente video incluso al agregar o quitar videos en vivo', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+
+  s.addMediaBatch([
+    { id: 'cq-1', name: 'Main 1', url: 'https://example.com/cq1.mp4', type: 'video/mp4' },
+    { id: 'cq-2', name: 'Main 2', url: 'https://example.com/cq2.mp4', type: 'video/mp4' },
+    { id: 'cq-3', name: 'Main 3', url: 'https://example.com/cq3.mp4', type: 'video/mp4' },
+    { id: 'cq-col', name: 'Cols', url: 'https://example.com/cqcol.mp4', type: 'video/mp4' }
+  ]);
+
+  // 1. Iniciar reproducción simple con Loop activado
+  s.setStageMainLoop(true);
+  s.selectStageMainVideo('cq-1');
+  s.selectStageSecondaryVideo('cq-col');
+  s.dispatchStageToScreens();
+  if (!s.state.stageMedia?.active || s.state.stageMedia.mainVideo?.loop !== true) {
+    throw new Error('En selección simple con Loop ON, mainVideo.loop debe iniciar en true');
+  }
+  const initialPlayInstance = s.state.stageMedia.playInstanceId;
+
+  // 2. Mientras suena cq-1, agregar cq-2 a la cola -> no reinicia cq-1, desactiva loop nativo y conserva índice 0
+  s.toggleStageMainQueueItem('cq-2');
+  if (s.state.stageMedia.playInstanceId !== initialPlayInstance) {
+    throw new Error('Agregar a la cola en vivo no debe reiniciar el video actual');
+  }
+  if (s.state.stageMedia.mainVideo?.loop !== false) {
+    throw new Error('Al haber 2+ videos en cola, mainVideo.loop debe pasar a false para disparar ended');
+  }
+  if (s.state.stageActiveQueueIndex !== 0) {
+    throw new Error(`stageActiveQueueIndex esperado 0, obtenido ${s.state.stageActiveQueueIndex}`);
+  }
+
+  // 3. Agregar cq-3 mientras sigue sonando cq-1 -> no pierde el índice activo
+  s.toggleStageMainQueueItem('cq-3');
+  if (s.state.stageActiveQueueIndex !== 0 || s.state.stageMainQueue.length !== 3) {
+    throw new Error('Agregar un tercer video en vivo no debe perder stageActiveQueueIndex');
+  }
+
+  // 4. Al finalizar cq-1 -> debe avanzar a cq-2
+  const next1 = s.advanceStageMainQueue();
+  if (!next1 || next1.id !== 'cq-2' || s.state.stageMedia.mainVideo?.src !== 'https://example.com/cq2.mp4') {
+    throw new Error(`Esperado avance a cq-2, obtenido: ${next1?.id}`);
+  }
+
+  // 5. Quitar cq-1 (anterior al activo) mientras suena cq-2 -> índice activo se ajusta a 0 y siguiente es cq-3
+  s.removeStageMainQueueItemAt('cq-1');
+  if (s.state.stageActiveQueueIndex !== 0) {
+    throw new Error(`Tras quitar cq-1, stageActiveQueueIndex esperado 0, obtenido ${s.state.stageActiveQueueIndex}`);
+  }
+  const next2 = s.advanceStageMainQueue();
+  if (!next2 || next2.id !== 'cq-3' || s.state.stageMedia.mainVideo?.src !== 'https://example.com/cq3.mp4') {
+    throw new Error(`Esperado avance a cq-3, obtenido: ${next2?.id}`);
+  }
+});
+
+test('SCRIPTURE-SHOW-01: Convertir Escritura a Show conserva la plantilla de Escrituras sin pisar la de Shows', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+
+  const showTplId = s.templates[0].id;
+  const scTpl = s.scriptureTemplates[1] || s.scriptureTemplates[0];
+  s.setActiveTemplate(showTplId, false);
+  s.setActiveScriptureTemplate(scTpl.id);
+
+  const deck = s.createNewShow('Mateo 10:4-5 (RVR1960)', 'Lectura', '4. Versículo 4\n\n5. Versículo 5', {
+    templateId: s.activeScriptureTemplateId,
+    splitMode: 'paragraph',
+    maxLines: 0,
+    preserveBlocks: true
+  });
+
+  if (deck.templateId !== scTpl.id) {
+    throw new Error(`El show convertido debió conservar templateId="${scTpl.id}", obtenido "${deck.templateId}"`);
+  }
+  if (s.activeTemplateId !== showTplId) {
+    throw new Error(`Convertir una Escritura a Show no debe pisar activeTemplateId de Shows ("${showTplId}"), obtenido "${s.activeTemplateId}"`);
+  }
+  if (deck.groups.length !== 2) {
+    throw new Error(`Debió preservar exactamente 2 bloques de versículos, obtenido ${deck.groups.length}`);
+  }
+
+  s.setActiveDeck(deck.id);
+  s.setLiveSlide(0, 0);
+  if (s.state.activeTemplate?.id !== scTpl.id) {
+    throw new Error(`Al proyectar el show convertido, activeTemplate.id esperado "${scTpl.id}", obtenido "${s.state.activeTemplate?.id}"`);
+  }
+});
+
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

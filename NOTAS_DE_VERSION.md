@@ -4,6 +4,34 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.5.0 (Doble Fondo en Filminas, Drag & Drop + Cola en Combinación y Mejoras en Escrituras) — *14 de Diciembre, 2026*
+
+Esta actualización menor (**v3.5.0**) añade asignación de **doble fondo independiente en cada `.slide-card`** (izquierdo para **Principal** y derecho para **Columnas**), habilita el drag & drop desde los docks de **Combinación**, corrige el avance automático de la cola en **Combinación** y perfecciona el flujo rápido de **Escrituras**.
+
+### 🚀 Novedades y Correcciones Incluidas
+
+#### 🎬 Doble Fondo por Filmina (`.slide-card`) y Drag & Drop en Combinación (`src/js/state.js`, `src/js/app.js`, `src/css/style.css`)
+- **Dos Zonas de Soltado en `.slide-card`:** Al arrastrar un video o imagen sobre una filmina, aparecen dos zonas diferenciadas: mitad izquierda (**Principal**, celeste) y mitad derecha (**Columnas**, ámbar).
+- **Proyección Dual Automática y Fallback Unificado:**
+  - Con **ambos fondos asignados** (`assignedMedia` + `assignedColumnsMedia`), proyectar la filmina activa la salida dual (`stageMedia` con `source: 'slide'`): el izquierdo va a **Audiencia (Principal)** y el derecho a **Videowall (Columnas)**, conservando `syncTimestamp` si el fondo de Columnas no cambió entre filminas para evitar reinicios.
+  - Con **un solo fondo asignado** (izquierdo o derecho), se mantiene la lógica unificada proyectando ese fondo en ambas pantallas.
+- **Vista Previa Dividida 50/50 y Controles Independientes:** Las filminas con doble fondo dividen su vista previa al 50/50 con badges independientes (cada uno con su botón `×` para quitar solo ese lado).
+- **Drag & Drop desde Combinación:** Las tarjetas `.stage-video-card` de ambos docks de **Combinación** (`#stage-main-grid` y `#stage-secondary-grid`) ahora son arrastrables hacia cualquier show o filmina.
+
+#### 🔁 Corrección de la Cola en Combinación (`src/js/state.js`, `src/js/app.js`)
+- **Sincronización en Vivo (`_syncLiveStageQueueMeta`):** Agregar o quitar videos de la cola mientras una combinación está reproduciéndose conserva correctamente `stageActiveQueueIndex` y actualiza `mainVideo.loop` sin reiniciar el video actual, permitiendo que al finalizar dispare `ended` y avance al siguiente elemento.
+- **Recuperación de Índice y Deduplicación Exacta:** `advanceStageMainQueue()` recupera automáticamente la posición si el índice quedó en `-1`, y la vista previa del operador informa `dataset.mediaUrl` al evento `ended`.
+
+#### 📖 Mejoras en Escrituras / Scriptures (`src/js/app.js`, `src/js/state.js`)
+- **Autocompletado con `Tab` en 2 Pasos:** Escribir parte de un libro (ej. `mat`) + `Tab` autocompleta con espacio (`"Mateo "`); escribir un capítulo válido (`"Mateo 10"`) + `Tab` agrega `:` (`"Mateo 10:"`) listo para el versículo.
+- **Convertir a Show Solo la Sección Escrita:** Referencias como `mateo 10:4-12` filtran tanto la vista de versículos como la conversión a Show estrictamente a ese rango (avisando si el rango no existe en vez de volcar todo el capítulo).
+- **Preservación de Plantilla de Escrituras:** Los shows creados desde Escrituras conservan `activeScriptureTemplateId` (resuelto en `buildEffectiveTemplateForSlide` y `getSlideEffectiveStyle`) sin alterar el template activo de Shows.
+
+### 🧪 Verificación
+- Suite ampliada a **118 pruebas automatizadas** (nuevas pruebas `SLIDE-MEDIA-02`, `COMB-QUEUE-01` y `SCRIPTURE-SHOW-01`), `eslint` limpio y empaquetado de producción con Electron verificado.
+
+---
+
 ## ✨ Versión 3.4.0 (Drag & Drop de Medios sobre Shows y Filminas Individuales) — *10 de Diciembre, 2026*
 
 Esta actualización menor (**v3.4.0**) incorpora la asignación visual por **Drag & Drop de medios (videos e imágenes)** tanto a nivel de **Show** completo como a nivel de **filmina individual (`.slide-card`)**, permitiendo proyectar automáticamente el fondo correspondiente al disparar cada canción o diapositiva sin interrumpir el medio actual en los elementos sin asignación.

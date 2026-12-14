@@ -815,7 +815,10 @@ export class Store {
   }
 
   buildEffectiveTemplateForSlide(deck, slide = null) {
-    const baseTpl = (deck && deck.templateId && this.templates.find(t => t.id === deck.templateId))
+    const baseTpl = (deck && deck.templateId && (
+      this.templates.find(t => t.id === deck.templateId) ||
+      (this.scriptureTemplates || []).find(t => t.id === deck.templateId)
+    ))
       || this.templates.find(t => t.id === this.activeTemplateId)
       || this.templates[0]
       || DEFAULT_TEMPLATES[0]
@@ -1062,6 +1065,11 @@ export class Store {
     return this.resolveAssignedMedia(slide.assignedMedia);
   }
 
+  resolveSlideAssignedColumnsMedia(slide) {
+    if (!slide || !slide.assignedColumnsMedia) return null;
+    return this.resolveAssignedMedia(slide.assignedColumnsMedia);
+  }
+
   _normalizeMediaAssignment(mediaItemOrId) {
     if (!mediaItemOrId) return null;
     let resolved = null;
@@ -1101,25 +1109,106 @@ export class Store {
     return true;
   }
 
-  assignMediaToSlide(deckId, groupIndex, slideIndex, mediaItemOrId) {
+  assignMediaToSlide(deckId, groupIndex, slideIndex, mediaItemOrId, slot = "main") {
     const deck = this.decks.find(d => d.id === deckId);
     const slide = deck?.groups?.[groupIndex]?.slides?.[slideIndex];
     if (!slide) return null;
     const normalized = this._normalizeMediaAssignment(mediaItemOrId);
     if (!normalized) return null;
 
-    slide.assignedMedia = normalized;
+    if (slot === "columns") {
+      slide.assignedColumnsMedia = normalized;
+    } else {
+      slide.assignedMedia = normalized;
+    }
     this.notify();
-    return slide.assignedMedia;
+    return slot === "columns" ? slide.assignedColumnsMedia : slide.assignedMedia;
   }
 
-  clearSlideAssignedMedia(deckId, groupIndex, slideIndex) {
+  clearSlideAssignedMedia(deckId, groupIndex, slideIndex, slot = "all") {
     const deck = this.decks.find(d => d.id === deckId);
     const slide = deck?.groups?.[groupIndex]?.slides?.[slideIndex];
-    if (!slide || !slide.assignedMedia) return false;
-    delete slide.assignedMedia;
+    if (!slide) return false;
+
+    let changed = false;
+    if ((slot === "all" || slot === "main") && slide.assignedMedia) {
+      delete slide.assignedMedia;
+      changed = true;
+    }
+    if ((slot === "all" || slot === "columns") && slide.assignedColumnsMedia) {
+      delete slide.assignedColumnsMedia;
+      changed = true;
+    }
+    if (!changed) return false;
+
     this.notify();
     return true;
+  }
+
+  _applyDualSlideMediaState(mainMedia, columnsMedia) {
+    const prevStage = this.state.stageMedia;
+    const isSameDualLive = Boolean(
+      prevStage &&
+      prevStage.active &&
+      !this.state.isMediaCleared &&
+      prevStage.mainVideo?.src === mainMedia.url &&
+      prevStage.secondaryVideo?.src === columnsMedia.url
+    );
+    if (isSameDualLive) return;
+
+    const now = Date.now();
+    const prevSecSame = Boolean(
+      prevStage &&
+      prevStage.active &&
+      !this.state.isMediaCleared &&
+      prevStage.secondaryVideo?.src === columnsMedia.url &&
+      prevStage.syncTimestamp
+    );
+    const mainIsImg = isMediaItemImage(mainMedia, mainMedia.type);
+    const secIsImg = isMediaItemImage(columnsMedia, columnsMedia.type);
+
+    this.state.stageQueueFinished = false;
+    this.state.isMediaPaused = false;
+    this.state.mediaPlaybackRate = 1.0;
+    this.state.mediaPlaybackCommand = null;
+    this.state.isMediaCleared = false;
+    this.state.activeVideoUrl = "";
+    this.state.activeVideoName = "";
+    this.state.activeVideoTitle = "";
+    this.state.activeVideoType = "";
+    this.state.activeVideoIsImage = false;
+    this.state.mediaQueue = [];
+
+    this.state.stageMedia = {
+      active: true,
+      source: "slide",
+      syncTimestamp: prevSecSame ? prevStage.syncTimestamp : now,
+      playInstanceId: now,
+      mainLoop: true,
+      mainEnded: false,
+      queueIndex: -1,
+      queueTotal: 0,
+      mainVideo: {
+        id: mainMedia.id || "",
+        src: mainMedia.url,
+        name: mainMedia.name || "Fondo Principal",
+        type: mainIsImg
+          ? ((mainMedia.type && mainMedia.type.startsWith("image/")) ? mainMedia.type : "image/png")
+          : (mainMedia.type || "video/mp4"),
+        isImage: mainIsImg,
+        loop: true
+      },
+      secondaryVideo: {
+        id: columnsMedia.id || "",
+        src: columnsMedia.url,
+        name: columnsMedia.name || "Fondo Columnas",
+        type: secIsImg
+          ? ((columnsMedia.type && columnsMedia.type.startsWith("image/")) ? columnsMedia.type : "image/png")
+          : (columnsMedia.type || "video/mp4"),
+        isImage: secIsImg,
+        loop: true
+      }
+    };
   }
 
   setLiveSlide(groupIndex, slideIndex) {
@@ -1134,17 +1223,26 @@ export class Store {
     const wasTextCleared = this.state.isTextCleared;
     const prevLiveContentType = this.state.liveContentType;
 
-    // Prioridad 1: Medio asignado directamente a esta filmina (slide-card).
+    // Prioridad 1: Medios asignados directamente a esta filmina (slide-card):
+    //   - Si tiene ambos lados (izquierdo = Principal, derecho = Columnas) -> proyección dual (stageMedia).
+    //   - Si tiene un solo fondo asignado (izquierdo o derecho) -> lógica actual en ambas pantallas.
     // Prioridad 2: Medio asignado al show (deck) al ingresar a él.
     // Si ninguno tiene medio asignado, se conserva el medio que ya está proyectándose.
-    const slideAssigned = this.resolveSlideAssignedMedia(slide);
-    if (slideAssigned && slideAssigned.url && !slideAssigned.isOffline) {
+    const rawSlideMain = this.resolveSlideAssignedMedia(slide);
+    const rawSlideColumns = this.resolveSlideAssignedColumnsMedia(slide);
+    const slideMain = (rawSlideMain && rawSlideMain.url && !rawSlideMain.isOffline) ? rawSlideMain : null;
+    const slideColumns = (rawSlideColumns && rawSlideColumns.url && !rawSlideColumns.isOffline) ? rawSlideColumns : null;
+
+    if (slideMain && slideColumns) {
+      this._applyDualSlideMediaState(slideMain, slideColumns);
+    } else if (slideMain || slideColumns) {
+      const singleSlideMedia = slideMain || slideColumns;
       const needsMediaSwitch =
-        this.state.activeVideoUrl !== slideAssigned.url ||
+        this.state.activeVideoUrl !== singleSlideMedia.url ||
         this.state.isMediaCleared ||
         Boolean(this.state.stageMedia?.active);
       if (needsMediaSwitch) {
-        this._applyActiveVideoState(slideAssigned.url, slideAssigned.name, slideAssigned.type);
+        this._applyActiveVideoState(singleSlideMedia.url, singleSlideMedia.name, singleSlideMedia.type);
       }
     } else {
       const assignedMedia = this.resolveDeckAssignedMedia(deck);
@@ -1386,9 +1484,11 @@ export class Store {
     const splitMode = opts.splitMode || 'paragraph';
     let maxLines = parseInt(opts.maxLines) || 0;
     const targetTemplateId = opts.templateId || this.activeTemplateId;
-    const targetTemplate = this.templates.find(t => t.id === targetTemplateId);
+    const isShowTemplate = this.templates.some(t => t.id === targetTemplateId);
+    const targetTemplate = this.templates.find(t => t.id === targetTemplateId)
+      || (this.scriptureTemplates || []).find(t => t.id === targetTemplateId);
 
-    if (maxLines <= 0 && targetTemplate && targetTemplate.maxLines > 0) {
+    if (!opts.preserveBlocks && maxLines <= 0 && targetTemplate && targetTemplate.maxLines > 0) {
       maxLines = targetTemplate.maxLines;
     }
 
@@ -1423,7 +1523,7 @@ export class Store {
       addToProject: opts.addToProject !== false,
       activate: opts.activate !== false
     });
-    if (targetTemplateId && opts.activate !== false) {
+    if (targetTemplateId && isShowTemplate && opts.activate !== false) {
       this.setActiveTemplate(targetTemplateId, false);
     }
     return newDeck;
@@ -2159,6 +2259,9 @@ export class Store {
               if (s.assignedMedia && (s.assignedMedia.id === itemId || s.assignedMedia.url === target.url)) {
                 delete s.assignedMedia;
               }
+              if (s.assignedColumnsMedia && (s.assignedColumnsMedia.id === itemId || s.assignedColumnsMedia.url === target.url)) {
+                delete s.assignedColumnsMedia;
+              }
             });
           }
         });
@@ -2475,6 +2578,29 @@ export class Store {
     return itemId;
   }
 
+  _syncLiveStageQueueMeta() {
+    if (!this.state.stageMedia || !this.state.stageMedia.active || this.state.stageMedia.source === "slide") {
+      return;
+    }
+    const pool = this.getCombinedStagePool('main');
+    const validQueueIds = (this.state.stageMainQueue || []).filter(id => pool.some(m => m.id === id));
+    const liveMainId = this.state.stageMedia.mainVideo?.id || null;
+    const liveIdx = liveMainId ? validQueueIds.indexOf(liveMainId) : -1;
+    this.state.stageActiveQueueIndex = liveIdx;
+
+    const hasPendingQueue = validQueueIds.length > 1 || (validQueueIds.length === 1 && liveIdx === -1);
+    const shouldLoopMain = Boolean(this.state.stageMainLoop && !hasPendingQueue);
+
+    this.state.stageMedia = {
+      ...this.state.stageMedia,
+      queueTotal: validQueueIds.length,
+      mainLoop: Boolean(this.state.stageMainLoop),
+      mainVideo: this.state.stageMedia.mainVideo
+        ? { ...this.state.stageMedia.mainVideo, loop: shouldLoopMain }
+        : null
+    };
+  }
+
   toggleStageMainQueueItem(itemId) {
     const pool = this.getCombinedStagePool('main');
     const exists = pool.some(m => m.id === itemId);
@@ -2484,15 +2610,22 @@ export class Store {
       this.state.stageMainQueue = [];
     }
 
-    // Si había una selección simple previa y la cola estaba vacía, conservar ese primer video como #1 en la cola
-    if (this.state.stageMainQueue.length === 0 && this.state.stageMainSelectedId) {
-      const prevSelectedId = this.state.stageMainSelectedId;
+    const isStageLive = Boolean(this.state.stageMedia?.active && this.state.stageMedia.source !== "slide");
+    const liveMainId = isStageLive ? (this.state.stageMedia.mainVideo?.id || null) : null;
+
+    // Si había una selección simple previa (o un video en vivo) y la cola estaba vacía, conservar ese primer video como #1 en la cola
+    if (this.state.stageMainQueue.length === 0 && (this.state.stageMainSelectedId || liveMainId)) {
+      const prevSelectedId = this.state.stageMainSelectedId || liveMainId;
       this.state.stageMainSelectedId = null;
       if (pool.some(m => m.id === prevSelectedId)) {
         this.state.stageMainQueue.push(prevSelectedId);
         if (prevSelectedId === itemId) {
-          this.state.stageActiveQueueIndex = -1;
           this.state.stageQueueFinished = false;
+          if (isStageLive) {
+            this._syncLiveStageQueueMeta();
+          } else {
+            this.state.stageActiveQueueIndex = -1;
+          }
           this.notify();
           return [...this.state.stageMainQueue];
         }
@@ -2501,7 +2634,6 @@ export class Store {
       this.state.stageMainSelectedId = null;
     }
 
-    this.state.stageActiveQueueIndex = -1;
     this.state.stageQueueFinished = false;
 
     const existingIdx = this.state.stageMainQueue.indexOf(itemId);
@@ -2511,6 +2643,12 @@ export class Store {
     } else {
       // Agregar al final de la cola
       this.state.stageMainQueue.push(itemId);
+    }
+
+    if (isStageLive) {
+      this._syncLiveStageQueueMeta();
+    } else {
+      this.state.stageActiveQueueIndex = -1;
     }
 
     this.notify();
@@ -2527,7 +2665,9 @@ export class Store {
       const idx = this.state.stageMainQueue.indexOf(indexOrId);
       if (idx !== -1) this.state.stageMainQueue.splice(idx, 1);
     }
-    if (this.state.stageActiveQueueIndex >= this.state.stageMainQueue.length) {
+    if (this.state.stageMedia?.active && this.state.stageMedia.source !== "slide") {
+      this._syncLiveStageQueueMeta();
+    } else if (this.state.stageActiveQueueIndex >= this.state.stageMainQueue.length) {
       this.state.stageActiveQueueIndex = Math.max(-1, this.state.stageMainQueue.length - 1);
     }
     this.notify();
@@ -2736,13 +2876,19 @@ export class Store {
 
   advanceStageMainQueue() {
     if (!this.state.stageMedia || !this.state.stageMedia.active) return null;
+    if (this.state.stageMedia.source === "slide") return null;
 
     const mainLib = this.getCombinedStagePool('main');
     const queueIds = (this.state.stageMainQueue || []).filter(id => mainLib.some(m => m.id === id));
     const loopEnabled = Boolean(this.state.stageMainLoop);
 
-    if (queueIds.length > 0 && this.state.stageActiveQueueIndex >= 0) {
-      let nextIndex = this.state.stageActiveQueueIndex + 1;
+    if (queueIds.length > 0) {
+      let currentIdx = this.state.stageActiveQueueIndex;
+      if (currentIdx < 0 || currentIdx >= queueIds.length) {
+        const liveMainId = this.state.stageMedia.mainVideo?.id || null;
+        currentIdx = liveMainId ? queueIds.indexOf(liveMainId) : -1;
+      }
+      let nextIndex = currentIdx >= 0 ? currentIdx + 1 : 0;
       // Saltear los medios sin conexión. Con Loop se da como máximo una vuelta completa: si ninguno está
       // disponible, la cola termina en vez de girar sin fin.
       for (let step = 0; step < queueIds.length; step++) {
