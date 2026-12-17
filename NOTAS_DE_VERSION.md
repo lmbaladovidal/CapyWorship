@@ -4,6 +4,32 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.6.0 (Sesiones / Workspaces Aislados por Operador y 12 Temas "Las 12 Tribus") — *17 de Diciembre, 2026*
+
+Esta actualización menor (**v3.6.0**) introduce el sistema de **Sesiones (Workspaces)** para aislar la biblioteca de medios, carpetas y tema visual de cada operador o culto sin duplicar la biblioteca global de canciones, plantillas y biblias, junto con el nuevo sistema de **12 temas de color ("Las 12 Tribus")** persistidos por sesión.
+
+### 🚀 Novedades Incluidas
+
+#### 🗂️ Sesiones (Workspaces) con Aislamiento de Medios (`electron/sessions-service.js`, `src/js/sessions-store.js`, `main.js`, `preload.js`)
+- **Arquitectura Global vs. Sesión:**
+  - **Capa Global (compartida entre sesiones):** Canciones, Shows, Presentaciones, Plantillas (Songs & Scriptures), Biblias y Calendario. Cualquier creación o edición en la Sesión A se refleja inmediatamente en la Sesión B.
+  - **Capa de Sesión (aislada y persistida en `userData/sessions/<id>/`):** Carpetas de medios (`mediaFolders`), carpetas físicas vinculadas (`physicalMediaFolders`), biblioteca/distribución de medios (`mediaLibrary`), cola de medios (`mediaQueue`), carpetas virtuales jerárquicas (`VirtualFolder` + `SessionItemRef`) y carpeta física dedicada `local_media/` observada en tiempo real.
+- **Selector de Sesión en Topbar (`index.html`, `src/js/app.js`, `src/css/style.css`):**
+  - Dropdown siempre visible con indicador de color y nombre de la sesión activa, cambio rápido entre sesiones y acciones **Nueva sesión**, **Renombrar sesión**, **Abrir carpeta física** (`shell.openPath`) y **Eliminar sesión** (con modal de confirmación advirtiendo que la biblioteca global permanece intacta e impidiendo borrar la última sesión).
+- **Pestaña `Sesión` e Integración sin Duplicación:**
+  - Árbol jerárquico de carpetas virtuales y vista de `local_media/` en el dock inferior, con soporte de **Drag & Drop** y acción contextual **"Agregar a la sesión actual"** desde Canciones/Shows, Plantillas y Medios.
+- **Migración Automática y Borrado Seguro:**
+  - Al actualizar desde versiones previas, se crea automáticamente `"Sesión Principal"` migrando las carpetas y medios existentes sin pérdida de datos. Eliminar una sesión borra únicamente su subdirectorio dentro de `userData/sessions/`.
+
+#### 🎨 Sistema de 12 Temas de Color — "Las 12 Tribus" (`src/css/themes.css`, `src/config/themes.js`)
+- **12 Paletas Oscuras de Alto Contraste para Cabina:** `Rubén`, `Simeón`, `Leví`, `Judá`, `Isacar` *(tema por defecto)*, `Zabulón`, `Dan`, `Neftalí`, `Gad`, `Aser`, `José` y `Benjamín`, dispuestas en una grilla 3×4 dentro del mismo menú de sesiones.
+- **Persistencia Independiente por Sesión y Carga Sin Flash:** Cada sesión recuerda su propio tema (`colorPalette` en `session.json` e `index.json`), y `index.html` aplica `data-theme` desde `localStorage['cw-theme']` antes del primer render.
+
+### 🧪 Verificación
+- Suite ampliada a **124 pruebas automatizadas** (nuevo **Grupo 37**: `SESS-01` a `SESS-08`), `eslint` limpio y empaquetado de producción con Electron verificado.
+
+---
+
 ## ✨ Versión 3.5.0 (Doble Fondo en Filminas, Drag & Drop + Cola en Combinación y Mejoras en Escrituras) — *14 de Diciembre, 2026*
 
 Esta actualización menor (**v3.5.0**) añade asignación de **doble fondo independiente en cada `.slide-card`** (izquierdo para **Principal** y derecho para **Columnas**), habilita el drag & drop desde los docks de **Combinación**, corrige el avance automático de la cola en **Combinación** y perfecciona el flujo rápido de **Escrituras**.

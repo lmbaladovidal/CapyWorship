@@ -1,0 +1,193 @@
+/* src/css/themes.css — Sistema de 12 Temas de Color ("Las 12 Tribus") */
+
+/* 1. Rubén (Rojo) */
+:root[data-theme="ruben"] {
+  --cw-bg-base: #0f0a0b;
+  --cw-bg-surface: #1c1214;
+  --cw-border: #3b1e24;
+  --cw-accent: #e11d48;
+  --cw-accent-hover: #fb7185;
+  --cw-accent-text: #ffffff;
+  --bg-card: #27181c;
+  --bg-card-hover: #332025;
+  --shadow-glow-blue: 0 0 15px rgba(225, 29, 72, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(251, 113, 133, 0.34);
+}
+
+/* 2. Simeón (Dorado) */
+:root[data-theme="simeon"] {
+  --cw-bg-base: #0e0d09;
+  --cw-bg-surface: #1a1811;
+  --cw-border: #38321a;
+  --cw-accent: #eab308;
+  --cw-accent-hover: #fde047;
+  --cw-accent-text: #0e0d09;
+  --bg-card: #242117;
+  --bg-card-hover: #302c1e;
+  --shadow-glow-blue: 0 0 15px rgba(234, 179, 8, 0.36);
+  --shadow-glow-purple: 0 0 15px rgba(253, 224, 71, 0.32);
+}
+
+/* 3. Leví (Carmesí) */
+:root[data-theme="levi"] {
+  --cw-bg-base: #0d0909;
+  --cw-bg-surface: #1a1111;
+  --cw-border: #3b1c1c;
+  --cw-accent: #dc2626;
+  --cw-accent-hover: #f87171;
+  --cw-accent-text: #ffffff;
+  --bg-card: #251717;
+  --bg-card-hover: #321f1f;
+  --shadow-glow-blue: 0 0 15px rgba(220, 38, 38, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(248, 113, 113, 0.34);
+}
+
+/* 4. Judá (Verde) */
+:root[data-theme="juda"] {
+  --cw-bg-base: #090f0d;
+  --cw-bg-surface: #101a17;
+  --cw-border: #1b362d;
+  --cw-accent: #10b981;
+  --cw-accent-hover: #34d399;
+  --cw-accent-text: #090f0d;
+  --bg-card: #162520;
+  --bg-card-hover: #1e322b;
+  --shadow-glow-blue: 0 0 15px rgba(16, 185, 129, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(52, 211, 153, 0.34);
+}
+
+/* 5. Isacar (Azul) - Por defecto */
+:root,
+:root[data-theme="isacar"] {
+  --cw-bg-base: #090c12;
+  --cw-bg-surface: #11161f;
+  --cw-border: #1e2d45;
+  --cw-accent: #3b82f6;
+  --cw-accent-hover: #60a5fa;
+  --cw-accent-text: #ffffff;
+  --bg-card: #182130;
+  --bg-card-hover: #202d42;
+  --shadow-glow-blue: 0 0 15px rgba(59, 130, 246, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(96, 165, 250, 0.34);
+}
+
+/* 6. Zabulón (Blanco) */
+:root[data-theme="zabulon"] {
+  --cw-bg-base: #0b0c0f;
+  --cw-bg-surface: #16181d;
+  --cw-border: #2e333d;
+  --cw-accent: #e2e8f0;
+  --cw-accent-hover: #ffffff;
+  --cw-accent-text: #0b0c0f;
+  --bg-card: #1f2229;
+  --bg-card-hover: #292d37;
+  --shadow-glow-blue: 0 0 15px rgba(226, 232, 240, 0.28);
+  --shadow-glow-purple: 0 0 15px rgba(255, 255, 255, 0.24);
+}
+
+/* 7. Dan (Ámbar) */
+:root[data-theme="dan"] {
+  --cw-bg-base: #0f0b08;
+  --cw-bg-surface: #1c1510;
+  --cw-border: #3d291a;
+  --cw-accent: #f97316;
+  --cw-accent-hover: #fb923c;
+  --cw-accent-text: #0f0b08;
+  --bg-card: #261d16;
+  --bg-card-hover: #33271d;
+  --shadow-glow-blue: 0 0 15px rgba(249, 115, 22, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(251, 146, 60, 0.34);
+}
+
+/* 8. Neftalí (Cobre) */
+:root[data-theme="neftali"] {
+  --cw-bg-base: #0e0b0a;
+  --cw-bg-surface: #191512;
+  --cw-border: #362a22;
+  --cw-accent: #b45309;
+  --cw-accent-hover: #d97706;
+  --cw-accent-text: #ffffff;
+  --bg-card: #241e19;
+  --bg-card-hover: #302821;
+  --shadow-glow-blue: 0 0 15px rgba(180, 83, 9, 0.4);
+  --shadow-glow-purple: 0 0 15px rgba(217, 119, 6, 0.34);
+}
+
+/* 9. Gad (Púrpura) */
+:root[data-theme="gad"] {
+  --cw-bg-base: #0d0a12;
+  --cw-bg-surface: #17121e;
+  --cw-border: #312244;
+  --cw-accent: #a855f7;
+  --cw-accent-hover: #c084fc;
+  --cw-accent-text: #ffffff;
+  --bg-card: #211a2b;
+  --bg-card-hover: #2c223a;
+  --shadow-glow-blue: 0 0 15px rgba(168, 85, 247, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(192, 132, 252, 0.34);
+}
+
+/* 10. Aser (Aguamarina) */
+:root[data-theme="aser"] {
+  --cw-bg-base: #080d0f;
+  --cw-bg-surface: #10191c;
+  --cw-border: #1c343b;
+  --cw-accent: #06b6d4;
+  --cw-accent-hover: #22d3ee;
+  --cw-accent-text: #080d0f;
+  --bg-card: #162328;
+  --bg-card-hover: #1e3037;
+  --shadow-glow-blue: 0 0 15px rgba(6, 182, 212, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(34, 211, 238, 0.34);
+}
+
+/* 11. José (Grafito) */
+:root[data-theme="jose"] {
+  --cw-bg-base: #0a0a0a;
+  --cw-bg-surface: #141414;
+  --cw-border: #2a2a2a;
+  --cw-accent: #94a3b8;
+  --cw-accent-hover: #cbd5e1;
+  --cw-accent-text: #0a0a0a;
+  --bg-card: #1d1d1d;
+  --bg-card-hover: #272727;
+  --shadow-glow-blue: 0 0 15px rgba(148, 163, 184, 0.32);
+  --shadow-glow-purple: 0 0 15px rgba(203, 213, 225, 0.28);
+}
+
+/* 12. Benjamín (Oliva) */
+:root[data-theme="benjamin"] {
+  --cw-bg-base: #0b0e08;
+  --cw-bg-surface: #151910;
+  --cw-border: #2c361c;
+  --cw-accent: #65a30d;
+  --cw-accent-hover: #84cc16;
+  --cw-accent-text: #0b0e08;
+  --bg-card: #1e2416;
+  --bg-card-hover: #28301e;
+  --shadow-glow-blue: 0 0 15px rgba(101, 163, 13, 0.38);
+  --shadow-glow-purple: 0 0 15px rgba(132, 204, 22, 0.34);
+}
+
+/* Mapeo global de tokens CapyWorship hacia el tema activo */
+:root[data-theme] {
+  --color-brand-navy: var(--cw-bg-surface);
+  --color-brand-navy-dark: var(--cw-bg-base);
+  --color-brand-orange: var(--cw-accent);
+  --color-brand-orange-hover: var(--cw-accent-hover);
+  --color-brand-amber: var(--cw-accent-hover);
+
+  --bg-darkest: var(--cw-bg-base);
+  --bg-dark: var(--cw-bg-base);
+  --bg-panel: var(--cw-bg-surface);
+  --border-color: var(--cw-border);
+  --border-light: var(--cw-border);
+
+  --accent-blue: var(--cw-accent);
+  --accent-cyan: var(--cw-accent-hover);
+  --accent-purple: var(--cw-accent);
+  --accent-pink: var(--cw-accent);
+  --accent-magenta: var(--cw-accent-hover);
+  --accent-magenta-dark: var(--cw-accent);
+  --accent-gold: var(--cw-accent-hover);
+}

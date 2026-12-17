@@ -1925,6 +1925,57 @@ export class Store {
     this.notify();
   }
 
+  // Exporta únicamente el estado de carpetas y distribución de medios de la sesión activa
+  exportSessionMediaState() {
+    const stripThumbs = (list) => Array.isArray(list)
+      ? list.map(({ thumbnail, ...rest }) => ({ ...rest }))
+      : [];
+    return {
+      mediaFolders: Array.isArray(this.state.mediaFolders) ? this.state.mediaFolders.slice() : ['General'],
+      physicalMediaFolders: Array.isArray(this.state.physicalMediaFolders)
+        ? this.state.physicalMediaFolders.map((f) => ({ ...f }))
+        : [],
+      mediaLibrary: stripThumbs(this.state.mediaLibrary),
+      mediaQueue: stripQueueThumbnails(this.state.mediaQueue)
+    };
+  }
+
+  // Reemplaza únicamente las carpetas y biblioteca de medios al cambiar de sesión (sin tocar decks, templates ni biblias)
+  applySessionMediaState(mediaState, { shouldNotify = true } = {}) {
+    const safe = mediaState && typeof mediaState === 'object' ? mediaState : {};
+    const folders = Array.isArray(safe.mediaFolders) && safe.mediaFolders.length > 0
+      ? Array.from(new Set(safe.mediaFolders.filter((f) => typeof f === 'string' && f.trim()).map((f) => f.trim())))
+      : ['General'];
+    const physFolders = Array.isArray(safe.physicalMediaFolders)
+      ? safe.physicalMediaFolders.filter((f) => f && typeof f.path === 'string').map((f) => ({ ...f }))
+      : [];
+    const library = Array.isArray(safe.mediaLibrary)
+      ? safe.mediaLibrary.filter((m) => m && typeof m === 'object').map((item) => {
+          const copy = { ...item };
+          if (isMediaItemImage(copy)) {
+            copy.isImage = true;
+            if (!copy.type || copy.type.startsWith('video/')) {
+              copy.type = 'image/png';
+            }
+          }
+          if (copy.url && copy.url.startsWith('blob:') && copy.filePath) {
+            copy.url = 'file:///' + copy.filePath.replace(/\\/g, '/');
+          }
+          return copy;
+        })
+      : [];
+    const queue = Array.isArray(safe.mediaQueue) ? stripQueueThumbnails(safe.mediaQueue) : [];
+
+    this.state.mediaFolders = folders;
+    this.state.physicalMediaFolders = physFolders;
+    this.state.mediaLibrary = library;
+    this.state.mediaQueue = queue;
+
+    if (shouldNotify) {
+      this.notify();
+    }
+  }
+
   // Virtual Media Folders & Items Management
   addMediaFolder(folderName) {
     const trimmed = folderName.trim();

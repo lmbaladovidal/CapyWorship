@@ -18,6 +18,7 @@ import { DEFAULT_BULK_SAMPLE_TEXT, normalizeBulkTitle, parseBulkSongList } from 
 import { initIcons, iconSvg, getSectionIconSvg, getCategoryIconSvg } from './icons.js';
 import { resolumeClient } from './resolume-client.js';
 import { APP_MODES, normalizeAppMode, getFeatures } from '../config/features.js';
+import { sessionsStore, SESSION_COLOR_PALETTES, getSessionPalette, applySessionColorPalette } from './sessions-store.js';
 import pkg from '../../package.json';
 
 // Frecuencia máxima con la que un slider en arrastre actualiza el store y las salidas (el valor final se
@@ -127,11 +128,20 @@ class ProPresenterApp {
       store.notifyLive();
     });
     this._physicalFoldersSyncPromise = this.initPhysicalFoldersSync();
+    this.selectedSessionFolder = null;
+    this._sessionNameModalMode = null;
+    this._sessionNameModalTargetId = null;
+    this._isSwitchingSessionMedia = false;
+    this._lastSessionMediaFingerprint = '';
+    this._sessionMediaSaveTimer = null;
+    this.initSessionsUI();
+    this._sessionsReadyPromise = this.initSessionsState();
 
     // Subscribe to state changes and sync displays
     store.subscribe((state, decks) => {
       this.renderUI(state, decks);
       this.handleResolumeSceneTrigger(state);
+      this.scheduleSessionMediaSave();
     });
 
     // El timer corre sin notify() por segundo: el operador solo refresca su etiqueta local
@@ -553,6 +563,10 @@ class ProPresenterApp {
           document.getElementById('res-tab-media')?.classList.add('active');
           document.getElementById('sub-sidebar-media')?.classList.add('active');
           this.renderMediaDock(store.state);
+        } else if (resType === 'session') {
+          document.getElementById('res-tab-session')?.classList.add('active');
+          document.getElementById('sub-sidebar-session')?.classList.add('active');
+          this.renderSessionDock();
         } else if (resType === 'templates') {
           document.getElementById('res-tab-templates')?.classList.add('active');
           document.getElementById('sub-sidebar-templates')?.classList.add('active');
@@ -1938,6 +1952,16 @@ class ProPresenterApp {
       if (primaryLabel) primaryLabel.textContent = 'Proyectar Anuncio';
       if (secondaryEl) secondaryEl.style.display = 'none';
       if (duplicateEl) duplicateEl.style.display = 'none';
+    } else if (target.type === 'template') {
+      if (primaryLabel) primaryLabel.textContent = 'Aplicar Plantilla';
+      if (secondaryEl) secondaryEl.style.display = 'none';
+      if (duplicateEl) duplicateEl.style.display = 'none';
+    }
+
+    const addToSessionEl = document.getElementById('ctx-action-add-to-session');
+    if (addToSessionEl) {
+      const canAddToSession = ['deck', 'project-item', 'media', 'template'].includes(target.type);
+      addToSessionEl.style.display = canAddToSession ? 'flex' : 'none';
     }
 
     const sectionEl = document.getElementById('ctx-action-section');
@@ -2002,6 +2026,12 @@ class ProPresenterApp {
         store.setLiveSlide(target.groupIndex, target.slideIndex);
       } else if (target.type === 'event' && target.eventObj) {
         calendarManager.projectEventAnnouncement(target.eventObj);
+      } else if (target.type === 'template') {
+        if (target.isScripture) {
+          store.setActiveScriptureTemplate(target.id);
+        } else {
+          store.setActiveTemplate(target.id);
+        }
       }
     });
 
@@ -2042,6 +2072,15 @@ class ProPresenterApp {
       e.stopPropagation();
       if (this.contextTarget) {
         this.executeDeleteTarget(this.contextTarget);
+      }
+    });
+
+    document.getElementById('ctx-action-add-to-session')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = this.contextTarget;
+      this.hideContextMenu();
+      if (target) {
+        this.addGlobalItemToActiveSession(target);
       }
     });
 
@@ -5968,7 +6007,7 @@ class ProPresenterApp {
             : '';
 
           return `
-            <div class="show-dock-card ${isActive ? 'active-dock-show' : ''} ${assignedMedia ? 'has-assigned-media' : ''}" data-deck-id="${deck.id}">
+            <div class="show-dock-card ${isActive ? 'active-dock-show' : ''} ${assignedMedia ? 'has-assigned-media' : ''}" draggable="true" data-deck-id="${deck.id}">
               <div class="show-card-top">
                 <span class="show-card-title" title="${deck.title}">${isPresentation ? iconSvg('presentation', { size: 13, className: 'lucide-icon icon-gold' }) + ' ' : ''}${deck.title}</span>
                 <span class="show-card-badge">${deck.category || 'General'}</span>
@@ -6004,6 +6043,16 @@ class ProPresenterApp {
           });
           card.addEventListener('contextmenu', (e) => {
             if (deckObj) this.showContextMenu(e, { type: 'deck', id: deckObj.id, name: deckObj.title });
+          });
+          card.addEventListener('dragstart', (e) => {
+            if (!deckObj || !e.dataTransfer) return;
+            const refType = deckObj.type === 'song' ? 'song' : 'show';
+            const refPayload = { type: refType, refId: deckObj.id, name: deckObj.title };
+            e.dataTransfer.effectAllowed = 'copy';
+            try {
+              e.dataTransfer.setData('application/x-capyworship-session-ref', JSON.stringify(refPayload));
+              e.dataTransfer.setData('text/plain', deckObj.title);
+            } catch (_) { }
           });
           this.bindShowMediaDropTarget(card, id);
         });
@@ -6064,8 +6113,12 @@ class ProPresenterApp {
     const folders = state.mediaFolders || ["General"];
     const physicalFolders = state.physicalMediaFolders || [];
     const defaultFolder = folders[0] || (physicalFolders[0] ? `phys:${physicalFolders[0].path}` : "General");
+    const sessionLocalFiles = sessionsStore.getLocalFiles();
+    const activeSessionName = sessionsStore.getActiveSessionName();
     if (!this.selectedMediaFolder || this.selectedMediaFolder === 'all') {
       this.selectedMediaFolder = defaultFolder;
+    } else if (this.selectedMediaFolder === 'session-local') {
+      // Carpeta física local_media de la sesión activa: siempre válida
     } else if (this.selectedMediaFolder.startsWith('phys:')) {
       const physPath = this.selectedMediaFolder.slice(5);
       if (!physicalFolders.some(pf => pf.path === physPath)) {
@@ -6080,11 +6133,20 @@ class ProPresenterApp {
       const c = state.mediaLibrary.filter(m => m.physicalFolderPath === pf.path).length;
       return `${pf.path}:${c}${pf.isOffline ? ':off' : ''}`;
     }).join(',');
-    const folderCacheKey = JSON.stringify(folders) + '|' + physCountsKey + '|' + allCount + '|' + this.selectedMediaFolder;
+    const sessionLocalKey = `${sessionsStore.getActiveSessionId()}:${activeSessionName}:${sessionLocalFiles.length}`;
+    const folderCacheKey = JSON.stringify(folders) + '|' + physCountsKey + '|' + allCount + '|' + sessionLocalKey + '|' + this.selectedMediaFolder;
 
     if (this.lastFolderCacheKey !== folderCacheKey) {
       this.lastFolderCacheKey = folderCacheKey;
+      const isSessionLocalActive = this.selectedMediaFolder === 'session-local';
       this.mediaFoldersListEl.innerHTML = `
+        <div class="folder-item physical-folder ${isSessionLocalActive ? 'active' : ''}" data-folder-name="session-local" title="Carpeta física exclusiva de la sesión activa: ${this.escapeHtml(sessionsStore.getLocalMediaPath())}">
+          <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg('folder-open', { size: 13, className: 'lucide-icon icon-green' })} local_media (${this.escapeHtml(activeSessionName)})</span>
+          <div style="display: flex; align-items: center; gap: 5px;">
+            <span class="phys-live-badge" title="Carpeta aislada de esta sesión">SESIÓN</span>
+            <span class="count">${sessionLocalFiles.length}</span>
+          </div>
+        </div>
         ${folders.map(folder => {
         const count = state.mediaLibrary.filter(m => m.folder === folder && !m.isPhysicalFolderItem).length;
         const isActive = this.selectedMediaFolder === folder;
@@ -6163,7 +6225,9 @@ class ProPresenterApp {
     const mediaInfo = document.getElementById('dock-media-info');
     let selectedFolderLabel = 'General';
     if (this.selectedMediaFolder) {
-      if (this.selectedMediaFolder.startsWith('phys:')) {
+      if (this.selectedMediaFolder === 'session-local') {
+        selectedFolderLabel = `local_media (${activeSessionName})`;
+      } else if (this.selectedMediaFolder.startsWith('phys:')) {
         const physPath = this.selectedMediaFolder.slice(5);
         const foundPhys = physicalFolders.find(p => p.path === physPath);
         selectedFolderLabel = foundPhys ? `${foundPhys.name} (En vivo)` : physPath;
@@ -6175,22 +6239,34 @@ class ProPresenterApp {
       mediaInfo.textContent = `Carpeta: ${selectedFolderLabel}`;
     }
 
-    // 2. Filter media library by selected folder (virtual or physical) & media-specific search query
+    // 2. Filter media library by selected folder (virtual, physical or session local_media) & search query
     const normMediaQuery = this.normalizeSearchText(this.mediaSearchQuery);
-    const filteredMedia = state.mediaLibrary.filter(item => {
-      let matchesFolder = false;
-      if (this.selectedMediaFolder && this.selectedMediaFolder.startsWith('phys:')) {
-        const targetPhysPath = this.selectedMediaFolder.slice(5);
-        matchesFolder = item.physicalFolderPath === targetPhysPath;
-      } else {
-        matchesFolder = item.folder === this.selectedMediaFolder && !item.isPhysicalFolderItem;
-      }
+    const filteredMedia = this.selectedMediaFolder === 'session-local'
+      ? sessionLocalFiles.map((f, idx) => ({
+          id: `sess-local-${sessionsStore.getActiveSessionId()}-${idx}-${f.name}`,
+          name: f.name,
+          url: f.url,
+          filePath: f.filePath || '',
+          type: f.type || 'video/mp4',
+          isImage: Boolean(f.type && f.type.startsWith('image/')),
+          folder: 'session-local',
+          isSessionLocalFile: true,
+          relativePath: f.relativePath || f.name
+        })).filter(item => !normMediaQuery || this.normalizeSearchText(item.name).includes(normMediaQuery))
+      : state.mediaLibrary.filter(item => {
+          let matchesFolder = false;
+          if (this.selectedMediaFolder && this.selectedMediaFolder.startsWith('phys:')) {
+            const targetPhysPath = this.selectedMediaFolder.slice(5);
+            matchesFolder = item.physicalFolderPath === targetPhysPath;
+          } else {
+            matchesFolder = item.folder === this.selectedMediaFolder && !item.isPhysicalFolderItem;
+          }
 
-      const matchesSearch = !normMediaQuery ||
-        this.normalizeSearchText(item.name).includes(normMediaQuery) ||
-        this.normalizeSearchText(item.folder || '').includes(normMediaQuery);
-      return matchesFolder && matchesSearch;
-    });
+          const matchesSearch = !normMediaQuery ||
+            this.normalizeSearchText(item.name).includes(normMediaQuery) ||
+            this.normalizeSearchText(item.folder || '').includes(normMediaQuery);
+          return matchesFolder && matchesSearch;
+        });
 
     const mediaQueue = Array.isArray(state.mediaQueue) ? state.mediaQueue : [];
     const queueKeyPart = mediaQueue.map(q => q.queueId + q.id + q.url).join(',');
@@ -6355,6 +6431,13 @@ class ProPresenterApp {
               e.dataTransfer.effectAllowed = 'copy';
               try {
                 e.dataTransfer.setData('application/x-capyworship-media', JSON.stringify(payload));
+                if (mediaItem && mediaItem.id) {
+                  e.dataTransfer.setData('application/x-capyworship-session-ref', JSON.stringify({
+                    type: 'media',
+                    refId: mediaItem.id,
+                    name: mediaItem.name
+                  }));
+                }
                 e.dataTransfer.setData('text/plain', payload.name);
               } catch (_) { }
             }
@@ -6632,7 +6715,7 @@ class ProPresenterApp {
     sidebarEl.innerHTML = templates.map(tpl => {
       const isActive = tpl.id === activeId;
       return `
-        <div class="folder-item ${isActive ? 'active' : ''}" data-tpl-id="${tpl.id}">
+        <div class="folder-item ${isActive ? 'active' : ''}" draggable="true" data-tpl-id="${tpl.id}" data-tpl-name="${this.escapeHtml(tpl.name)}">
           <span class="filter-item-label">${iconSvg(isScripture ? 'book-open' : 'file-text', { size: 13, className: isScripture ? 'lucide-icon icon-cyan' : 'lucide-icon icon-pink' })} <span>${tpl.name}</span></span>
           <div style="display: flex; gap: 4px; align-items: center;">
             ${isActive ? '<span class="count" style="color: var(--accent-cyan); font-weight:700;">ACTIVO</span>' : ''}
@@ -6661,6 +6744,25 @@ class ProPresenterApp {
           }
           this.populateTemplateForm(store.state.activeTemplate);
         }
+      });
+      item.addEventListener('contextmenu', (e) => {
+        const id = item.getAttribute('data-tpl-id');
+        const name = item.getAttribute('data-tpl-name') || 'Plantilla';
+        this.showContextMenu(e, { type: 'template', id, name, isScripture: this.templateScope === 'scripture' });
+      });
+      item.addEventListener('dragstart', (e) => {
+        const id = item.getAttribute('data-tpl-id');
+        const name = item.getAttribute('data-tpl-name') || 'Plantilla';
+        if (!id || !e.dataTransfer) return;
+        e.dataTransfer.effectAllowed = 'copy';
+        try {
+          e.dataTransfer.setData('application/x-capyworship-session-ref', JSON.stringify({
+            type: 'template',
+            refId: id,
+            name
+          }));
+          e.dataTransfer.setData('text/plain', name);
+        } catch (_) { }
       });
     });
 
@@ -8124,6 +8226,9 @@ class ProPresenterApp {
     this.renderShowsDock(state, decks);
     this.renderMediaDock(state);
     this.renderTemplatesSidebar(state);
+    if (this.activeResTab === 'session') {
+      this.renderSessionDock();
+    }
     this.renderScriptureSubSidebar();
     this.renderScripture3ColView();
     this.populateScriptureSettingsForm();
@@ -9190,6 +9295,861 @@ class ProPresenterApp {
         this.showToast('No se pudo cambiar el modo de la aplicación.', 'warn');
         closeConfirmModal();
       }
+    });
+  }
+
+  // =========================================================================
+  // SESIONES (WORKSPACES): SELECTOR TOPBAR, CARPETAS VIRTUALES & LOCAL_MEDIA
+  // =========================================================================
+  async initSessionsState() {
+    try {
+      await sessionsStore.init({
+        mediaFolders: store.state.mediaFolders,
+        physicalMediaFolders: store.state.physicalMediaFolders,
+        mediaLibrary: store.state.mediaLibrary,
+        mediaQueue: store.state.mediaQueue
+      });
+    } catch (err) {
+      console.warn('[Sessions] Error inicializando sesiones:', err);
+    }
+  }
+
+  computeSessionMediaFingerprint(mediaState) {
+    if (!mediaState) return '';
+    try {
+      return JSON.stringify({
+        f: mediaState.mediaFolders || [],
+        p: (mediaState.physicalMediaFolders || []).map((pf) => `${pf.path}|${pf.name}`),
+        m: (mediaState.mediaLibrary || []).map((m) => `${m.id}|${m.name}|${m.folder}|${m.url}|${m.physicalFolderPath || ''}`),
+        q: (mediaState.mediaQueue || []).map((q) => `${q.queueId || ''}|${q.id || ''}|${q.url || ''}`)
+      });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async flushPendingSessionMediaSave() {
+    if (this._sessionMediaSaveTimer) {
+      clearTimeout(this._sessionMediaSaveTimer);
+      this._sessionMediaSaveTimer = null;
+    }
+    if (!sessionsStore._initialized || this._isSwitchingSessionMedia) return;
+    const currentMedia = store.exportSessionMediaState();
+    const fp = this.computeSessionMediaFingerprint(currentMedia);
+    if (fp && fp !== this._lastSessionMediaFingerprint) {
+      this._lastSessionMediaFingerprint = fp;
+      try {
+        await sessionsStore.saveMediaState(currentMedia);
+      } catch (err) {
+        console.warn('[Sessions] Error guardando medios de la sesión:', err);
+      }
+    }
+  }
+
+  scheduleSessionMediaSave() {
+    if (!sessionsStore._initialized || this._isSwitchingSessionMedia) return;
+    const currentMedia = store.exportSessionMediaState();
+    const fp = this.computeSessionMediaFingerprint(currentMedia);
+    if (!fp || fp === this._lastSessionMediaFingerprint) return;
+
+    if (this._sessionMediaSaveTimer) {
+      clearTimeout(this._sessionMediaSaveTimer);
+    }
+    this._sessionMediaSaveTimer = setTimeout(async () => {
+      this._sessionMediaSaveTimer = null;
+      if (this._isSwitchingSessionMedia || !sessionsStore._initialized) return;
+      const latest = store.exportSessionMediaState();
+      const latestFp = this.computeSessionMediaFingerprint(latest);
+      this._lastSessionMediaFingerprint = latestFp;
+      try {
+        await sessionsStore.saveMediaState(latest);
+      } catch (err) {
+        console.warn('[Sessions] Error persistiendo medios de la sesión:', err);
+      }
+    }, 280);
+  }
+
+  async applyActiveSessionMediaToStore() {
+    if (this._sessionMediaSaveTimer) {
+      clearTimeout(this._sessionMediaSaveTimer);
+      this._sessionMediaSaveTimer = null;
+    }
+    const prevPhysPaths = new Set(
+      (store.state.physicalMediaFolders || [])
+        .map((f) => f?.path)
+        .filter((p) => p && !p.startsWith('local-dir://'))
+    );
+
+    this._isSwitchingSessionMedia = true;
+    try {
+      const nextMediaState = sessionsStore.getMediaState();
+      store.applySessionMediaState(nextMediaState, { shouldNotify: false });
+
+      const nextFolders = store.state.mediaFolders || ['General'];
+      const nextPhys = store.state.physicalMediaFolders || [];
+      this.selectedMediaFolder = nextFolders[0] || (nextPhys[0] ? `phys:${nextPhys[0].path}` : 'session-local');
+      this.lastFolderCacheKey = null;
+      this.lastMediaGridCacheKey = null;
+      this._lastStageMainFolderCacheKey = null;
+      this._lastStageSecFolderCacheKey = null;
+      this._lastStageMainGridCacheKey = null;
+      this._lastStageSecGridCacheKey = null;
+
+      if (this._cachedThumbMap && this._cachedThumbMap.size > 0) {
+        store.hydrateMediaThumbnailsBatch(this._cachedThumbMap);
+      }
+
+      this._lastSessionMediaFingerprint = this.computeSessionMediaFingerprint(store.exportSessionMediaState());
+      store.notify();
+    } finally {
+      this._isSwitchingSessionMedia = false;
+    }
+
+    // Re-sincronizar watchers de carpetas físicas en disco para la nueva sesión
+    if (window.electronAPI) {
+      const nextPhysPaths = (store.state.physicalMediaFolders || [])
+        .map((f) => f?.path)
+        .filter((p) => p && !p.startsWith('local-dir://'));
+      const nextPhysSet = new Set(nextPhysPaths);
+
+      if (typeof window.electronAPI.unwatchPhysicalFolder === 'function') {
+        for (const oldPath of prevPhysPaths) {
+          if (!nextPhysSet.has(oldPath)) {
+            try { await window.electronAPI.unwatchPhysicalFolder(oldPath); } catch (_) {}
+          }
+        }
+      }
+
+      if (nextPhysPaths.length > 0 && typeof window.electronAPI.syncPhysicalFolders === 'function') {
+        try {
+          const synced = await window.electronAPI.syncPhysicalFolders(nextPhysPaths);
+          const syncedList = Array.isArray(synced) ? synced : Object.values(synced || {});
+          let anySynced = false;
+          syncedList.forEach((folderData) => {
+            const fPath = folderData?.path || folderData?.folderPath;
+            const fName = folderData?.name || folderData?.folderName;
+            if (fPath) {
+              if (folderData.exists === false || folderData.available === false) {
+                store.setPhysicalFolderAvailability(fPath, false, false);
+              } else {
+                store.syncPhysicalFolderItems(fPath, fName, folderData.files || [], false);
+              }
+              anySynced = true;
+            }
+          });
+          if (this._cachedThumbMap && this._cachedThumbMap.size > 0) {
+            store.hydrateMediaThumbnailsBatch(this._cachedThumbMap);
+          }
+          if (anySynced) {
+            this._lastSessionMediaFingerprint = this.computeSessionMediaFingerprint(store.exportSessionMediaState());
+            store.notify();
+          }
+        } catch (err) {
+          console.warn('[Sessions] Error sincronizando carpetas físicas de la sesión:', err);
+        }
+      }
+    }
+  }
+
+  initSessionsUI() {
+    const container = document.getElementById('session-selector-container');
+    const toggleBtn = document.getElementById('btn-session-selector');
+    const nameModal = document.getElementById('modal-session-name');
+    const nameInput = document.getElementById('input-session-name');
+    const deleteModal = document.getElementById('modal-delete-session');
+
+    const closeDropdown = () => {
+      container?.classList.remove('open');
+      toggleBtn?.setAttribute('aria-expanded', 'false');
+    };
+
+    toggleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !container?.classList.contains('open');
+      if (willOpen) {
+        this.renderSessionSelector();
+        container?.classList.add('open');
+        toggleBtn.setAttribute('aria-expanded', 'true');
+      } else {
+        closeDropdown();
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (container && container.classList.contains('open') && !container.contains(e.target)) {
+        closeDropdown();
+      }
+    });
+
+    document.getElementById('btn-session-new')?.addEventListener('click', () => {
+      closeDropdown();
+      this.openSessionNameModal('create-session');
+    });
+
+    document.getElementById('btn-session-rename')?.addEventListener('click', () => {
+      closeDropdown();
+      this.openSessionNameModal('rename-session', sessionsStore.getActiveSessionId(), sessionsStore.getActiveSessionName());
+    });
+
+    document.getElementById('btn-session-open-folder')?.addEventListener('click', async () => {
+      closeDropdown();
+      try {
+        await sessionsStore.openPhysicalFolder();
+      } catch (err) {
+        this.showToast('No se pudo abrir la carpeta física de la sesión.', 'warn');
+      }
+    });
+
+    document.getElementById('btn-session-delete')?.addEventListener('click', () => {
+      closeDropdown();
+      this.openDeleteSessionModal();
+    });
+
+    // Session Name Modal (Crear / Renombrar sesión o carpeta virtual)
+    const closeNameModal = () => {
+      nameModal?.classList.remove('open');
+      this._sessionNameModalMode = null;
+      this._sessionNameModalTargetId = null;
+    };
+
+    const confirmNameModal = async () => {
+      const value = (nameInput?.value || '').trim();
+      if (!value) {
+        this.showToast('Ingresa un nombre válido.', 'warn');
+        this.ensureModalInteractive(nameModal, nameInput);
+        return;
+      }
+      const mode = this._sessionNameModalMode;
+      const targetId = this._sessionNameModalTargetId;
+      closeNameModal();
+
+      try {
+        if (mode === 'create-session') {
+          await this.flushPendingSessionMediaSave();
+          await sessionsStore.createSession(value, { switchTo: true });
+        } else if (mode === 'rename-session') {
+          await sessionsStore.renameSession(targetId, value);
+          this.showToast(`Sesión renombrada a "${value}".`, 'success');
+        } else if (mode === 'create-vfolder') {
+          const created = await sessionsStore.createVirtualFolder(value, targetId || null);
+          if (created) {
+            this.selectedSessionFolder = created.id;
+            this.renderSessionDock();
+            this.showToast(`Carpeta virtual "${value}" creada en la sesión.`, 'success');
+          }
+        } else if (mode === 'rename-vfolder') {
+          await sessionsStore.renameVirtualFolder(targetId, value);
+          this.showToast(`Carpeta renombrada a "${value}".`, 'success');
+        }
+      } catch (err) {
+        console.warn('[Sessions] Error guardando nombre:', err);
+        this.showToast('No se pudo completar la operación.', 'warn');
+      }
+    };
+
+    document.getElementById('btn-close-session-name-modal')?.addEventListener('click', closeNameModal);
+    document.getElementById('btn-cancel-session-name')?.addEventListener('click', closeNameModal);
+    document.getElementById('btn-confirm-session-name')?.addEventListener('click', confirmNameModal);
+    nameInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') confirmNameModal();
+      if (e.key === 'Escape') closeNameModal();
+    });
+
+    // Delete Session Confirmation Modal
+    const closeDeleteModal = () => {
+      deleteModal?.classList.remove('open');
+    };
+    document.getElementById('btn-close-delete-session-modal')?.addEventListener('click', closeDeleteModal);
+    document.getElementById('btn-cancel-delete-session')?.addEventListener('click', closeDeleteModal);
+    document.getElementById('btn-confirm-delete-session')?.addEventListener('click', async () => {
+      const targetId = sessionsStore.getActiveSessionId();
+      const targetName = sessionsStore.getActiveSessionName();
+      closeDeleteModal();
+      try {
+        const deleted = await sessionsStore.deleteSession(targetId);
+        if (deleted) {
+          this.showToast(`Sesión "${targetName}" eliminada. Biblioteca global intacta.`, 'info');
+        } else {
+          this.showToast('Debe existir al menos una sesión activa.', 'warn');
+        }
+      } catch (err) {
+        console.warn('[Sessions] Error eliminando sesión:', err);
+        this.showToast('No se pudo eliminar la sesión.', 'warn');
+      }
+    });
+
+    // Session Dock Buttons
+    document.getElementById('btn-session-add-vfolder')?.addEventListener('click', () => {
+      const parentId = (this.selectedSessionFolder && this.selectedSessionFolder !== '__local_media__')
+        ? this.selectedSessionFolder
+        : null;
+      this.openSessionNameModal('create-vfolder', parentId);
+    });
+
+    const openLocalMedia = async () => {
+      try {
+        await sessionsStore.openPhysicalFolder();
+      } catch (_) {
+        this.showToast('No se pudo abrir la carpeta local_media/.', 'warn');
+      }
+    };
+    document.getElementById('btn-session-open-local-media')?.addEventListener('click', openLocalMedia);
+    document.getElementById('btn-session-open-local-folder-header')?.addEventListener('click', openLocalMedia);
+
+    document.getElementById('btn-session-add-local-files')?.addEventListener('click', async () => {
+      try {
+        const updated = await sessionsStore.addLocalFiles();
+        if (updated) {
+          this.showToast('Archivos agregados a local_media/ de esta sesión.', 'success');
+        }
+      } catch (err) {
+        console.warn('[Sessions] Error agregando archivos locales:', err);
+        this.showToast('No se pudieron copiar los archivos a la sesión.', 'warn');
+      }
+    });
+
+    // Drop target on the "Sesión" dock tab button for quick drag-and-drop from global library
+    const sessionTabBtn = document.querySelector('.res-tab[data-res="session"]');
+    if (sessionTabBtn) {
+      sessionTabBtn.addEventListener('dragover', (e) => {
+        if (e.dataTransfer?.types?.includes('application/x-capyworship-session-ref')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      });
+      sessionTabBtn.addEventListener('drop', (e) => {
+        const raw = e.dataTransfer?.getData('application/x-capyworship-session-ref');
+        if (!raw) return;
+        e.preventDefault();
+        try {
+          const payload = JSON.parse(raw);
+          this.handleSessionRefDrop(payload, null);
+        } catch (_) {}
+      });
+    }
+
+    // Subscribe to decoupled sessionsStore updates
+    sessionsStore.subscribe((_snapshot, eventType) => {
+      if (eventType === 'init' || eventType === 'switch' || eventType === 'palette') {
+        applySessionColorPalette(sessionsStore.getActiveColorPalette());
+      }
+      this.renderSessionSelector();
+      if (eventType === 'init') {
+        this.applyActiveSessionMediaToStore();
+        this.renderSessionDock();
+      } else if (eventType === 'switch') {
+        // Recargar ÚNICAMENTE carpetas de medios, distribución de medios, carpetas virtuales y local_media de la sesión
+        const vfolders = sessionsStore.getVirtualFolders();
+        this.selectedSessionFolder = vfolders[0]?.id || '__local_media__';
+        this.applyActiveSessionMediaToStore();
+        this.renderSessionDock();
+        this.showToast(`Sesión activa: "${sessionsStore.getActiveSessionName()}"`, 'info');
+      } else {
+        this.renderSessionDock();
+        if (eventType === 'local-media' || eventType === 'rename') {
+          this.lastFolderCacheKey = null;
+          if (this.selectedMediaFolder === 'session-local') {
+            this.lastMediaGridCacheKey = null;
+          }
+          this.renderMediaDock(store.state);
+        }
+      }
+    });
+
+    window.addEventListener('beforeunload', () => {
+      this.flushPendingSessionMediaSave();
+    });
+  }
+
+  openSessionNameModal(mode, targetId = null, initialValue = '') {
+    const modal = document.getElementById('modal-session-name');
+    const titleEl = document.getElementById('modal-session-name-title');
+    const labelEl = document.getElementById('lbl-input-session-name');
+    const inputEl = document.getElementById('input-session-name');
+    const confirmBtn = document.getElementById('btn-confirm-session-name');
+
+    this._sessionNameModalMode = mode;
+    this._sessionNameModalTargetId = targetId;
+
+    const copyByMode = {
+      'create-session': { title: 'Nueva Sesión', label: 'Nombre de la sesión', placeholder: 'Ej: Culto Domingo 19hs, Congreso Jóvenes...', btn: 'Crear sesión' },
+      'rename-session': { title: 'Renombrar Sesión', label: 'Nuevo nombre de la sesión', placeholder: 'Ej: Culto Especial', btn: 'Renombrar' },
+      'create-vfolder': { title: targetId ? 'Nueva Subcarpeta Virtual' : 'Nueva Carpeta Virtual', label: 'Nombre de la carpeta virtual', placeholder: 'Ej: Apertura, Alabanza, Predicación...', btn: 'Crear carpeta' },
+      'rename-vfolder': { title: 'Renombrar Carpeta Virtual', label: 'Nuevo nombre de la carpeta', placeholder: 'Nombre de la carpeta...', btn: 'Guardar' }
+    };
+    const cfg = copyByMode[mode] || copyByMode['create-session'];
+    if (titleEl) titleEl.innerHTML = `${iconSvg('folder-plus', { size: 16, className: 'lucide-icon icon-cyan' })} <span>${cfg.title}</span>`;
+    if (labelEl) labelEl.textContent = cfg.label;
+    if (confirmBtn) confirmBtn.textContent = cfg.btn;
+    if (inputEl) {
+      inputEl.placeholder = cfg.placeholder;
+      inputEl.value = initialValue || '';
+    }
+    if (modal) {
+      modal.classList.add('open');
+      this.ensureModalInteractive(modal, inputEl);
+    }
+  }
+
+  openDeleteSessionModal() {
+    const index = sessionsStore.index;
+    if (!index || !Array.isArray(index.sessions) || index.sessions.length <= 1) {
+      this.showToast('No puedes eliminar la última sesión disponible.', 'warn');
+      return;
+    }
+    const modal = document.getElementById('modal-delete-session');
+    const nameLbl = document.getElementById('lbl-delete-session-name');
+    if (nameLbl) nameLbl.textContent = `"${sessionsStore.getActiveSessionName()}"`;
+    modal?.classList.add('open');
+  }
+
+  renderSessionSelector() {
+    const labelEl = document.getElementById('session-selector-label');
+    const colorDotEl = document.getElementById('session-selector-color-dot');
+    const countEl = document.getElementById('session-dropdown-count');
+    const listEl = document.getElementById('session-selector-list');
+    const palettePickerEl = document.getElementById('session-palette-picker');
+    const deleteBtn = document.getElementById('btn-session-delete');
+    const dockBadge = document.getElementById('badge-session-dock-name');
+
+    const activeName = sessionsStore.getActiveSessionName();
+    const activeId = sessionsStore.getActiveSessionId();
+    const activePaletteId = sessionsStore.getActiveColorPalette();
+    const activePalette = getSessionPalette(activePaletteId);
+    const sessions = Array.isArray(sessionsStore.index?.sessions) ? sessionsStore.index.sessions : [];
+
+    if (labelEl) labelEl.textContent = activeName;
+    if (colorDotEl) colorDotEl.style.backgroundColor = activePalette.swatch;
+    if (countEl) countEl.textContent = String(sessions.length);
+    if (deleteBtn) deleteBtn.disabled = sessions.length <= 1;
+    if (dockBadge) {
+      dockBadge.innerHTML = `${iconSvg('folder-open', { size: 12, className: 'lucide-icon' })} <span>${this.escapeHtml(activeName)}</span>`;
+    }
+
+    if (listEl) {
+      listEl.innerHTML = sessions.map((sess) => {
+        const isActive = sess.id === activeId;
+        const sessPalette = getSessionPalette(sess.colorPalette);
+        return `
+          <button type="button" class="session-list-item ${isActive ? 'active' : ''}" data-session-id="${this.escapeHtml(sess.id)}">
+            <span class="session-color-dot" style="background-color: ${sessPalette.swatch};" aria-hidden="true"></span>
+            <span class="session-list-item-name">${this.escapeHtml(sess.name)}</span>
+            ${isActive ? iconSvg('check', { size: 13, className: 'lucide-icon icon-cyan' }) : ''}
+          </button>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('.session-list-item').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const targetId = btn.getAttribute('data-session-id');
+          document.getElementById('session-selector-container')?.classList.remove('open');
+          document.getElementById('btn-session-selector')?.setAttribute('aria-expanded', 'false');
+          if (targetId && targetId !== sessionsStore.getActiveSessionId()) {
+            try {
+              await this.flushPendingSessionMediaSave();
+              await sessionsStore.switchSession(targetId);
+            } catch (err) {
+              console.warn('[Sessions] Error cambiando de sesión:', err);
+              this.showToast('No se pudo cambiar de sesión.', 'warn');
+            }
+          }
+        });
+      });
+    }
+
+    if (palettePickerEl) {
+      palettePickerEl.innerHTML = SESSION_COLOR_PALETTES.map((pal) => {
+        const isSelected = pal.id === activePaletteId;
+        return `
+          <button type="button" class="session-palette-option ${isSelected ? 'active' : ''}"
+            data-palette-id="${pal.id}"
+            style="--palette-swatch: ${pal.swatch};"
+            title="Aplicar tema ${pal.label} a esta sesión">
+            <span class="session-palette-swatch" style="background: ${pal.swatch};"></span>
+            <span class="session-palette-name">${pal.label}</span>
+          </button>
+        `;
+      }).join('');
+
+      palettePickerEl.querySelectorAll('.session-palette-option').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const paletteId = btn.getAttribute('data-palette-id');
+          if (!paletteId || paletteId === sessionsStore.getActiveColorPalette()) return;
+          try {
+            await sessionsStore.setColorPalette(paletteId);
+            const pal = getSessionPalette(paletteId);
+            this.showToast(`Tema "${pal.label}" guardado para "${sessionsStore.getActiveSessionName()}".`, 'success');
+          } catch (err) {
+            console.warn('[Sessions] Error guardando paleta:', err);
+            this.showToast('No se pudo cambiar el tema de color.', 'warn');
+          }
+        });
+      });
+    }
+  }
+
+  resolveSessionItem(ref) {
+    if (!ref) return null;
+    if (ref.type === 'song' || ref.type === 'show') {
+      const deck = store.decks.find((d) => d.id === ref.refId);
+      if (!deck) return { title: 'Show eliminado', subtitle: ref.refId, badge: ref.type === 'song' ? 'Canción' : 'Show', icon: 'music', missing: true };
+      return {
+        title: deck.title,
+        subtitle: deck.category || (deck.type === 'presentation' ? 'Presentación' : 'Show'),
+        badge: deck.type === 'song' ? 'Canción' : 'Show',
+        icon: deck.type === 'presentation' ? 'presentation' : 'music',
+        deck
+      };
+    }
+    if (ref.type === 'template') {
+      const tpl = (store.templates || []).find((t) => t.id === ref.refId) ||
+        (store.scriptureTemplates || []).find((t) => t.id === ref.refId);
+      if (!tpl) return { title: 'Plantilla eliminada', subtitle: ref.refId, badge: 'Template', icon: 'palette', missing: true };
+      const isScripture = (store.scriptureTemplates || []).some((t) => t.id === ref.refId);
+      return {
+        title: tpl.name,
+        subtitle: tpl.category || (isScripture ? 'Escrituras' : 'Plantilla'),
+        badge: 'Template',
+        icon: 'palette',
+        template: tpl,
+        isScripture
+      };
+    }
+    if (ref.type === 'media') {
+      const media = (store.state.mediaLibrary || []).find((m) => m.id === ref.refId);
+      if (!media) return { title: 'Medio eliminado', subtitle: ref.refId, badge: 'Medio', icon: 'film', missing: true };
+      return {
+        title: media.name,
+        subtitle: media.folder || 'Biblioteca Global',
+        badge: media.isImage ? 'Imagen' : 'Video',
+        icon: media.isImage ? 'image' : 'film',
+        media
+      };
+    }
+    if (ref.type === 'local_file') {
+      const localFiles = sessionsStore.getLocalFiles();
+      const file = localFiles.find((f) => (f.relativePath || f.name) === ref.refId || f.filePath === ref.refId);
+      if (!file) return { title: ref.refId, subtitle: 'local_media (no encontrado)', badge: 'Local', icon: 'file', missing: true };
+      const isImg = Boolean(file.type && file.type.startsWith('image/'));
+      return {
+        title: file.name,
+        subtitle: 'local_media/',
+        badge: 'Local',
+        icon: isImg ? 'image' : 'film',
+        isLocal: true,
+        localFile: file
+      };
+    }
+    return null;
+  }
+
+  async addGlobalItemToActiveSession(target, explicitFolderId = undefined) {
+    if (!target) return;
+    let refType = null;
+    let refId = null;
+    if (target.type === 'deck' || target.type === 'project-item') {
+      const deck = store.decks.find((d) => d.id === target.id);
+      refType = deck?.type === 'song' ? 'song' : 'show';
+      refId = target.id;
+    } else if (target.type === 'media') {
+      refType = 'media';
+      refId = target.id;
+    } else if (target.type === 'template') {
+      refType = 'template';
+      refId = target.id;
+    } else if (['song', 'show', 'local_file'].includes(target.type)) {
+      refType = target.type;
+      refId = target.refId || target.id;
+    }
+    if (!refType || !refId) return;
+
+    let folderId = explicitFolderId;
+    if (folderId === undefined) {
+      if (this.selectedSessionFolder && this.selectedSessionFolder !== '__local_media__') {
+        folderId = this.selectedSessionFolder;
+      } else {
+        folderId = sessionsStore.getVirtualFolders()[0]?.id || null;
+      }
+    }
+
+    await sessionsStore.addItemRef({ folderId, type: refType, refId });
+    const folderName = folderId
+      ? (sessionsStore.getVirtualFolders().find((f) => f.id === folderId)?.name || 'Sesión')
+      : 'Raíz';
+    this.showToast(`"${target.name || 'Elemento'}" agregado a "${sessionsStore.getActiveSessionName()}" (${folderName}).`, 'success');
+  }
+
+  async handleSessionRefDrop(payload, targetFolderId) {
+    if (!payload || !payload.type || !payload.refId) return;
+    await this.addGlobalItemToActiveSession(
+      { type: payload.type, id: payload.refId, refId: payload.refId, name: payload.name },
+      targetFolderId
+    );
+  }
+
+  renderSessionDock() {
+    const treeEl = document.getElementById('session-folders-tree');
+    const gridEl = document.getElementById('session-items-grid');
+    const folderLblEl = document.getElementById('lbl-session-selected-folder');
+    const addLocalBtn = document.getElementById('btn-session-add-local-files');
+    if (!treeEl || !gridEl) return;
+
+    const vfolders = sessionsStore.getVirtualFolders();
+    const items = sessionsStore.getItems();
+    const localFiles = sessionsStore.getLocalFiles();
+
+    // Validar carpeta seleccionada
+    if (
+      this.selectedSessionFolder &&
+      this.selectedSessionFolder !== '__local_media__' &&
+      !vfolders.some((f) => f.id === this.selectedSessionFolder)
+    ) {
+      this.selectedSessionFolder = vfolders[0]?.id || null;
+    }
+
+    // Construir árbol jerárquico (parentId)
+    const byParent = new Map();
+    vfolders.forEach((f) => {
+      const key = f.parentId && vfolders.some((p) => p.id === f.parentId) ? f.parentId : '__root__';
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key).push(f);
+    });
+    byParent.forEach((list) => list.sort((a, b) => (a.order || 0) - (b.order || 0)));
+
+    const flatTree = [];
+    const visited = new Set();
+    const walk = (parentKey, depth) => {
+      const children = byParent.get(parentKey) || [];
+      children.forEach((folder) => {
+        if (visited.has(folder.id)) return;
+        visited.add(folder.id);
+        flatTree.push({ folder, depth });
+        walk(folder.id, depth + 1);
+      });
+    };
+    walk('__root__', 0);
+
+    const rootItemsCount = items.filter((it) => !it.folderId).length;
+    const isRootSelected = this.selectedSessionFolder === null;
+    const isLocalSelected = this.selectedSessionFolder === '__local_media__';
+
+    treeEl.innerHTML = `
+      <div class="folder-item ${isRootSelected ? 'active' : ''}" data-session-folder-id="__root__" title="Elementos en la raíz de la sesión">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+          ${iconSvg('layers', { size: 13, className: 'lucide-icon icon-cyan' })} Raíz de Sesión
+        </span>
+        <span class="count">${rootItemsCount}</span>
+      </div>
+      ${flatTree.map(({ folder, depth }) => {
+        const count = items.filter((it) => it.folderId === folder.id).length;
+        const isActive = this.selectedSessionFolder === folder.id;
+        const indentPx = depth * 14;
+        return `
+          <div class="folder-item ${isActive ? 'active' : ''}" data-session-folder-id="${this.escapeHtml(folder.id)}" style="padding-left: ${10 + indentPx}px;" title="Carpeta virtual: ${this.escapeHtml(folder.name)}">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+              ${iconSvg('folder', { size: 13, className: 'lucide-icon icon-cyan' })} ${this.escapeHtml(folder.name)}
+            </span>
+            <div class="session-vfolder-actions">
+              <span class="count">${count}</span>
+              <button type="button" class="session-vfolder-action-btn btn-vfolder-add-child" data-vfolder-id="${this.escapeHtml(folder.id)}" title="Crear subcarpeta">${iconSvg('plus', { size: 11 })}</button>
+              <button type="button" class="session-vfolder-action-btn btn-vfolder-rename" data-vfolder-id="${this.escapeHtml(folder.id)}" data-vfolder-name="${this.escapeHtml(folder.name)}" title="Renombrar carpeta">${iconSvg('pencil', { size: 11 })}</button>
+              <button type="button" class="session-vfolder-action-btn danger btn-vfolder-delete" data-vfolder-id="${this.escapeHtml(folder.id)}" data-vfolder-name="${this.escapeHtml(folder.name)}" title="Eliminar carpeta virtual">${iconSvg('trash-2', { size: 11 })}</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+      <div class="session-dropdown-divider" style="margin: 6px 4px;"></div>
+      <div class="folder-item physical-folder ${isLocalSelected ? 'active' : ''}" data-session-folder-id="__local_media__" title="Carpeta física exclusiva de esta sesión: ${this.escapeHtml(sessionsStore.getLocalMediaPath())}">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+          ${iconSvg('hard-drive', { size: 13, className: 'lucide-icon icon-green' })} local_media
+        </span>
+        <div style="display: flex; align-items: center; gap: 5px;">
+          <span class="phys-live-badge" title="Sincronizada en tiempo real con disco">LIVE</span>
+          <span class="count">${localFiles.length}</span>
+        </div>
+      </div>
+    `;
+
+    // Click & Drag-and-Drop listeners on tree folders
+    treeEl.querySelectorAll('.folder-item').forEach((el) => {
+      const folderKey = el.getAttribute('data-session-folder-id');
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.session-vfolder-action-btn')) return;
+        this.selectedSessionFolder = folderKey === '__root__' ? null : folderKey;
+        this.renderSessionDock();
+      });
+
+      if (folderKey !== '__local_media__') {
+        const dropFolderId = folderKey === '__root__' ? null : folderKey;
+        el.addEventListener('dragover', (e) => {
+          if (e.dataTransfer?.types?.includes('application/x-capyworship-session-ref')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            el.classList.add('session-vfolder-drop-over');
+          }
+        });
+        el.addEventListener('dragleave', () => el.classList.remove('session-vfolder-drop-over'));
+        el.addEventListener('drop', (e) => {
+          el.classList.remove('session-vfolder-drop-over');
+          const raw = e.dataTransfer?.getData('application/x-capyworship-session-ref');
+          if (!raw) return;
+          e.preventDefault();
+          try {
+            this.handleSessionRefDrop(JSON.parse(raw), dropFolderId);
+          } catch (_) {}
+        });
+      }
+    });
+
+    treeEl.querySelectorAll('.btn-vfolder-add-child').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openSessionNameModal('create-vfolder', btn.getAttribute('data-vfolder-id'));
+      });
+    });
+
+    treeEl.querySelectorAll('.btn-vfolder-rename').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openSessionNameModal('rename-vfolder', btn.getAttribute('data-vfolder-id'), btn.getAttribute('data-vfolder-name'));
+      });
+    });
+
+    treeEl.querySelectorAll('.btn-vfolder-delete').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-vfolder-id');
+        const name = btn.getAttribute('data-vfolder-name');
+        if (confirm(`¿Eliminar la carpeta virtual "${name}" de esta sesión? (Los recursos globales no se eliminarán).`)) {
+          if (this.selectedSessionFolder === id) this.selectedSessionFolder = null;
+          await sessionsStore.deleteVirtualFolder(id);
+        }
+      });
+    });
+
+    // Render Right Grid (either local_media or selected virtual folder)
+    if (isLocalSelected) {
+      if (folderLblEl) folderLblEl.textContent = `Carpeta física: local_media/ (${localFiles.length})`;
+      if (addLocalBtn) addLocalBtn.style.display = 'inline-flex';
+      if (localFiles.length === 0) {
+        gridEl.innerHTML = `
+          <div style="grid-column: 1/-1; text-align: center; color: var(--text-dim); padding: 28px 16px; font-size: 0.78rem;">
+            No hay archivos en <code>local_media/</code> de esta sesión.<br />
+            Usa <strong>Agregar a local_media</strong> o copia archivos directamente en la carpeta física de la sesión.
+          </div>
+        `;
+      } else {
+        gridEl.innerHTML = localFiles.map((file, idx) => {
+          const isImg = Boolean(file.type && file.type.startsWith('image/'));
+          return `
+            <div class="session-ref-card" data-local-file-idx="${idx}" title="Clic para proyectar este archivo exclusivo de la sesión">
+              <div class="session-ref-card-top">
+                <span class="session-ref-type-badge type-local">${iconSvg(isImg ? 'image' : 'film', { size: 11 })} ${isImg ? 'Imagen' : 'Video'} Local</span>
+              </div>
+              <div class="session-ref-title" title="${this.escapeHtml(file.name)}">${this.escapeHtml(file.name)}</div>
+              <div class="session-ref-subtitle">local_media/</div>
+            </div>
+          `;
+        }).join('');
+
+        gridEl.querySelectorAll('.session-ref-card').forEach((card) => {
+          card.addEventListener('click', () => {
+            const idx = Number(card.getAttribute('data-local-file-idx'));
+            const file = localFiles[idx];
+            if (file && file.url) {
+              store.setActiveVideo(file.url, file.name, file.type || '');
+            }
+          });
+        });
+      }
+      return;
+    }
+
+    if (addLocalBtn) addLocalBtn.style.display = 'none';
+    const selectedFolderObj = vfolders.find((f) => f.id === this.selectedSessionFolder);
+    if (folderLblEl) {
+      folderLblEl.textContent = selectedFolderObj
+        ? `Carpeta virtual: ${selectedFolderObj.name}`
+        : 'Raíz de Sesión';
+    }
+
+    const folderItems = items
+      .filter((it) => (it.folderId || null) === (this.selectedSessionFolder || null))
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+    // Allow dropping directly onto the grid to add to current virtual folder
+    gridEl.ondragover = (e) => {
+      if (e.dataTransfer?.types?.includes('application/x-capyworship-session-ref')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        gridEl.classList.add('session-grid-drop-over');
+      }
+    };
+    gridEl.ondragleave = () => gridEl.classList.remove('session-grid-drop-over');
+    gridEl.ondrop = (e) => {
+      gridEl.classList.remove('session-grid-drop-over');
+      const raw = e.dataTransfer?.getData('application/x-capyworship-session-ref');
+      if (!raw) return;
+      e.preventDefault();
+      try {
+        this.handleSessionRefDrop(JSON.parse(raw), this.selectedSessionFolder || null);
+      } catch (_) {}
+    };
+
+    if (folderItems.length === 0) {
+      gridEl.innerHTML = `
+        <div style="grid-column: 1/-1; text-align: center; color: var(--text-dim); padding: 28px 16px; font-size: 0.78rem;">
+          Esta carpeta virtual está vacía.<br />
+          Arrastra canciones, shows, plantillas o medios globales aquí, o usa clic derecho → <strong>"Agregar a la sesión actual"</strong>.
+        </div>
+      `;
+      return;
+    }
+
+    gridEl.innerHTML = folderItems.map((ref) => {
+      const resolved = this.resolveSessionItem(ref);
+      if (!resolved) return '';
+      return `
+        <div class="session-ref-card" data-session-ref-id="${this.escapeHtml(ref.id)}" title="Clic para activar / proyectar">
+          <div class="session-ref-card-top">
+            <span class="session-ref-type-badge ${resolved.isLocal ? 'type-local' : ''}">${iconSvg(resolved.icon, { size: 11 })} ${this.escapeHtml(resolved.badge)}</span>
+            <button type="button" class="btn-remove-session-ref" data-remove-ref-id="${this.escapeHtml(ref.id)}" title="Quitar acceso directo de esta sesión (no borra el original)">${iconSvg('x', { size: 12 })}</button>
+          </div>
+          <div class="session-ref-title" title="${this.escapeHtml(resolved.title)}">${this.escapeHtml(resolved.title)}</div>
+          <div class="session-ref-subtitle">${this.escapeHtml(resolved.subtitle)}</div>
+        </div>
+      `;
+    }).join('');
+
+    gridEl.querySelectorAll('.session-ref-card').forEach((card) => {
+      const refId = card.getAttribute('data-session-ref-id');
+      const refObj = folderItems.find((it) => it.id === refId);
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-remove-session-ref')) return;
+        const resolved = this.resolveSessionItem(refObj);
+        if (!resolved || resolved.missing) return;
+        if (resolved.deck) {
+          store.setActiveDeck(resolved.deck.id);
+        } else if (resolved.template) {
+          if (resolved.isScripture) store.setActiveScriptureTemplate(resolved.template.id);
+          else store.setActiveTemplate(resolved.template.id);
+        } else if (resolved.media) {
+          store.setActiveVideo(resolved.media.url, resolved.media.name, resolved.media.type || '');
+        } else if (resolved.localFile) {
+          store.setActiveVideo(resolved.localFile.url, resolved.localFile.name, resolved.localFile.type || '');
+        }
+      });
+    });
+
+    gridEl.querySelectorAll('.btn-remove-session-ref').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-remove-ref-id');
+        if (id) {
+          await sessionsStore.removeItemRef(id);
+        }
+      });
     });
   }
 }

@@ -196,6 +196,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
     if (typeof serializedBibles === 'string') {
       ipcRenderer.send('save-persistent-bibles', serializedBibles, typeof fingerprint === 'string' ? fingerprint : '');
     }
+  },
+  // Sesiones (Workspaces)
+  sessions: {
+    list: () => ipcRenderer.invoke('sessions:list'),
+    getActive: () => ipcRenderer.invoke('sessions:getActive'),
+    create: (name) => ipcRenderer.invoke('sessions:create', name),
+    switch: (sessionId) => ipcRenderer.invoke('sessions:switch', sessionId),
+    rename: (sessionId, newName) => ipcRenderer.invoke('sessions:rename', sessionId, newName),
+    setColorPalette: (sessionId, paletteId) => ipcRenderer.invoke('sessions:setColorPalette', sessionId, paletteId),
+    delete: (sessionId) => ipcRenderer.invoke('sessions:delete', sessionId),
+    saveFolders: (sessionId, folders, items, options) => ipcRenderer.invoke('sessions:saveFolders', sessionId, folders, items, options),
+    saveMediaState: (sessionId, mediaState) => ipcRenderer.invoke('sessions:saveMediaState', sessionId, mediaState),
+    openPhysicalFolder: (sessionId) => ipcRenderer.invoke('sessions:openPhysicalFolder', sessionId),
+    addLocalFiles: (sessionId, sourcePaths) => ipcRenderer.invoke('sessions:addLocalFiles', sessionId, sourcePaths),
+    onLocalMediaUpdated: (callback) => {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('sessions:localMediaUpdated', handler);
+      return () => ipcRenderer.removeListener('sessions:localMediaUpdated', handler);
+    }
   }
 });
 

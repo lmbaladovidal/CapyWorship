@@ -3643,6 +3643,364 @@ test('SCRIPTURE-SHOW-01: Convertir Escritura a Show conserva la plantilla de Esc
 });
 
 // ----------------------------------------------------
+// SUITE 37: Feature de Sesiones (Workspaces)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 37: Feature de Sesiones (Workspaces)');
+
+const { createSessionsService, DEFAULT_SESSION_NAME } = require('../electron/sessions-service.js');
+const { SessionsStore } = await import('../src/js/sessions-store.js');
+const fs = require('node:fs');
+const os = require('node:os');
+
+await asyncTest('SESS-01: Inicialización automática de "Sesión Principal" y migración de carpetas virtuales previas', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-sess-01-'));
+  try {
+    let openedPath = null;
+    const svc = createSessionsService({
+      getUserDataDir: () => tmpDir,
+      openPath: async (p) => { openedPath = p; }
+    });
+
+    const index = await svc.list();
+    if (index.sessions.length !== 1 || index.sessions[0].name !== DEFAULT_SESSION_NAME) {
+      throw new Error(`Debió crear "${DEFAULT_SESSION_NAME}" por defecto, obtenido: ${JSON.stringify(index)}`);
+    }
+    const indexFile = path.join(tmpDir, 'sessions', 'index.json');
+    if (!fs.existsSync(indexFile)) throw new Error('No se creó sessions/index.json');
+
+    const sStore = new SessionsStore({
+      list: () => svc.list(),
+      getActive: () => svc.getActive(),
+      create: (n) => svc.create(n),
+      switch: (id) => svc.switchSession(id),
+      rename: (id, n) => svc.rename(id, n),
+      delete: (id) => svc.deleteSession(id),
+      saveFolders: (id, f, i, o) => svc.saveFolders(id, f, i, o),
+      openPhysicalFolder: (id) => svc.openPhysicalFolder(id)
+    });
+
+    await sStore.init({
+      mediaFolders: ['General', 'Anuncios'],
+      mediaLibrary: [{ id: 'media-global-1', name: 'Intro.mp4', folder: 'Anuncios', url: 'file:///intro.mp4' }]
+    });
+
+    const vfolders = sStore.getVirtualFolders();
+    const items = sStore.getItems();
+    if (vfolders.length !== 2 || !vfolders.some(f => f.name === 'Anuncios')) {
+      throw new Error(`Migración no preservó carpetas virtuales previas: ${JSON.stringify(vfolders)}`);
+    }
+    if (items.length !== 1 || items[0].type !== 'media' || items[0].refId !== 'media-global-1') {
+      throw new Error(`Migración no enlazó referencia global sin duplicar: ${JSON.stringify(items)}`);
+    }
+
+    await sStore.openPhysicalFolder();
+    if (!openedPath || !openedPath.endsWith(path.join('sess_principal', 'local_media'))) {
+      throw new Error(`openPhysicalFolder no apuntó a local_media/: ${openedPath}`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('SESS-02/03: Aislamiento de carpetas virtuales y local_media/ entre Sesión A y Sesión B', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-sess-02-'));
+  try {
+    const svc = createSessionsService({ getUserDataDir: () => tmpDir });
+    const bridge = {
+      list: () => svc.list(),
+      getActive: () => svc.getActive(),
+      create: (n) => svc.create(n),
+      switch: (id) => svc.switchSession(id),
+      rename: (id, n) => svc.rename(id, n),
+      delete: (id) => svc.deleteSession(id),
+      saveFolders: (id, f, i, o) => svc.saveFolders(id, f, i, o),
+      openPhysicalFolder: (id) => svc.openPhysicalFolder(id)
+    };
+    const sStore = new SessionsStore(bridge);
+    await sStore.init({ mediaFolders: [], mediaLibrary: [] });
+
+    const sessAId = sStore.getActiveSessionId();
+    const folderA = await sStore.createVirtualFolder('Alabanza A', null);
+    await sStore.addItemRef({ folderId: folderA.id, type: 'song', refId: 'song-1' });
+
+    // Crear Sesión B: NO debe copiar carpetas ni referencias de A
+    const sessB = await sStore.createSession('Culto Jóvenes', { switchTo: true });
+    if (sessB.virtualFolders.length !== 0 || sessB.items.length !== 0) {
+      throw new Error('Sesión B no debe heredar carpetas virtuales ni referencias de Sesión A');
+    }
+
+    // Agregar archivo físico en local_media/ de Sesión B
+    const fileInB = path.join(sessB.localMediaPath, 'fondo_b.png');
+    fs.writeFileSync(fileInB, 'fake-png-bytes');
+
+    const refreshedB = await svc.getActive();
+    if (!refreshedB.localFiles.some(f => f.name === 'fondo_b.png')) {
+      throw new Error('El archivo en local_media/ de Sesión B debe ser visible en Sesión B');
+    }
+
+    // Cambiar a Sesión A: NO debe ver fondo_b.png y SÍ debe conservar su carpeta virtual
+    const backToA = await sStore.switchSession(sessAId);
+    if (backToA.localFiles.some(f => f.name === 'fondo_b.png')) {
+      throw new Error('Archivo de local_media/ de Sesión B se filtró en Sesión A');
+    }
+    if (!backToA.virtualFolders.some(f => f.name === 'Alabanza A')) {
+      throw new Error('Sesión A perdió su carpeta virtual al volver');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('SESS-04/05: Biblioteca global compartida y borrado seguro de sesión sin tocar recursos globales', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-sess-04-'));
+  try {
+    // Simular biblioteca global en disco + Store global
+    const globalLibFile = path.join(tmpDir, 'library', 'songs', 'global-check.txt');
+    fs.mkdirSync(path.dirname(globalLibFile), { recursive: true });
+    fs.writeFileSync(globalLibFile, 'intacto');
+
+    globalThis.localStorage.clear();
+    const globalStore = new Store();
+
+    const svc = createSessionsService({ getUserDataDir: () => tmpDir });
+    const bridge = {
+      list: () => svc.list(),
+      getActive: () => svc.getActive(),
+      create: (n) => svc.create(n),
+      switch: (id) => svc.switchSession(id),
+      rename: (id, n) => svc.rename(id, n),
+      delete: (id) => svc.deleteSession(id),
+      saveFolders: (id, f, i, o) => svc.saveFolders(id, f, i, o),
+      openPhysicalFolder: (id) => svc.openPhysicalFolder(id)
+    };
+    const sStore = new SessionsStore(bridge);
+    await sStore.init({ mediaFolders: [], mediaLibrary: [] });
+
+    // Crear canción global estando en Sesión A
+    const createdSong = globalStore.createNewShow('Canción Global Compartida', 'Alabanza', 'Coro:\nSanto es el Señor');
+
+    // Crear y cambiar a Sesión B
+    const sessB = await sStore.createSession('Evento B', { switchTo: true });
+    const sessBDir = sessB.meta.physicalPath;
+    fs.writeFileSync(path.join(sessB.localMediaPath, 'temp_b.jpg'), 'img');
+
+    // Verificar que la canción global existe inmediatamente estando en Sesión B
+    if (!globalStore.decks.some(d => d.id === createdSong.id)) {
+      throw new Error('La canción creada en Sesión A debe estar disponible en Sesión B');
+    }
+
+    // Renombrar Sesión B
+    const renamed = await sStore.renameSession(sessB.meta.id, 'Evento B Renombrado');
+    if (renamed.name !== 'Evento B Renombrado') {
+      throw new Error('renameSession no actualizó el nombre');
+    }
+
+    // Eliminar Sesión B: borra sessions/<id>/ pero deja intactos library/ y globalStore
+    const deletedB = await sStore.deleteSession(sessB.meta.id);
+    if (!deletedB) throw new Error('deleteSession debió devolver true');
+    if (fs.existsSync(sessBDir)) throw new Error('La carpeta física de Sesión B no fue eliminada');
+    if (!fs.existsSync(globalLibFile)) throw new Error('El borrado de Sesión B afectó library/ global');
+    if (!globalStore.decks.some(d => d.id === createdSong.id)) {
+      throw new Error('El borrado de Sesión B afectó canciones globales en Store');
+    }
+
+    // No debe permitir borrar la última sesión
+    const deletedLast = await sStore.deleteSession(sStore.getActiveSessionId());
+    if (deletedLast !== false) {
+      throw new Error('No se debe permitir eliminar la última sesión disponible');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('SESS-06: Contratos IPC en main.js/preload.js y UI de Sesiones en index.html', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'main.js'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'preload.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+
+  const requiredChannels = [
+    'sessions:list',
+    'sessions:getActive',
+    'sessions:create',
+    'sessions:switch',
+    'sessions:rename',
+    'sessions:setColorPalette',
+    'sessions:delete',
+    'sessions:saveFolders',
+    'sessions:openPhysicalFolder'
+  ];
+  for (const ch of requiredChannels) {
+    if (!mainSrc.includes(`'${ch}'`)) throw new Error(`Falta handler IPC "${ch}" en main.js`);
+    if (!preloadSrc.includes(`'${ch}'`)) throw new Error(`Falta exposición IPC "${ch}" en preload.js`);
+  }
+  const requiredDomIds = [
+    'session-selector-container',
+    'btn-session-selector',
+    'session-selector-dropdown',
+    'session-palette-picker',
+    'modal-session-name',
+    'modal-delete-session',
+    'res-tab-session',
+    'sub-sidebar-session',
+    'ctx-action-add-to-session'
+  ];
+  for (const id of requiredDomIds) {
+    if (!htmlSrc.includes(`id="${id}"`)) throw new Error(`Falta elemento #${id} en index.html`);
+  }
+});
+
+await asyncTest('SESS-07: Sistema de 12 Temas ("Las 12 Tribus") y persistencia independiente por sesión', async () => {
+  const { CW_THEMES, DEFAULT_THEME } = await import('../src/config/themes.js');
+  if (CW_THEMES.length !== 12 || DEFAULT_THEME !== 'isacar') {
+    throw new Error(`Esperados 12 temas con default "isacar", obtenidos ${CW_THEMES.length} y "${DEFAULT_THEME}"`);
+  }
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const themesCss = fs.readFileSync(path.join(rootDir, 'src', 'css', 'themes.css'), 'utf8');
+  for (const t of CW_THEMES) {
+    if (!themesCss.includes(`[data-theme="${t.id}"]`)) {
+      throw new Error(`Falta definición CSS [data-theme="${t.id}"] en src/css/themes.css`);
+    }
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-sess-07-'));
+  try {
+    const svc = createSessionsService({ getUserDataDir: () => tmpDir });
+    const bridge = {
+      list: () => svc.list(),
+      getActive: () => svc.getActive(),
+      create: (n) => svc.create(n),
+      switch: (id) => svc.switchSession(id),
+      rename: (id, n) => svc.rename(id, n),
+      setColorPalette: (id, p) => svc.setColorPalette(id, p),
+      delete: (id) => svc.deleteSession(id),
+      saveFolders: (id, f, i, o) => svc.saveFolders(id, f, i, o),
+      openPhysicalFolder: (id) => svc.openPhysicalFolder(id)
+    };
+    const sStore = new SessionsStore(bridge);
+    await sStore.init({ mediaFolders: [], mediaLibrary: [] });
+
+    const sessAId = sStore.getActiveSessionId();
+    if (sStore.getActiveColorPalette() !== 'isacar') {
+      throw new Error(`Tema inicial esperado "isacar", obtenido "${sStore.getActiveColorPalette()}"`);
+    }
+
+    // Asignar tema "ruben" a Sesión A
+    await sStore.setColorPalette('ruben');
+    if (sStore.getActiveColorPalette() !== 'ruben') {
+      throw new Error('Sesión A no aplicó tema "ruben"');
+    }
+
+    // Crear Sesión B y asignarle tema "gad"
+    const sessB = await sStore.createSession('Culto Adoración', { switchTo: true });
+    if (sStore.getActiveColorPalette() !== 'isacar') {
+      throw new Error('Sesión B nueva debió arrancar con tema "isacar"');
+    }
+    await sStore.setColorPalette('gad');
+
+    // Volver a Sesión A -> debe conservar "ruben"
+    await sStore.switchSession(sessAId);
+    if (sStore.getActiveColorPalette() !== 'ruben') {
+      throw new Error(`Al volver a Sesión A esperaba "ruben", obtenido "${sStore.getActiveColorPalette()}"`);
+    }
+
+    // Simular reinicio (nueva instancia del servicio leyendo desde disco)
+    const svcReload = createSessionsService({ getUserDataDir: () => tmpDir });
+    const activeAfterRestart = await svcReload.getActive();
+    if (activeAfterRestart.meta.colorPalette !== 'ruben') {
+      throw new Error(`Tras reinicio esperaba "ruben", obtenido "${activeAfterRestart.meta.colorPalette}"`);
+    }
+    const switchedB = await svcReload.switchSession(sessB.meta.id);
+    if (switchedB.meta.colorPalette !== 'gad') {
+      throw new Error(`Sesión B tras reinicio esperaba "gad", obtenido "${switchedB.meta.colorPalette}"`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('SESS-08: Carpetas y distribución de medios aisladas y persistentes por sesión (canciones/templates globales)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-sess-08-'));
+  try {
+    globalThis.localStorage.clear();
+    const store = new Store();
+    const svc = createSessionsService({ getUserDataDir: () => tmpDir });
+    const bridge = {
+      list: () => svc.list(),
+      getActive: () => svc.getActive(),
+      create: (n) => svc.create(n),
+      switch: (id) => svc.switchSession(id),
+      rename: (id, n) => svc.rename(id, n),
+      setColorPalette: (id, p) => svc.setColorPalette(id, p),
+      delete: (id) => svc.deleteSession(id),
+      saveFolders: (id, f, i, o) => svc.saveFolders(id, f, i, o),
+      saveMediaState: (id, m) => svc.saveMediaState(id, m),
+      openPhysicalFolder: (id) => svc.openPhysicalFolder(id)
+    };
+    const sStore = new SessionsStore(bridge);
+
+    // Sesión A (Principal): carpetas "Rápidos", "Lentos", "Strobo" y sus medios
+    store.applySessionMediaState({
+      mediaFolders: ['Rápidos', 'Lentos', 'Strobo'],
+      physicalMediaFolders: [],
+      mediaLibrary: [
+        { id: 'vid-a1', name: 'Strobo Azul.mp4', url: 'file:///strobo.mp4', folder: 'Strobo', type: 'video/mp4' }
+      ],
+      mediaQueue: []
+    }, { shouldNotify: false });
+
+    await sStore.init(store.exportSessionMediaState());
+    const sessAId = sStore.getActiveSessionId();
+    const sharedSong = store.createNewShow('Canción Común', 'Alabanza', 'Coro:\nAleluya');
+
+    // Crear Sesión B: arranca limpia y configura "Lentos", "Flasheros", "Movidos"
+    const sessB = await sStore.createSession('Operador B', { switchTo: true });
+    store.applySessionMediaState(sStore.getMediaState(), { shouldNotify: false });
+    if (store.state.mediaFolders.includes('Strobo') || store.state.mediaLibrary.some(m => m.id === 'vid-a1')) {
+      throw new Error('Sesión B no debe heredar carpetas ni medios de Sesión A');
+    }
+
+    store.applySessionMediaState({
+      mediaFolders: ['Lentos', 'Flasheros', 'Movidos'],
+      physicalMediaFolders: [],
+      mediaLibrary: [
+        { id: 'vid-b1', name: 'Flasher Neon.mp4', url: 'file:///flasher.mp4', folder: 'Flasheros', type: 'video/mp4' }
+      ],
+      mediaQueue: []
+    }, { shouldNotify: false });
+    await sStore.saveMediaState(store.exportSessionMediaState());
+
+    // Canciones siguen siendo comunes en Sesión B
+    if (!store.decks.some(d => d.id === sharedSong.id)) {
+      throw new Error('Las canciones deben ser comunes a todas las sesiones');
+    }
+
+    // Volver a Sesión A -> ve SOLO Rápidos, Lentos, Strobo y vid-a1
+    await sStore.switchSession(sessAId);
+    store.applySessionMediaState(sStore.getMediaState(), { shouldNotify: false });
+    if (!store.state.mediaFolders.includes('Strobo') || store.state.mediaFolders.includes('Flasheros')) {
+      throw new Error(`Carpetas de Sesión A incorrectas: ${JSON.stringify(store.state.mediaFolders)}`);
+    }
+    if (!store.state.mediaLibrary.some(m => m.id === 'vid-a1') || store.state.mediaLibrary.some(m => m.id === 'vid-b1')) {
+      throw new Error('Distribución de medios de Sesión A contaminada');
+    }
+
+    // Simular reinicio desde disco y volver a Sesión B
+    const svcReload = createSessionsService({ getUserDataDir: () => tmpDir });
+    const reloadedB = await svcReload.switchSession(sessB.meta.id);
+    if (!reloadedB.mediaState.mediaFolders.includes('Flasheros') || reloadedB.mediaState.mediaFolders.includes('Strobo')) {
+      throw new Error(`Tras reinicio, carpetas de Sesión B incorrectas: ${JSON.stringify(reloadedB.mediaState.mediaFolders)}`);
+    }
+    if (!reloadedB.mediaState.mediaLibrary.some(m => m.id === 'vid-b1')) {
+      throw new Error('Tras reinicio, Sesión B perdió su biblioteca de medios');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');

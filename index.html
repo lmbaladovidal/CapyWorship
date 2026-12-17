@@ -1,11 +1,22 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="isacar">
 
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CapyWorship — Tech for the Kingdom</title>
   <link rel="icon" type="image/png" href="./icon.png" />
+  <script>
+    (function () {
+      try {
+        var valid = ['ruben', 'simeon', 'levi', 'juda', 'isacar', 'zabulon', 'dan', 'neftali', 'gad', 'aser', 'jose', 'benjamin'];
+        var saved = localStorage.getItem('cw-theme');
+        if (saved && valid.indexOf(saved) !== -1) {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="./src/css/style.css" />
   <script type="module" src="./src/js/app.js"></script>
 </head>
@@ -27,6 +38,55 @@
           </div>
           <div class="header-equalizer" aria-hidden="true">
             <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+
+        <!-- Selector de Sesión (Workspaces) en Topbar -->
+        <div id="session-selector-container" class="session-selector-container">
+          <button type="button" id="btn-session-selector" class="btn-session-selector"
+            title="Cambiar o gestionar Sesiones (Workspaces)" aria-haspopup="true" aria-expanded="false">
+            <span id="session-selector-color-dot" class="session-color-dot" aria-hidden="true"></span>
+            <i data-lucide="folder-open" class="icon-cyan"></i>
+            <span id="session-selector-label" class="session-selector-label">Sesión Principal</span>
+            <i data-lucide="chevron-down" class="session-selector-chevron"></i>
+          </button>
+          <div id="session-selector-dropdown" class="session-selector-dropdown" role="menu">
+            <div class="session-dropdown-header">
+              <span>Sesiones (Workspaces)</span>
+              <span id="session-dropdown-count" class="session-dropdown-count">1</span>
+            </div>
+            <div id="session-selector-list" class="session-selector-list">
+              <!-- Dynamically populated -->
+            </div>
+            <div class="session-dropdown-divider"></div>
+            <div class="session-palette-section">
+              <div class="session-palette-header">
+                <i data-lucide="palette" class="icon-cyan"></i>
+                <span>Las 12 Tribus — Tema de la sesión</span>
+              </div>
+              <div id="session-palette-picker" class="session-palette-picker">
+                <!-- Dynamically populated 3x4 Pectoral color palettes -->
+              </div>
+            </div>
+            <div class="session-dropdown-divider"></div>
+            <div class="session-dropdown-actions">
+              <button type="button" id="btn-session-new" class="session-dropdown-action">
+                <i data-lucide="plus"></i>
+                <span>Nueva sesión</span>
+              </button>
+              <button type="button" id="btn-session-rename" class="session-dropdown-action">
+                <i data-lucide="pencil"></i>
+                <span>Renombrar sesión</span>
+              </button>
+              <button type="button" id="btn-session-open-folder" class="session-dropdown-action">
+                <i data-lucide="external-link"></i>
+                <span>Abrir carpeta física</span>
+              </button>
+              <button type="button" id="btn-session-delete" class="session-dropdown-action session-dropdown-action-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Eliminar sesión</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -617,6 +677,7 @@
         <div class="resource-tabs">
           <button class="res-tab active" data-res="shows"><i data-lucide="layers"></i> <span>Shows</span></button>
           <button class="res-tab" data-res="media"><i data-lucide="film"></i> <span>Media</span></button>
+          <button class="res-tab" data-res="session"><i data-lucide="folder-open"></i> <span>Sesión</span></button>
           <button class="res-tab" data-res="templates"><i data-lucide="palette"></i> <span>Templates</span></button>
           <button class="res-tab" data-res="scripture"><i data-lucide="book-open"></i> <span>Scripture</span></button>
           <button class="res-tab" data-res="calendar"><i data-lucide="calendar"></i> <span>Calendar</span></button>
@@ -658,6 +719,22 @@
               style="display: none;" />
             <div id="media-folders-list" class="folder-list">
               <!-- Dynamically populated virtual and physical folders -->
+            </div>
+          </div>
+
+          <!-- 2.b Menu Lateral para la pestaña SESIÓN (Carpetas Virtuales + local_media de la sesión activa) -->
+          <div id="sub-sidebar-session" class="sub-sidebar-content">
+            <div class="folders-header-row">
+              <span class="folders-header" id="lbl-session-sidebar-title">Carpetas de Sesión</span>
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <button id="btn-session-open-local-media" class="btn-add-folder btn-add-phys-folder"
+                  title="Abrir carpeta física local_media/ de esta sesión"><i data-lucide="external-link"></i></button>
+                <button id="btn-session-add-vfolder" class="btn-add-folder"
+                  title="Crear Nueva Carpeta Virtual en esta sesión"><i data-lucide="folder-plus"></i></button>
+              </div>
+            </div>
+            <div id="session-folders-tree" class="folder-list session-folders-tree">
+              <!-- Dynamically populated virtual folders + local_media -->
             </div>
           </div>
 
@@ -998,6 +1075,34 @@
                   <div id="scripture-verses-list" class="scripture-list-verses"></div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- 2.b Pestaña SESIÓN (Carpetas Virtuales y Archivos Locales de la Sesión Activa) -->
+          <div id="res-tab-session" class="res-tab-content">
+            <div class="session-dock-header">
+              <div class="session-dock-header-left">
+                <span id="badge-session-dock-name" class="session-dock-badge">
+                  <i data-lucide="folder-open"></i>
+                  <span>Sesión Principal</span>
+                </span>
+                <span id="lbl-session-selected-folder" class="session-dock-folder-label">Carpeta: Raíz</span>
+              </div>
+              <div class="session-dock-header-actions">
+                <button type="button" id="btn-session-add-local-files" class="btn-output" style="display: none;"
+                  title="Copiar archivos multimedia a local_media/ de esta sesión">
+                  <i data-lucide="plus"></i>
+                  <span>Agregar a local_media</span>
+                </button>
+                <button type="button" id="btn-session-open-local-folder-header" class="btn-output"
+                  title="Abrir carpeta física local_media/ de esta sesión en el explorador">
+                  <i data-lucide="external-link"></i>
+                  <span>Abrir carpeta física</span>
+                </button>
+              </div>
+            </div>
+            <div id="session-items-grid" class="session-items-grid">
+              <!-- Dynamically populated SessionItemRef or local_media cards -->
             </div>
           </div>
 
@@ -1982,6 +2087,58 @@
   </div>
 
   <!-- Modal para Crear Nueva Carpeta Virtual o Vincular Carpeta Física -->
+  <!-- Modal Crear / Renombrar Sesión o Carpeta Virtual de Sesión -->
+  <div id="modal-session-name" class="modal-overlay">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 id="modal-session-name-title" style="display: inline-flex; align-items: center; gap: 6px;">
+          <i data-lucide="folder-plus" class="icon-cyan"></i>
+          <span>Nueva Sesión</span>
+        </h3>
+        <button id="btn-close-session-name-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label for="input-session-name" id="lbl-input-session-name" style="display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px;">Nombre</label>
+        <input type="text" id="input-session-name" placeholder="Ej: Culto Domingo 19hs, Congreso Jóvenes..." autocomplete="off"
+          style="width: 100%; padding: 9px 11px; border-radius: 7px; border: 1px solid var(--border-light); background: var(--bg-darkest); color: var(--text-main); font-size: 0.84rem;" />
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-session-name" class="btn-modal-cancel">Cancelar</button>
+        <button type="button" id="btn-confirm-session-name" class="btn-modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Confirmar Eliminación de Sesión -->
+  <div id="modal-delete-session" class="modal-overlay">
+    <div class="modal-content" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 style="display: inline-flex; align-items: center; gap: 6px; color: #fca5a5;">
+          <i data-lucide="alert-triangle" class="icon-red"></i>
+          <span>Eliminar Sesión</span>
+        </h3>
+        <button id="btn-close-delete-session-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.84rem; color: var(--text-main); line-height: 1.45;">
+          ¿Seguro que deseas eliminar la sesión <strong id="lbl-delete-session-name">"Sesión"</strong>?
+        </p>
+        <div class="session-delete-warning-box">
+          Solo se eliminarán las <strong>carpetas virtuales</strong> y los <strong>archivos físicos locales</strong> (<code>local_media/</code>) de esta sesión.<br />
+          Tus canciones, shows, plantillas y medios globales permanecerán <strong>intactos</strong>.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-delete-session" class="btn-modal-cancel">Cancelar</button>
+        <button type="button" id="btn-confirm-delete-session" class="btn-modal-save"
+          style="background: linear-gradient(135deg, #ef4444, #b91c1c);">
+          <i data-lucide="trash-2"></i>
+          <span>Eliminar sesión</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-create-folder" class="modal-overlay">
     <div class="modal-card" style="max-width: 450px;">
       <div class="modal-header">
@@ -2289,6 +2446,15 @@
       </svg>
       <span>Agregar a la Cola</span>
       <span class="context-menu-shortcut">Alt+Click</span>
+    </div>
+
+    <div id="ctx-action-add-to-session" class="context-menu-item" style="display: none;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        <line x1="12" y1="11" x2="12" y2="17"></line>
+        <line x1="9" y1="14" x2="15" y2="14"></line>
+      </svg>
+      <span>Agregar a la sesión actual</span>
     </div>
 
     <div id="ctx-action-clear-deck-media" class="context-menu-item" style="display: none;">

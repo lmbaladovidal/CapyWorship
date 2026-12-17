@@ -2,7 +2,7 @@
  * ProPresenter AI Studio - Electron Main Process
  * Manages Native Windows, Multi-Monitor Projections & Desktop IPC
  */
-const { app, BrowserWindow, ipcMain, dialog, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { PresentationImporter, SUPPORTED_EXTENSIONS } = require('./electron/presentation-importer');
@@ -12,6 +12,7 @@ const { createPersistentBibles, BIBLES_STORAGE_KEY } = require('./electron/persi
 const { writeFileAtomic, writeFileAtomicSync, createSerialRunner } = require('./electron/atomic-write');
 const { getSystemFonts, getWindowsScreensInfo, mapDisplaysWithOsNumbers } = require('./electron/system-info');
 const { normalizeAppMode, loadAppMode, saveAppMode, isProMode, sanitizeBroadcastStateForMode } = require('./electron/app-config');
+const { createSessionsService } = require('./electron/sessions-service');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
 // ejecutables portables y versiones instaladas compartan y conserven el 100% de canciones, biblias y medios.
@@ -354,6 +355,7 @@ function createMainWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    stopActiveSessionMediaWatcher();
     for (const folderPath of physicalFolderWatchers.keys()) {
       unwatchPhysicalFolder(folderPath);
     }
@@ -839,6 +841,154 @@ ipcMain.handle('unwatch-physical-folder', async (event, folderPath) => {
     unwatchPhysicalFolder(folderPath);
   }
   return true;
+});
+
+// =========================================================================
+// SESIONES (WORKSPACES) — CARPETAS VIRTUALES Y LOCAL_MEDIA AISLADAS POR SESIÓN
+// =========================================================================
+const sessionsService = createSessionsService({
+  getUserDataDir: () => app.getPath('userData'),
+  openPath: (targetPath) => shell.openPath(targetPath),
+  scanFolder: scanPhysicalFolder
+});
+
+let activeSessionMediaWatcher = null;
+let activeSessionWatchedId = null;
+
+function stopActiveSessionMediaWatcher() {
+  if (activeSessionMediaWatcher) {
+    if (activeSessionMediaWatcher.watcher) {
+      try { activeSessionMediaWatcher.watcher.close(); } catch (_) {}
+    }
+    if (activeSessionMediaWatcher.debounceTimer) {
+      clearTimeout(activeSessionMediaWatcher.debounceTimer);
+    }
+    if (activeSessionMediaWatcher.pollInterval) {
+      clearInterval(activeSessionMediaWatcher.pollInterval);
+    }
+    activeSessionMediaWatcher = null;
+  }
+  activeSessionWatchedId = null;
+}
+
+async function watchActiveSessionLocalMedia(sessionId, localMediaPath) {
+  if (!sessionId || !localMediaPath) return;
+  if (activeSessionWatchedId === sessionId && activeSessionMediaWatcher) return;
+  stopActiveSessionMediaWatcher();
+  activeSessionWatchedId = sessionId;
+
+  let lastSig = '';
+  let scanning = false;
+  const emitIfChanged = async () => {
+    if (scanning || activeSessionWatchedId !== sessionId) return;
+    scanning = true;
+    try {
+      const files = await scanPhysicalFolder(localMediaPath);
+      const sig = physicalFolderSignature(files);
+      if (sig !== lastSig) {
+        lastSig = sig;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('sessions:localMediaUpdated', {
+            sessionId,
+            localMediaPath,
+            localFiles: (files || []).map((f) => ({
+              ...f,
+              relativePath: path.basename(f.filePath || f.name)
+            }))
+          });
+        }
+      }
+    } finally {
+      scanning = false;
+    }
+  };
+
+  const initialFiles = await scanPhysicalFolder(localMediaPath);
+  lastSig = physicalFolderSignature(initialFiles);
+
+  const record = { watcher: null, debounceTimer: null, pollInterval: null };
+  try {
+    const watcher = fs.watch(localMediaPath, { persistent: false }, () => {
+      if (record.debounceTimer) clearTimeout(record.debounceTimer);
+      record.debounceTimer = setTimeout(() => { emitIfChanged(); }, 250);
+    });
+    watcher.on('error', () => {});
+    record.watcher = watcher;
+  } catch (_) {}
+
+  record.pollInterval = setInterval(() => { emitIfChanged(); }, 3000);
+  activeSessionMediaWatcher = record;
+}
+
+ipcMain.handle('sessions:list', async () => {
+  return sessionsService.list();
+});
+
+ipcMain.handle('sessions:getActive', async () => {
+  const state = await sessionsService.getActive();
+  await watchActiveSessionLocalMedia(state.meta.id, state.localMediaPath);
+  return state;
+});
+
+ipcMain.handle('sessions:create', async (_event, name) => {
+  return sessionsService.create(name);
+});
+
+ipcMain.handle('sessions:switch', async (_event, sessionId) => {
+  const state = await sessionsService.switchSession(sessionId);
+  await watchActiveSessionLocalMedia(state.meta.id, state.localMediaPath);
+  return state;
+});
+
+ipcMain.handle('sessions:rename', async (_event, sessionId, newName) => {
+  return sessionsService.rename(sessionId, newName);
+});
+
+ipcMain.handle('sessions:setColorPalette', async (_event, sessionId, paletteId) => {
+  return sessionsService.setColorPalette(sessionId, paletteId);
+});
+
+ipcMain.handle('sessions:delete', async (_event, sessionId) => {
+  if (activeSessionWatchedId === sessionId) {
+    stopActiveSessionMediaWatcher();
+  }
+  const deleted = await sessionsService.deleteSession(sessionId);
+  if (deleted) {
+    const nextActive = await sessionsService.getActive();
+    await watchActiveSessionLocalMedia(nextActive.meta.id, nextActive.localMediaPath);
+  }
+  return deleted;
+});
+
+ipcMain.handle('sessions:saveFolders', async (_event, sessionId, folders, items, options) => {
+  await sessionsService.saveFolders(sessionId, folders, items, options);
+});
+
+ipcMain.handle('sessions:saveMediaState', async (_event, sessionId, mediaState) => {
+  return sessionsService.saveMediaState(sessionId, mediaState);
+});
+
+ipcMain.handle('sessions:openPhysicalFolder', async (_event, sessionId) => {
+  await sessionsService.openPhysicalFolder(sessionId);
+});
+
+ipcMain.handle('sessions:addLocalFiles', async (_event, sessionId, sourcePaths) => {
+  let pathsToCopy = Array.isArray(sourcePaths) ? sourcePaths : null;
+  if (!pathsToCopy) {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Agregar archivos locales a esta sesión',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Archivos Multimedia', extensions: ['mp4', 'webm', 'mov', 'avi', 'mkv', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] },
+        { name: 'Todos los Archivos', extensions: ['*'] }
+      ]
+    });
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) return null;
+    pathsToCopy = result.filePaths;
+  }
+  return sessionsService.copyFilesToLocalMedia(sessionId, pathsToCopy);
 });
 
 // =========================================================================
