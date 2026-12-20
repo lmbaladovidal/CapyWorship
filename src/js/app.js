@@ -19,6 +19,7 @@ import { initIcons, iconSvg, getSectionIconSvg, getCategoryIconSvg } from './ico
 import { resolumeClient } from './resolume-client.js';
 import { APP_MODES, normalizeAppMode, getFeatures } from '../config/features.js';
 import { sessionsStore, SESSION_COLOR_PALETTES, getSessionPalette, applySessionColorPalette } from './sessions-store.js';
+import { computeVuLevelFromSamples } from './vu-meter.js';
 import pkg from '../../package.json';
 
 // Frecuencia máxima con la que un slider en arrastre actualiza el store y las salidas (el valor final se
@@ -1725,12 +1726,16 @@ class ProPresenterApp {
     const btn = document.getElementById('btn-toggle-operator-preview');
     const text = document.getElementById('monitor-preview-text');
     const icon = document.getElementById('monitor-preview-icon');
+    const pausedBadge = document.getElementById('operator-preview-paused-badge');
+    const suspended = this.isOperatorPreviewSuspended();
     if (btn) {
       btn.classList.toggle('active', this.operatorPreviewEnabled);
+      btn.classList.toggle('preview-off', !this.operatorPreviewEnabled);
       btn.setAttribute('aria-pressed', String(this.operatorPreviewEnabled));
     }
-    if (text) text.textContent = this.operatorPreviewEnabled ? 'Preview ON' : (this.isOperatorPreviewSuspended() ? 'Preview OFF' : 'Preview OFF (sin Audiencia)');
+    if (text) text.textContent = this.operatorPreviewEnabled ? 'Preview ON' : (suspended ? 'Preview OFF' : 'Preview OFF (sin Audiencia)');
     if (icon) icon.innerHTML = iconSvg(this.operatorPreviewEnabled ? 'eye' : 'eye-off', { size: 13 });
+    if (pausedBadge) pausedBadge.style.display = suspended ? 'inline-flex' : 'none';
   }
 
   // Aplica el modo actual a los <video> de la vista previa: pausados en suspensión (se ve el primer fotograma),
@@ -2308,12 +2313,71 @@ class ProPresenterApp {
     }
     this._vuLastVideoSrc = '';
     this._vuLastDecodedBytes = 0;
-    this._vuHasAudioDetected = false;
+    this._vuZeroDeltaTicks = 0;
     this._vuSmoothedLevel = 0;
+    this._vuAudioCtx = null;
+    this._vuVideoNodes = new WeakMap();
     this._vuMeterInterval = setInterval(() => {
       this.updateMonitorVuMeter(store.state);
-    }, 100);
+    }, 80);
     this.updateMonitorVuMeter(store.state);
+  }
+
+  ensureOperatorVideoAudioGraph(video) {
+    if (!video || typeof window === 'undefined') return null;
+    const existing = this._vuVideoNodes?.get(video);
+    if (existing) {
+      if (this._vuAudioCtx && this._vuAudioCtx.state === 'suspended') {
+        this._vuAudioCtx.resume().catch(() => {});
+      }
+      return existing;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      if (!this._vuAudioCtx) {
+        this._vuAudioCtx = new AudioCtx();
+      }
+      if (this._vuAudioCtx.state === 'suspended') {
+        this._vuAudioCtx.resume().catch(() => {});
+      }
+      const source = this._vuAudioCtx.createMediaElementSource(video);
+      const analyser = this._vuAudioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.55;
+      const outputGain = this._vuAudioCtx.createGain();
+      outputGain.gain.value = 0;
+      source.connect(analyser);
+      source.connect(outputGain);
+      outputGain.connect(this._vuAudioCtx.destination);
+      const record = {
+        source,
+        analyser,
+        outputGain,
+        dataArray: new Float32Array(analyser.fftSize)
+      };
+      this._vuVideoNodes.set(video, record);
+      return record;
+    } catch (err) {
+      console.warn('[VUMeter] No se pudo conectar AnalyserNode:', err?.message || err);
+      return null;
+    }
+  }
+
+  syncOperatorVideoOutputAudio(video, shouldMute, volume) {
+    if (!video) return;
+    const clampedVol = Math.max(0, Math.min(1, typeof volume === 'number' ? volume : 1.0));
+    const node = this.ensureOperatorVideoAudioGraph(video);
+    if (node) {
+      // El elemento <video> entrega señal real pre-fader al AnalyserNode;
+      // outputGain controla si el operador escucha o no audio por parlantes.
+      video.muted = false;
+      video.volume = 1.0;
+      node.outputGain.gain.value = shouldMute ? 0 : clampedVol;
+    } else {
+      video.muted = !!shouldMute;
+      video.volume = clampedVol;
+    }
   }
 
   updateMonitorVuMeter(state = store.state) {
@@ -2348,53 +2412,68 @@ class ProPresenterApp {
     }
 
     const video = this.getActiveOperatorVideo();
-    if (!video || !video.src) {
+    if (!video || !video.src || video.paused || video.ended || video.readyState < 2) {
       this._vuSmoothedLevel = 0;
       vuFill.style.height = '0%';
+      vuMeter.title = isAudioOff ? 'Audio en OFF' : 'Video pausado o sin señal';
       return;
     }
 
     if (this._vuLastVideoSrc !== video.src) {
       this._vuLastVideoSrc = video.src;
       this._vuLastDecodedBytes = typeof video.webkitAudioDecodedByteCount === 'number' ? video.webkitAudioDecodedByteCount : 0;
-      this._vuHasAudioDetected = !!(video.audioTracks && video.audioTracks.length > 0);
+      this._vuZeroDeltaTicks = 0;
       this._vuSmoothedLevel = 0;
     }
 
+    // 1. Medición real de amplitud PCM vía Web Audio AnalyserNode
+    const audioNode = this._vuVideoNodes?.get(video) || this.ensureOperatorVideoAudioGraph(video);
+    if (audioNode && this._vuAudioCtx && this._vuAudioCtx.state === 'running') {
+      audioNode.analyser.getFloatTimeDomainData(audioNode.dataArray);
+      const targetLevel = computeVuLevelFromSamples(audioNode.dataArray, { isAudioOff, volume });
+      if (targetLevel <= 0) {
+        this._vuSmoothedLevel = this._vuSmoothedLevel > 1.5 ? this._vuSmoothedLevel * 0.4 : 0;
+        const pct = Math.round(this._vuSmoothedLevel);
+        vuFill.style.height = `${pct}%`;
+        vuMeter.title = 'Video sin sonido';
+        return;
+      }
+      this._vuSmoothedLevel = this._vuSmoothedLevel * 0.35 + targetLevel * 0.65;
+      vuFill.style.height = `${Math.round(this._vuSmoothedLevel)}%`;
+      vuMeter.title = isAudioOff
+        ? 'Video con sonido (Salida en OFF)'
+        : `Audio activo (${Math.round(volume * 100)}%)`;
+      return;
+    }
+
+    // 2. Fallback sin Web Audio: solo mostrar actividad si realmente se están decodificando bytes de audio
     let delta = 0;
     if (typeof video.webkitAudioDecodedByteCount === 'number') {
       const currentBytes = video.webkitAudioDecodedByteCount;
       delta = Math.max(0, currentBytes - (this._vuLastDecodedBytes || 0));
       this._vuLastDecodedBytes = currentBytes;
-      if (delta > 0 || currentBytes > 0) {
-        this._vuHasAudioDetected = true;
-      }
-    } else if (video.audioTracks && video.audioTracks.length > 0) {
-      this._vuHasAudioDetected = true;
-      delta = 1024;
     }
 
-    if (video.paused || video.ended || video.readyState < 2 || !this._vuHasAudioDetected) {
-      this._vuSmoothedLevel = Math.max(0, this._vuSmoothedLevel * 0.5);
-      vuFill.style.height = `${Math.round(this._vuSmoothedLevel)}%`;
-      vuMeter.title = this._vuHasAudioDetected
-        ? (isAudioOff ? 'Video con audio (Pausado / OFF)' : 'Video con audio (Pausado)')
-        : 'Video sin pista de audio';
+    if (delta <= 0) {
+      this._vuZeroDeltaTicks = (this._vuZeroDeltaTicks || 0) + 1;
+      if (this._vuZeroDeltaTicks >= 2) {
+        this._vuSmoothedLevel = 0;
+        vuFill.style.height = '0%';
+        vuMeter.title = 'Video sin sonido';
+      }
       return;
     }
 
-    // Nivel dinámico basado en actividad de decodificación de audio y volumen configurado
-    const normActivity = delta > 0 ? Math.min(1, 0.35 + (Math.log10(delta + 10) / 5.2)) : 0.45;
-    const jitter = 0.85 + Math.random() * 0.25;
+    this._vuZeroDeltaTicks = 0;
+    const normActivity = Math.min(1, 0.25 + (Math.log10(delta + 10) / 5.4));
     const targetLevel = isAudioOff
-      ? Math.min(82, Math.max(28, Math.round(normActivity * 72 * jitter)))
-      : Math.min(98, Math.max(12, Math.round(normActivity * volume * 92 * jitter)));
-
+      ? Math.min(82, Math.max(10, Math.round(normActivity * 70)))
+      : Math.min(98, Math.max(8, Math.round(normActivity * volume * 90)));
     this._vuSmoothedLevel = this._vuSmoothedLevel * 0.35 + targetLevel * 0.65;
     vuFill.style.height = `${Math.round(this._vuSmoothedLevel)}%`;
     vuMeter.title = isAudioOff
-      ? 'Video con audio (Salida en OFF)'
-      : `Video con audio activo (${Math.round(volume * 100)}%)`;
+      ? 'Video con sonido (Salida en OFF)'
+      : `Audio activo (${Math.round(volume * 100)}%)`;
   }
 
   getActiveOperatorVideo() {
@@ -8676,10 +8755,8 @@ class ProPresenterApp {
       const hasQueue = this.features.videoQueue && Array.isArray(state.mediaQueue) && state.mediaQueue.length > 0;
       const shouldLoop = stageActive ? Boolean(state.stageMedia.mainVideo?.loop) : !hasQueue;
 
-      bgA.muted = shouldOperatorMute;
-      bgB.muted = shouldOperatorMute;
-      bgA.volume = operatorVolume;
-      bgB.volume = operatorVolume;
+      this.syncOperatorVideoOutputAudio(bgA, shouldOperatorMute, operatorVolume);
+      this.syncOperatorVideoOutputAudio(bgB, shouldOperatorMute, operatorVolume);
       bgA.playbackRate = playbackRate;
       bgB.playbackRate = playbackRate;
       bgA.loop = shouldLoop;

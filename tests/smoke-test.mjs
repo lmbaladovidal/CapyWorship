@@ -4000,6 +4000,50 @@ await asyncTest('SESS-08: Carpetas y distribución de medios aisladas y persiste
   }
 });
 
+const { computeAudioRms, computeVuLevelFromSamples } = await import('../src/js/vu-meter.js');
+
+test('VU-01: Vúmetro devuelve 0% en videos sin sonido o silencio y muestra señal real con audio', () => {
+  const silent = new Float32Array(512); // todos ceros
+  const nearSilent = new Float32Array(512).fill(0.0005); // por debajo del umbral de silencio
+  if (computeAudioRms(silent) !== 0) throw new Error('RMS de silencio debe ser 0');
+  if (computeVuLevelFromSamples(silent, { isAudioOff: false, volume: 1 }) !== 0) {
+    throw new Error('Video sin sonido no debe mostrar señal en el vúmetro');
+  }
+  if (computeVuLevelFromSamples(silent, { isAudioOff: true, volume: 1 }) !== 0) {
+    throw new Error('Video sin sonido muteado tampoco debe mostrar señal en el vúmetro');
+  }
+  if (computeVuLevelFromSamples(nearSilent, { isAudioOff: false, volume: 1 }) !== 0) {
+    throw new Error('Ruido de fondo por debajo del umbral debe devolver 0%');
+  }
+
+  // Señal de audio real (onda senoidal a -12 dBFS aprox)
+  const wave = new Float32Array(512);
+  for (let i = 0; i < wave.length; i++) wave[i] = Math.sin(i * 0.25) * 0.25;
+  const fullLevel = computeVuLevelFromSamples(wave, { isAudioOff: false, volume: 1.0 });
+  const halfLevel = computeVuLevelFromSamples(wave, { isAudioOff: false, volume: 0.5 });
+  const mutedLevel = computeVuLevelFromSamples(wave, { isAudioOff: true, volume: 1.0 });
+  if (fullLevel <= 20 || fullLevel > 100) {
+    throw new Error(`Señal real esperaba nivel > 20%, obtenido ${fullLevel}%`);
+  }
+  if (halfLevel >= fullLevel) {
+    throw new Error(`Volumen 50% (${halfLevel}%) debe ser menor que 100% (${fullLevel}%)`);
+  }
+  if (mutedLevel <= 0) {
+    throw new Error('Video con audio real en OFF debe indicar señal en blanco > 0%');
+  }
+});
+
+test('LAYOUT-01: Grid principal bloquea desborde horizontal al maximizar y posee breakpoints responsive', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const css = fs.readFileSync(path.join(rootDir, 'src', 'css', 'style.css'), 'utf8');
+  if (!css.includes('grid-template-columns: minmax(0, 1fr);')) {
+    throw new Error('#app debe fijar grid-template-columns: minmax(0, 1fr) para evitar desborde horizontal');
+  }
+  if (!css.includes('@media (max-width: 1620px)') || !css.includes('@media (max-width: 1380px)')) {
+    throw new Error('Faltan breakpoints responsive de escritorio para evitar recortes al maximizar');
+  }
+});
+
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

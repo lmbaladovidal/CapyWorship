@@ -4,6 +4,24 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🛠️ Versión 3.6.1 (Ajuste de Ventana Maximizada, Vúmetro Real por RMS y Mejora de Preview ON/OFF) — *20 de Diciembre, 2026*
+
+Esta actualización de parche (**v3.6.1**) corrige el desborde horizontal al maximizar la ventana de escritorio, reemplaza la estimación del vúmetro por medición real de señal de audio (evitando barras falsas en videos sin sonido) y mejora el indicador visual del botón **Preview ON/OFF**.
+
+### 🚀 Correcciones y Mejoras Incluidas
+- **Ajuste Exacto al Maximizar en Escritorio (`src/css/style.css`):**
+  - Se fijó `grid-template-columns: minmax(0, 1fr)` en `#app`, se unificó la altura de `.top-header` a `54px` y se agregaron breakpoints responsive (`<= 1620px`, `<= 1380px`, `<= 1180px`) para que todos los controles, paneles y barras quepan completos dentro de la pantalla al maximizar (incluyendo escalas Windows 125% y 150%).
+- **Vúmetro Real por Amplitud RMS (`src/js/vu-meter.js`, `src/js/app.js`):**
+  - El vúmetro del monitor (`#monitor-vu-meter`) ahora mide la amplitud PCM real mediante Web Audio `AnalyserNode` pre-fader (con `GainNode` independiente para controlar la salida del operador).
+  - Si un video no posee pista de audio o su pista está en silencio (`RMS < 0.002`), el vúmetro permanece en **0% (sin señal)**.
+- **Indicador Mejorado de `Preview ON / OFF` (`index.html`, `src/js/app.js`, `src/css/style.css`):**
+  - Estado visual diferenciado para `Preview OFF` y badge `PREVIEW OFF • AHORRO GPU` sobre el monitor del operador cuando el preview está pausado con Audiencia abierta.
+
+### 🧪 Verificación
+- Suite ampliada a **126 pruebas automatizadas** (nuevas pruebas `VU-01` y `LAYOUT-01`), `eslint` limpio y empaquetado de producción con Electron verificado.
+
+---
+
 ## ✨ Versión 3.6.0 (Sesiones / Workspaces Aislados por Operador y 12 Temas "Las 12 Tribus") — *17 de Diciembre, 2026*
 
 Esta actualización menor (**v3.6.0**) introduce el sistema de **Sesiones (Workspaces)** para aislar la biblioteca de medios, carpetas y tema visual de cada operador o culto sin duplicar la biblioteca global de canciones, plantillas y biblias, junto con el nuevo sistema de **12 temas de color ("Las 12 Tribus")** persistidos por sesión.
