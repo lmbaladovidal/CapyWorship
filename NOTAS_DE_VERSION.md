@@ -4,6 +4,17 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🛠️ Versión 3.7.1 (Reglas Automáticas de Firewall en Instalador NSIS para LAN y Control Remoto) — *23 de Diciembre, 2026*
+
+Esta actualización de parche (**v3.7.1**) configura automáticamente las reglas entrantes del **Firewall de Windows** durante la instalación para que el **Control Remoto (`capyworship.local:3456/remote`)** y la **Audiencia en Red Local** funcionen de inmediato desde celulares y tablets incluso en redes configuradas como Públicas.
+
+### 🚀 Mejoras Incluidas
+- **Instalador NSIS con Reglas de Firewall (`build/installer.nsh`, `package.json`):**
+  - Al instalar CapyWorship (con elevación UAC habilitada), se crean automáticamente las reglas `CapyWorship LAN (TCP 3456)` y `CapyWorship mDNS (UDP 5353)` en todos los perfiles (`profile=any`), reemplazando duplicados en actualizaciones.
+  - Al desinstalar, ambas reglas se eliminan limpiamente del Firewall de Windows.
+
+---
+
 ## ✨ Versión 3.7.0 (Control Remoto en Red Local `capyworship.local/remote` con PIN, QR Offline y WebSocket) — *22 de Diciembre, 2026*
 
 Esta actualización menor (**v3.7.0**) incorpora el módulo de **Control Remoto en Red Local** para operar la proyección en vivo desde cualquier celular o tablet conectado al Wi-Fi de la iglesia, sin instalar apps adicionales ni depender de internet.

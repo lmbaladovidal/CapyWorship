@@ -4281,6 +4281,10 @@ test('REMOTE-03: Generador QR SVG offline y contratos IPC/UI de Control Remoto',
   for (const id of ['btn-quick-remote', 'settings-remote-section', 'remote-qr-container', 'remote-pin-display', 'btn-remote-regenerate-pin', 'btn-remote-disconnect-all']) {
     if (!htmlSrc.includes(`id="${id}"`)) throw new Error(`Falta elemento #${id} en index.html`);
   }
+  const nshSrc = fs.readFileSync(path.join(rootDir, 'build', 'installer.nsh'), 'utf8');
+  if (!nshSrc.includes('localport=3456') || !nshSrc.includes('localport=5353')) {
+    throw new Error('build/installer.nsh debe incluir reglas de firewall para TCP 3456 y UDP 5353');
+  }
 });
 
 // ----------------------------------------------------
