@@ -143,6 +143,7 @@ class ProPresenterApp {
     this.initRemoteControl();
     this.initQuickAlertsUI();
     this.initCommandPalette();
+    this.initTopbarDropdowns();
 
     // Subscribe to state changes and sync displays
     store.subscribe((state, decks) => {
@@ -9299,9 +9300,12 @@ class ProPresenterApp {
     const tabMonitors = document.getElementById('tab-monitors');
     if (tabMonitors) tabMonitors.style.display = this.features.stageDisplay ? '' : 'none';
 
-    // 3. Videowall (grupo completo en barra superior)
+    // 3. Videowall (grupo completo en barra superior + selectores dentro del menú Monitores)
     const videowallGroup = document.getElementById('videowall-output-group');
     if (videowallGroup) videowallGroup.style.display = this.features.videowall ? '' : 'none';
+    document.querySelectorAll('.videowall-monitor-field').forEach((el) => {
+      el.style.display = this.features.videowall ? '' : 'none';
+    });
 
     // 4. Canal Alpha (botón header + badge en preview)
     const btnAlpha = document.getElementById('btn-toggle-alpha-bg');
@@ -10473,6 +10477,7 @@ class ProPresenterApp {
           ? `Control Remoto (${clientCount} ${clientCount === 1 ? 'dispositivo conectado' : 'dispositivos conectados'})`
           : 'Control Remoto en Red Local (QR y PIN para celular / tablet)';
       }
+      this.syncTopbarToolsIndicator();
     }
   }
 
@@ -10506,12 +10511,13 @@ class ProPresenterApp {
 
     this.updateRemoteStatusBadges(remote.pin, remote.clientCount);
 
-    const primaryUrl = remote.remoteMdnsUrl || remote.remoteLanUrl || remote.remoteLocalUrl || '';
+    // Priorizar IP directa para el QR (funciona en 100% de celulares/routers incluso si bloquean multicast mDNS o usan DNS Privado)
+    const primaryUrl = remote.remoteLanUrl || remote.remoteMdnsUrl || remote.remoteLocalUrl || '';
     if (urlInput) urlInput.value = primaryUrl;
     if (copyBtn) copyBtn.disabled = !primaryUrl;
     if (fallbackHint) {
-      fallbackHint.textContent = remote.remoteMdnsUrl && remote.remoteLanUrl
-        ? `Respaldo por IP: ${remote.remoteLanUrl}`
+      fallbackHint.textContent = remote.remoteLanUrl && remote.remoteMdnsUrl
+        ? `Alternativa DNS Local (mDNS): ${remote.remoteMdnsUrl}`
         : '';
     }
     if (qrBox && primaryUrl) {
@@ -10563,7 +10569,6 @@ class ProPresenterApp {
 
     document.getElementById('btn-quick-alert')?.addEventListener('click', () => {
       syncStyleInputs();
-      this.renderQuickAlertPresets();
       this.updateQuickAlertsUI(store.state);
       modal?.classList.add('open');
       this.ensureModalInteractive(modal, textInput);
@@ -10632,19 +10637,6 @@ class ProPresenterApp {
     document.getElementById('btn-clear-alert-inline')?.addEventListener('click', handleClearAlert);
     document.getElementById('btn-clear-alert-modal')?.addEventListener('click', handleClearAlert);
 
-    document.getElementById('btn-add-alert-preset')?.addEventListener('click', () => {
-      const label = prompt('Nombre del nuevo preset (ej. "Guardería", "Cafetería"):');
-      if (!label || !label.trim()) return;
-      const prefix = prompt('Prefijo sugerido al elegir este preset:', `${label.trim()}: `);
-      const next = [...(store.state.alertPresets || []), {
-        id: `preset-${Date.now()}`,
-        label: label.trim(),
-        prefix: prefix !== null ? prefix : `${label.trim()}: `
-      }];
-      store.saveAlertPresets(next);
-      this.renderQuickAlertPresets();
-    });
-
     // Actualizar cuenta regresiva del aviso activo en cabina cada 500ms
     setInterval(() => {
       if (store.state.activeAlert) {
@@ -10652,44 +10644,7 @@ class ProPresenterApp {
       }
     }, 500);
 
-    this.renderQuickAlertPresets();
     this.updateQuickAlertsUI(store.state);
-  }
-
-  renderQuickAlertPresets() {
-    const listEl = document.getElementById('quick-alert-presets-list');
-    const textInput = document.getElementById('input-quick-alert-text');
-    if (!listEl) return;
-    const presets = Array.isArray(store.state.alertPresets) ? store.state.alertPresets : [];
-    listEl.innerHTML = presets.map((p) => `
-      <span class="quick-alert-preset-chip" data-preset-id="${this.escapeHtml(p.id)}" title="Usar preset ${this.escapeHtml(p.label)}">
-        <span>${this.escapeHtml(p.label)}</span>
-        <button type="button" class="btn-del-preset" data-del-preset-id="${this.escapeHtml(p.id)}" title="Quitar preset">&times;</button>
-      </span>
-    `).join('');
-
-    listEl.querySelectorAll('.quick-alert-preset-chip').forEach((chip) => {
-      chip.addEventListener('click', (e) => {
-        if (e.target.closest('.btn-del-preset')) return;
-        const id = chip.getAttribute('data-preset-id');
-        const preset = presets.find((p) => p.id === id);
-        if (!preset || !textInput) return;
-        this._selectedAlertLabel = preset.label;
-        textInput.value = preset.prefix || '';
-        textInput.focus();
-        textInput.setSelectionRange(textInput.value.length, textInput.value.length);
-      });
-    });
-
-    listEl.querySelectorAll('.btn-del-preset').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.getAttribute('data-del-preset-id');
-        const remaining = presets.filter((p) => p.id !== id);
-        store.saveAlertPresets(remaining);
-        this.renderQuickAlertPresets();
-      });
-    });
   }
 
   updateQuickAlertsUI(state = store.state) {
@@ -10707,6 +10662,7 @@ class ProPresenterApp {
     if (topBtn) {
       topBtn.classList.toggle('has-active-alert', Boolean(alertObj));
     }
+    this.syncTopbarToolsIndicator();
     if (clearModalBtn) {
       clearModalBtn.disabled = !alertObj;
     }
@@ -10966,6 +10922,74 @@ class ProPresenterApp {
         this.showToast(`Plantilla "${item.title}" seleccionada`, 'info');
       }
     }
+  }
+
+  initTopbarDropdowns() {
+    const dropdowns = [
+      {
+        container: document.getElementById('monitors-dropdown-container'),
+        btn: document.getElementById('btn-monitors-dropdown'),
+        panel: document.getElementById('monitors-dropdown-panel')
+      },
+      {
+        container: document.getElementById('topbar-tools-container'),
+        btn: document.getElementById('btn-topbar-tools-menu'),
+        panel: document.getElementById('topbar-tools-dropdown')
+      }
+    ].filter((d) => d.container && d.btn && d.panel);
+
+    if (dropdowns.length === 0) return;
+
+    const closeAll = (exceptContainer = null) => {
+      dropdowns.forEach(({ container, btn }) => {
+        if (container !== exceptContainer) {
+          container.classList.remove('open');
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    };
+
+    dropdowns.forEach(({ container, btn, panel }) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !container.classList.contains('open');
+        closeAll(willOpen ? container : null);
+        // Cerrar también el selector de sesiones si estuviera abierto
+        document.getElementById('session-selector-container')?.classList.remove('open');
+        container.classList.toggle('open', willOpen);
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+
+      panel.addEventListener('click', (e) => {
+        // Si el usuario clickea una acción del menú (.topbar-menu-item), cerrar el menú tras ejecutarla
+        if (e.target.closest('.topbar-menu-item')) {
+          closeAll();
+          return;
+        }
+        // Evitar que clicks en <select>/<label> dentro del panel cierren el dropdown
+        e.stopPropagation();
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      const clickedInside = dropdowns.some(({ container }) => container.contains(e.target));
+      if (!clickedInside) closeAll();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAll();
+    });
+
+    this.syncTopbarToolsIndicator();
+  }
+
+  syncTopbarToolsIndicator() {
+    const toolsBtn = document.getElementById('btn-topbar-tools-menu');
+    if (!toolsBtn) return;
+    const hasAlert = document.getElementById('btn-quick-alert')?.classList.contains('has-active-alert') || false;
+    const hasRemoteClients = document.getElementById('btn-quick-remote')?.classList.contains('has-clients') || false;
+    const hasAlpha = document.getElementById('btn-toggle-alpha-bg')?.classList.contains('active') || false;
+    toolsBtn.classList.toggle('has-indicator', hasAlert || hasRemoteClients || hasAlpha);
   }
 }
 

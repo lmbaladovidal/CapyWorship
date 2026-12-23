@@ -119,51 +119,71 @@
         </button>
       </nav>
 
-      <!-- Right Section: Quick Launchers & Settings -->
+      <!-- Right Section: Monitores Dropdown, Audiencia, Columnas & Menú de Herramientas -->
       <div class="header-right">
         <div class="output-launchers">
-          <div class="videowall-output-group audience-output-group"
-            title="Salida Principal de Audiencia (Videos + Letras / Placas)">
-            <select id="select-audience-display" class="select-videowall-display"
-              title="Seleccionar monitor físico para Salida Principal (Audiencia)">
-              <option value="">Monitor 2 (Audiencia)</option>
-            </select>
-            <button id="btn-open-audience" class="btn-output btn-audience-toggle"
-              title="Abrir / Mover ventana de Audiencia en el monitor elegido">
-              <span id="audience-status-dot" class="videowall-status-dot" aria-hidden="true"></span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
-                <line x1="8" y1="21" x2="16" y2="21"></line>
-                <line x1="12" y1="17" x2="12" y2="21"></line>
-              </svg>
-              <span id="lbl-toggle-audience">Audiencia</span>
+          <!-- 1. Dropdown de Asignación de Monitores -->
+          <div id="monitors-dropdown-container" class="topbar-dropdown-container">
+            <button type="button" id="btn-monitors-dropdown" class="btn-output btn-topbar-dropdown"
+              title="Asignar monitores de Audiencia, Columnas y Stage" aria-haspopup="true" aria-expanded="false">
+              <i data-lucide="monitor"></i>
+              <span>Monitores</span>
+              <i data-lucide="chevron-down" class="topbar-dropdown-chevron"></i>
             </button>
+            <div id="monitors-dropdown-panel" class="topbar-dropdown-panel monitors-dropdown-panel" role="menu">
+              <div class="topbar-dropdown-header">Asignación de Monitores</div>
+
+              <div class="monitor-dropdown-field">
+                <label for="select-audience-display">Pantalla Principal (Audiencia)</label>
+                <select id="select-audience-display" class="select-videowall-display monitor-dropdown-select"
+                  title="Seleccionar monitor físico para Salida Principal (Audiencia)">
+                  <option value="">Monitor 2 (Audiencia)</option>
+                </select>
+              </div>
+
+              <div class="monitor-dropdown-field videowall-monitor-field">
+                <label for="select-videowall-display">Columnas (Videowall)</label>
+                <select id="select-videowall-display" class="select-videowall-display monitor-dropdown-select"
+                  title="Seleccionar monitor de salida para Videowall">
+                  <option value="">Monitor Auto</option>
+                </select>
+              </div>
+
+              <div class="monitor-dropdown-field videowall-monitor-field">
+                <label for="select-videowall-image-mode">Columnas en imágenes / anuncios</label>
+                <select id="select-videowall-image-mode" class="select-videowall-image-mode monitor-dropdown-select"
+                  title="Comportamiento en imágenes/anuncios">
+                  <option value="black">Negro (Fade out)</option>
+                  <option value="sticky" selected>Mantener último video</option>
+                  <option value="blur">Color ambiental (Blur)</option>
+                </select>
+              </div>
+
+              <div class="session-dropdown-divider"></div>
+
+              <button type="button" id="btn-open-stage" class="topbar-menu-item"
+                title="Abrir pantalla de monitoreo para oradores/músicos">
+                <i data-lucide="tv"></i>
+                <span>Abrir Stage Display (Orador)</span>
+              </button>
+            </div>
           </div>
 
-          <button id="btn-open-stage" class="btn-output" title="Abrir pantalla de monitoreo para oradores/músicos">
+          <!-- 2. Botón Encender Audiencia -->
+          <button id="btn-open-audience" class="btn-output btn-audience-toggle"
+            title="Abrir / Mover ventana de Audiencia en el monitor elegido">
+            <span id="audience-status-dot" class="videowall-status-dot" aria-hidden="true"></span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="4" y="4" width="16" height="16" rx="2"></rect>
-              <rect x="9" y="9" width="6" height="6"></rect>
+              <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+              <line x1="8" y1="21" x2="16" y2="21"></line>
+              <line x1="12" y1="17" x2="12" y2="21"></line>
             </svg>
-            <span>Stage</span>
+            <span id="lbl-toggle-audience">Audiencia</span>
           </button>
 
+          <!-- 3. Botón Encender Columnas (Videowall) -->
           <div class="videowall-output-group" id="videowall-output-group"
             title="Salida nativa para Videowall (Solo Videos)">
-            <select id="select-videowall-display" class="select-videowall-display"
-              title="Seleccionar monitor de salida para Videowall">
-              <option value="">Monitor Auto</option>
-            </select>
-            <div class="videowall-image-mode-wrap"
-              title="Comportamiento del Videowall cuando se proyecta una imagen, placa o anuncio">
-              <label for="select-videowall-image-mode" class="videowall-image-mode-label">En imágenes/anuncios:</label>
-              <select id="select-videowall-image-mode" class="select-videowall-image-mode"
-                title="Comportamiento en imágenes/anuncios">
-                <option value="black">Negro (Fade out)</option>
-                <option value="sticky" selected>Mantener último video</option>
-                <option value="blur">Color ambiental (Blur)</option>
-              </select>
-            </div>
             <button id="btn-toggle-videowall" class="btn-output btn-videowall-toggle"
               title="Encender / Apagar Columnas (Solo Videos)" aria-pressed="false">
               <span id="videowall-status-dot" class="videowall-status-dot" aria-hidden="true"></span>
@@ -172,34 +192,49 @@
             </button>
           </div>
 
-          <button id="btn-toggle-alpha-bg" class="btn-output btn-alpha-toggle"
-            title="Ocultar fondos de FreePresenter para salida Alpha transparente (OBS / Resolume)"
-            aria-pressed="false">
-            <i data-lucide="layers"></i>
-            <span id="lbl-alpha-bg-toggle">Fondo Alpha</span>
-          </button>
+          <!-- 4. Menú de Herramientas (Avisos, Control Remoto, Fondo Alpha, Ajustes) -->
+          <div id="topbar-tools-container" class="topbar-dropdown-container">
+            <button type="button" id="btn-topbar-tools-menu" class="btn-output btn-topbar-tools"
+              title="Avisos, Control Remoto, Fondo Alpha y Ajustes" aria-haspopup="true" aria-expanded="false">
+              <span id="topbar-tools-dot" class="topbar-tools-dot" aria-hidden="true"></span>
+              <i data-lucide="settings"></i>
+              <span>Menú</span>
+              <i data-lucide="chevron-down" class="topbar-dropdown-chevron"></i>
+            </button>
+            <div id="topbar-tools-dropdown" class="topbar-dropdown-panel topbar-tools-dropdown" role="menu">
+              <div class="topbar-dropdown-header">Herramientas y Salida</div>
+
+              <button type="button" id="btn-quick-alert" class="topbar-menu-item btn-quick-alert"
+                title="Avisos / Alertas Rápidas sobre la proyección (Kids, Estacionamiento...)">
+                <i data-lucide="megaphone" class="icon-gold"></i>
+                <span>Avisos / Alertas</span>
+                <span id="alert-topbar-dot" class="alert-topbar-dot topbar-menu-dot" aria-hidden="true"></span>
+              </button>
+
+              <button type="button" id="btn-quick-remote" class="topbar-menu-item btn-quick-remote"
+                title="Control Remoto en Red Local (QR y PIN para celular / tablet)">
+                <i data-lucide="radio" class="icon-cyan"></i>
+                <span>Control Remoto (QR / PIN)</span>
+                <span id="remote-topbar-dot" class="remote-topbar-dot topbar-menu-dot" aria-hidden="true"></span>
+              </button>
+
+              <button type="button" id="btn-toggle-alpha-bg" class="topbar-menu-item btn-alpha-toggle"
+                title="Ocultar fondos de FreePresenter para salida Alpha transparente (OBS / Resolume)"
+                aria-pressed="false">
+                <i data-lucide="layers"></i>
+                <span id="lbl-alpha-bg-toggle">Fondo Alpha</span>
+              </button>
+
+              <div class="session-dropdown-divider"></div>
+
+              <button type="button" id="btn-quick-settings" class="topbar-menu-item"
+                title="Ajustes de CapyWorship (Perfil Lite / Pro y Red Local)">
+                <i data-lucide="settings"></i>
+                <span>Ajustes de CapyWorship</span>
+              </button>
+            </div>
+          </div>
         </div>
-
-        <button id="btn-quick-alert" class="btn-icon btn-quick-alert"
-          title="Avisos / Alertas Rápidas sobre la proyección (Kids, Estacionamiento...)">
-          <span id="alert-topbar-dot" class="alert-topbar-dot" aria-hidden="true"></span>
-          <i data-lucide="megaphone"></i>
-        </button>
-
-        <button id="btn-quick-remote" class="btn-icon btn-quick-remote"
-          title="Control Remoto en Red Local (QR y PIN para celular / tablet)">
-          <span id="remote-topbar-dot" class="remote-topbar-dot" aria-hidden="true"></span>
-          <i data-lucide="radio"></i>
-        </button>
-
-        <button id="btn-quick-settings" class="btn-icon" title="Ajustes de CapyWorship (Perfil Lite / Pro y Red Local)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path
-              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-            </path>
-          </svg>
-        </button>
       </div>
     </header>
 
@@ -2767,20 +2802,6 @@
             <i data-lucide="x-circle"></i>
             <span>Clear Alert</span>
           </button>
-        </div>
-
-        <!-- Presets editables -->
-        <div>
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">Presets rápidos</label>
-            <button type="button" id="btn-add-alert-preset" class="btn-output" style="padding: 3px 8px; font-size: 0.7rem;">
-              <i data-lucide="plus"></i>
-              <span>Nuevo preset</span>
-            </button>
-          </div>
-          <div id="quick-alert-presets-list" class="quick-alert-presets-list">
-            <!-- Dynamically populated -->
-          </div>
         </div>
 
         <!-- Mensaje del aviso -->

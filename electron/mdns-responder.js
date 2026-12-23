@@ -119,19 +119,28 @@ function parseIPv4Octets(ip) {
   return octets;
 }
 
-function buildMdnsAResponse({ hostname, ip, ttl = 120, txId = 0, cacheFlush = true }) {
+function buildMdnsAResponse({ hostname, ip, ttl = 120, txId = 0, cacheFlush = true, includeQuestion = false }) {
   const octets = parseIPv4Octets(ip);
   if (!octets) return null;
 
   const header = Buffer.alloc(12);
   header.writeUInt16BE(txId & 0xffff, 0);
   header.writeUInt16BE(0x8400, 2); // QR=1 (Response), AA=1 (Authoritative)
-  header.writeUInt16BE(0, 4); // QDCOUNT
+  header.writeUInt16BE(includeQuestion ? 1 : 0, 4); // QDCOUNT (RFC 6762 §6.7 para legacy unicast)
   header.writeUInt16BE(1, 6); // ANCOUNT
   header.writeUInt16BE(0, 8); // NSCOUNT
   header.writeUInt16BE(0, 10); // ARCOUNT
 
   const nameBuf = encodeDnsName(hostname);
+  const parts = [header];
+
+  if (includeQuestion) {
+    const qMeta = Buffer.alloc(4);
+    qMeta.writeUInt16BE(DNS_TYPE_A, 0);
+    qMeta.writeUInt16BE(DNS_CLASS_IN, 2);
+    parts.push(nameBuf, qMeta);
+  }
+
   const meta = Buffer.alloc(10);
   meta.writeUInt16BE(DNS_TYPE_A, 0);
   meta.writeUInt16BE(cacheFlush ? (DNS_CLASS_IN | DNS_CLASS_CACHE_FLUSH) : DNS_CLASS_IN, 2);
@@ -139,7 +148,8 @@ function buildMdnsAResponse({ hostname, ip, ttl = 120, txId = 0, cacheFlush = tr
   meta.writeUInt16BE(4, 8); // RDLENGTH
 
   const rdata = Buffer.from(octets);
-  return Buffer.concat([header, nameBuf, meta, rdata]);
+  parts.push(nameBuf, meta, rdata);
+  return Buffer.concat(parts);
 }
 
 function pickBestIpForSender(addresses, senderIp) {
@@ -159,6 +169,7 @@ class LocalMdnsResponder {
     this.socket = null;
     this.isActive = false;
     this.announceTimer = null;
+    this.periodicAnnounceInterval = null;
   }
 
   start() {
@@ -235,6 +246,13 @@ class LocalMdnsResponder {
         if (typeof this.announceTimer.unref === 'function') {
           this.announceTimer.unref();
         }
+        // Re-anunciar cada 60s para mantener viva la caché mDNS en celulares/TVs recién conectados
+        this.periodicAnnounceInterval = setInterval(() => {
+          this.announce();
+        }, 60000);
+        if (typeof this.periodicAnnounceInterval.unref === 'function') {
+          this.periodicAnnounceInterval.unref();
+        }
         done({ active: true, hostname: this.hostname });
       });
     });
@@ -264,7 +282,8 @@ class LocalMdnsResponder {
         ip,
         ttl: isLegacyUnicast ? 10 : 120,
         txId: isLegacyUnicast ? query.txId : 0,
-        cacheFlush: !isLegacyUnicast
+        cacheFlush: !isLegacyUnicast,
+        includeQuestion: Boolean(isLegacyUnicast)
       });
       if (unicastPacket && rinfo && rinfo.address && rinfo.port) {
         try {
@@ -295,28 +314,33 @@ class LocalMdnsResponder {
   announce(ttl = 120) {
     if (!this.socket || !this.isActive) return;
     const addresses = this.getAddresses();
-    const ip = pickBestIpForSender(addresses);
-    if (!ip) return;
-    const packet = buildMdnsAResponse({
-      hostname: this.hostname,
-      ip,
-      ttl,
-      txId: 0,
-      cacheFlush: true
-    });
-    if (!packet) return;
-    try {
-      this.socket.setMulticastInterface(ip);
-    } catch {}
-    try {
-      this.socket.send(packet, 0, packet.length, MDNS_PORT, MDNS_MULTICAST_ADDR);
-    } catch {}
+    if (!Array.isArray(addresses) || addresses.length === 0) return;
+    for (const ip of addresses) {
+      const packet = buildMdnsAResponse({
+        hostname: this.hostname,
+        ip,
+        ttl,
+        txId: 0,
+        cacheFlush: true
+      });
+      if (!packet) continue;
+      try {
+        this.socket.setMulticastInterface(ip);
+      } catch {}
+      try {
+        this.socket.send(packet, 0, packet.length, MDNS_PORT, MDNS_MULTICAST_ADDR);
+      } catch {}
+    }
   }
 
   stop() {
     if (this.announceTimer) {
       clearTimeout(this.announceTimer);
       this.announceTimer = null;
+    }
+    if (this.periodicAnnounceInterval) {
+      clearInterval(this.periodicAnnounceInterval);
+      this.periodicAnnounceInterval = null;
     }
     if (this.socket && this.isActive) {
       // Enviar paquete "goodbye" (TTL=0) para limpiar caché en dispositivos de la red

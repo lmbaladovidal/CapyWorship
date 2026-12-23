@@ -4,6 +4,30 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🛠️ Versión 3.8.1 (Barra Superior Ordenada, Preview PPT/PDF en Control Remoto y Mejoras de Red Local) — *23 de Diciembre, 2026*
+
+Esta actualización de parche (**v3.8.1**) refina la barra superior de cabina con menús desplegables dedicados, suma vista previa de diapositivas PPT/PDF en el Control Remoto móvil y mejora la confiabilidad de conexión en red local.
+
+### 🚀 Mejoras y Correcciones Incluidas
+
+#### 🎛️ Barra Superior Reorganizada y Avisos Simplificados (`index.html`, `src/css/style.css`, `src/js/app.js`)
+- **Dropdown de Monitores (`#monitors-dropdown-container`):** Agrupa la asignación de monitores de Audiencia, Columnas (Videowall), modo de imagen de Columnas y acceso a Stage Display. A su derecha quedan los botones directos **Audiencia** y **Encender Columnas**.
+- **Menú Unificado de Herramientas (`#topbar-tools-container`):** Consolida **Avisos / Alertas**, **Control Remoto (QR / PIN)**, **Fondo Alpha** y **Ajustes de CapyWorship** en un solo desplegable con indicador visual de estado activo, eliminando superposiciones.
+- **Modal de Avisos más limpio (`#modal-quick-alert`):** Se retiró la sección de presets rápidos y se corrigió el estilo de las barras deslizantes de opacidad (`100%`) y tamaño de fuente (`48px`) para que el deslizador llegue exactamente hasta el extremo derecho.
+
+#### 📱 Preview de Diapositivas PPT/PDF en Control Remoto (`electron/remote-control.js`, `remote.html`)
+- El snapshot WebSocket ahora envía las URLs livianas (`/local-media/<token>`) de `liveSlideImage` y `nextSlideImage` (sin Base64 ni carga extra de CPU).
+- La vista móvil `/remote` muestra la diapositiva proyectada en **EN PANTALLA**, una miniatura `88×50` en **SIGUIENTE** y precarga la próxima filmina en caché para una transición instantánea.
+
+#### 🌐 Red Local y mDNS (`electron/mdns-responder.js`, `src/js/app.js`)
+- El código QR de Control Remoto prioriza ahora la **IP directa de red local** (compatible con el 100% de celulares, routers y configuraciones con DNS Privado), manteniendo `capyworship.local` como alternativa.
+- El respondedor mDNS ahora cumple RFC 6762 §6.7 en respuestas *legacy unicast* (`QDCOUNT = 1`), anuncia en todas las interfaces IPv4 activas y re-anuncia cada 60 segundos.
+
+### 🧪 Verificación
+- **ESLint** sin errores, **135/135** pruebas automatizadas exitosas y compilación completa de **Electron** (`CapyWorship Setup 3.8.1.exe` y ejecutable portable) verificada.
+
+---
+
 ## ✨ Versión 3.8.0 (Avisos / Alertas Rápidas, Búsqueda Global `Ctrl+K` y Reordenamiento Drag & Drop en Projects) — *23 de Diciembre, 2026*
 
 Esta actualización menor (**v3.8.0**) incorpora tres herramientas clave para agilidad en cabina en vivo: **Avisos / Alertas Rápidas** sobre la proyección sin interrumpir el video ni las letras, **Búsqueda Rápida Global (`Ctrl+K`)** con parser de citas bíblicas y búsqueda por frase de letra, y **reordenamiento Drag & Drop** de canciones en la barra lateral de **Projects**.

@@ -214,12 +214,22 @@ class RemoteControlManager {
 
   buildSnapshotPayload() {
     const st = this.lastState || {};
+    const sanitizeRemoteImg = (val) => {
+      if (typeof val !== 'string' || !val) return '';
+      // Solo URLs HTTP/relativas ligeras (ej. /local-media/<token>), nunca file:// ni Base64 gigantes
+      if (val.startsWith('/local-media/') || val.startsWith('http://') || val.startsWith('https://')) {
+        return val.length <= 2048 ? val : '';
+      }
+      return '';
+    };
     return {
       type: 'state',
       serverTime: Date.now(),
       payload: {
         liveText: typeof st.liveText === 'string' ? st.liveText : '',
         nextText: typeof st.nextText === 'string' ? st.nextText : '',
+        liveSlideImage: sanitizeRemoteImg(st.liveSlideImage),
+        nextSlideImage: sanitizeRemoteImg(st.nextSlideImage),
         liveDeckId: st.liveDeckId || this.catalog.activeDeckId || null,
         liveGroupIndex: st.liveGroupIndex ?? null,
         liveSlideIndex: st.liveSlideIndex ?? null,

@@ -270,6 +270,63 @@
       overflow: hidden;
     }
 
+    .slide-thumb-wrap {
+      display: none;
+      width: 100%;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .slide-thumb-wrap.visible {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .slide-thumb-wrap.dimmed {
+      opacity: 0.28;
+    }
+
+    .slide-thumb {
+      display: block;
+      width: 100%;
+      max-height: 150px;
+      object-fit: contain;
+      background: #000;
+    }
+
+    .next-preview-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .next-thumb-wrap {
+      display: none;
+      width: 88px;
+      height: 50px;
+      flex-shrink: 0;
+      background: #000;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .next-thumb-wrap.visible {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .next-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
     /* BIG TOUCH CONTROLS */
     .controls-grid {
       display: grid;
@@ -438,13 +495,21 @@
           <span class="live-badge">EN PANTALLA</span>
           <span id="live-state-flag" class="state-flag"></span>
         </div>
+        <div id="live-slide-thumb-wrap" class="slide-thumb-wrap">
+          <img id="live-slide-img" class="slide-thumb" alt="Diapositiva en pantalla" decoding="async" />
+        </div>
         <div id="live-text" class="live-text">—</div>
       </div>
       <div class="preview-card">
         <div class="preview-label-row">
           <span>SIGUIENTE</span>
         </div>
-        <div id="next-text" class="next-text">—</div>
+        <div class="next-preview-row">
+          <div id="next-slide-thumb-wrap" class="next-thumb-wrap">
+            <img id="next-slide-img" alt="Siguiente diapositiva" decoding="async" />
+          </div>
+          <div id="next-text" class="next-text">—</div>
+        </div>
       </div>
     </section>
 
@@ -479,7 +544,14 @@
       const timerEl = document.getElementById('remote-timer');
       const liveTextEl = document.getElementById('live-text');
       const nextTextEl = document.getElementById('next-text');
+      const liveThumbWrap = document.getElementById('live-slide-thumb-wrap');
+      const liveThumbImg = document.getElementById('live-slide-img');
+      const nextThumbWrap = document.getElementById('next-slide-thumb-wrap');
+      const nextThumbImg = document.getElementById('next-slide-img');
       const liveFlagEl = document.getElementById('live-state-flag');
+      let lastLiveImgSrc = '';
+      let lastNextImgSrc = '';
+      const preloadedImgs = new Set();
       const btnPrev = document.getElementById('btn-prev');
       const btnNext = document.getElementById('btn-next');
       const btnClearText = document.getElementById('btn-clear-text');
@@ -557,8 +629,52 @@
           liveFlagEl.classList.remove('visible');
         }
 
-        liveTextEl.textContent = currentState.liveText ? currentState.liveText : '(Sin texto en pantalla)';
-        nextTextEl.textContent = currentState.nextText ? currentState.nextText : '(Fin de la presentación)';
+        const liveImg = currentState.liveSlideImage || '';
+        const nextImg = currentState.nextSlideImage || '';
+
+        if (liveImg) {
+          if (lastLiveImgSrc !== liveImg) {
+            liveThumbImg.src = liveImg;
+            lastLiveImgSrc = liveImg;
+          }
+          liveThumbWrap.classList.add('visible');
+          liveThumbWrap.classList.toggle('dimmed', Boolean(currentState.isBlackout || currentState.isTextCleared));
+          if (currentState.liveText) {
+            liveTextEl.style.display = '';
+            liveTextEl.textContent = currentState.liveText;
+          } else {
+            liveTextEl.style.display = 'none';
+          }
+        } else {
+          liveThumbWrap.classList.remove('visible', 'dimmed');
+          if (lastLiveImgSrc) {
+            liveThumbImg.removeAttribute('src');
+            lastLiveImgSrc = '';
+          }
+          liveTextEl.style.display = '';
+          liveTextEl.textContent = currentState.liveText ? currentState.liveText : '(Sin texto en pantalla)';
+        }
+
+        if (nextImg) {
+          if (lastNextImgSrc !== nextImg) {
+            nextThumbImg.src = nextImg;
+            lastNextImgSrc = nextImg;
+            if (!preloadedImgs.has(nextImg)) {
+              preloadedImgs.add(nextImg);
+              const preload = new Image();
+              preload.src = nextImg;
+            }
+          }
+          nextThumbWrap.classList.add('visible');
+          nextTextEl.textContent = currentState.nextText ? currentState.nextText : 'Siguiente diapositiva (PPT / PDF)';
+        } else {
+          nextThumbWrap.classList.remove('visible');
+          if (lastNextImgSrc) {
+            nextThumbImg.removeAttribute('src');
+            lastNextImgSrc = '';
+          }
+          nextTextEl.textContent = currentState.nextText ? currentState.nextText : '(Fin de la presentación)';
+        }
 
         btnClearText.classList.toggle('active-warn', Boolean(currentState.isTextCleared && !currentState.isBlackout));
         btnBlackout.classList.toggle('active-danger', Boolean(currentState.isBlackout));
