@@ -180,6 +180,12 @@
           </button>
         </div>
 
+        <button id="btn-quick-alert" class="btn-icon btn-quick-alert"
+          title="Avisos / Alertas Rápidas sobre la proyección (Kids, Estacionamiento...)">
+          <span id="alert-topbar-dot" class="alert-topbar-dot" aria-hidden="true"></span>
+          <i data-lucide="megaphone"></i>
+        </button>
+
         <button id="btn-quick-remote" class="btn-icon btn-quick-remote"
           title="Control Remoto en Red Local (QR y PIN para celular / tablet)">
           <span id="remote-topbar-dot" class="remote-topbar-dot" aria-hidden="true"></span>
@@ -2734,6 +2740,140 @@
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-cancel-obs-settings" class="btn-modal-cancel">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Avisos / Alertas Rápidas sobre la Proyección -->
+  <div id="modal-quick-alert" class="modal-overlay">
+    <div class="modal-card" style="max-width: 500px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <i data-lucide="megaphone" class="icon-gold" style="width: 18px; height: 18px;"></i>
+          <h3 style="margin: 0; font-size: 0.95rem;">Avisos / Alertas Rápidas</h3>
+        </div>
+        <button id="btn-close-quick-alert" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
+        <!-- Banner de alerta activa (visible solo cuando hay un aviso proyectándose) -->
+        <div id="quick-alert-live-strip" class="quick-alert-live-strip" style="display: none;">
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 0.66rem; font-weight: 800; color: #fbbf24; text-transform: uppercase;">
+              EN PANTALLA • <span id="lbl-quick-alert-countdown">Manual</span>
+            </div>
+            <div id="lbl-quick-alert-active-text" style="font-size: 0.8rem; color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></div>
+          </div>
+          <button type="button" id="btn-clear-alert-inline" class="btn-output btn-remote-danger" style="white-space: nowrap;">
+            <i data-lucide="x-circle"></i>
+            <span>Clear Alert</span>
+          </button>
+        </div>
+
+        <!-- Presets editables -->
+        <div>
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">Presets rápidos</label>
+            <button type="button" id="btn-add-alert-preset" class="btn-output" style="padding: 3px 8px; font-size: 0.7rem;">
+              <i data-lucide="plus"></i>
+              <span>Nuevo preset</span>
+            </button>
+          </div>
+          <div id="quick-alert-presets-list" class="quick-alert-presets-list">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Mensaje del aviso -->
+        <div>
+          <label for="input-quick-alert-text" style="display: block; font-size: 0.74rem; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">
+            Texto del aviso (aparece sin interrumpir video ni letra):
+          </label>
+          <input type="text" id="input-quick-alert-text" autocomplete="off"
+            placeholder="Ej: Auto patente ABC 123 — luces encendidas"
+            style="width: 100%; padding: 9px 11px; border-radius: 7px; border: 1px solid var(--border-light); background: var(--bg-darkest); color: var(--text-main); font-size: 0.84rem;" />
+        </div>
+
+        <!-- Duración -->
+        <div>
+          <label style="display: block; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">Duración:</label>
+          <div id="quick-alert-duration-group" class="quick-alert-duration-group">
+            <button type="button" class="alert-dur-btn" data-dur="15">15s</button>
+            <button type="button" class="alert-dur-btn active" data-dur="20">20s</button>
+            <button type="button" class="alert-dur-btn" data-dur="30">30s</button>
+            <button type="button" class="alert-dur-btn" data-dur="0">Manual</button>
+          </div>
+        </div>
+
+        <!-- Configuración persistente de posición y estilo -->
+        <div class="quick-alert-style-box">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div>
+              <label for="select-alert-position" style="display: block; font-size: 0.7rem; color: var(--text-dim); margin-bottom: 4px;">Posición</label>
+              <select id="select-alert-position" style="width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-darkest); color: var(--text-main); font-size: 0.74rem;">
+                <option value="bottom-right">Inferior Derecha</option>
+                <option value="bottom-left">Inferior Izquierda</option>
+                <option value="top-right">Superior Derecha</option>
+                <option value="top-left">Superior Izquierda</option>
+                <option value="bottom-banner">Banner Inferior</option>
+              </select>
+            </div>
+            <div>
+              <label for="input-alert-font-size" style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-dim); margin-bottom: 4px;">
+                <span>Tamaño fuente</span>
+                <strong id="val-alert-font-size" style="color: var(--accent-cyan);">28px</strong>
+              </label>
+              <input type="range" id="input-alert-font-size" min="18" max="48" step="2" value="28" style="width: 100%;" />
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; margin-top: 8px;">
+            <div>
+              <label for="input-alert-opacity" style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-dim); margin-bottom: 4px;">
+                <span>Opacidad fondo</span>
+                <strong id="val-alert-opacity" style="color: var(--accent-cyan);">92%</strong>
+              </label>
+              <input type="range" id="input-alert-opacity" min="40" max="100" step="2" value="92" style="width: 100%;" />
+            </div>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.72rem; color: var(--text-muted); cursor: pointer;">
+              <input type="checkbox" id="check-alert-videowall" checked />
+              <span>Mostrar en Videowall</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button type="button" id="btn-clear-alert-modal" class="btn-output btn-remote-danger">
+          <i data-lucide="x-circle"></i>
+          <span>Clear Alert</span>
+        </button>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btn-cancel-quick-alert" class="btn-modal-cancel">Cerrar</button>
+          <button type="button" id="btn-send-quick-alert" class="btn-modal-save">
+            <i data-lucide="megaphone"></i>
+            <span>Mostrar Aviso</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paleta de Comandos / Búsqueda Rápida Global (Ctrl + K) -->
+  <div id="modal-command-palette" class="modal-overlay command-palette-overlay">
+    <div class="command-palette-card" role="dialog" aria-modal="true" aria-label="Búsqueda Rápida Global">
+      <div class="command-palette-input-row">
+        <i data-lucide="search" class="icon-cyan" style="width: 18px; height: 18px;"></i>
+        <input type="text" id="input-command-palette" autocomplete="off" spellcheck="false"
+          placeholder="Buscar canción, frase de letra, cita bíblica (ej. jn 3 16), medio o plantilla..." />
+        <kbd class="cmd-kbd">Esc</kbd>
+      </div>
+      <div id="command-palette-results" class="command-palette-results">
+        <!-- Dynamically populated grouped results -->
+      </div>
+      <div class="command-palette-footer">
+        <span><kbd class="cmd-kbd">↑</kbd><kbd class="cmd-kbd">↓</kbd> Navegar</span>
+        <span><kbd class="cmd-kbd">Enter</kbd> Cargar en cabina</span>
+        <span><kbd class="cmd-kbd">Shift + Enter</kbd> Proyectar en vivo</span>
+        <span><kbd class="cmd-kbd">Esc</kbd> Cerrar</span>
       </div>
     </div>
   </div>

@@ -8616,3 +8616,295 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
   background: rgba(239, 68, 68, 0.2);
   color: #fecaca;
 }
+
+/* =========================================================================
+   AVISOS / ALERTAS RÁPIDAS SOBRE LA PROYECCIÓN
+   ========================================================================= */
+.btn-quick-alert {
+  position: relative;
+}
+
+.alert-topbar-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.9);
+  display: none;
+}
+
+.btn-quick-alert.has-active-alert .alert-topbar-dot {
+  display: block;
+}
+
+.btn-quick-alert.has-active-alert {
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde047;
+}
+
+.quick-alert-live-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.quick-alert-presets-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-alert-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quick-alert-preset-chip:hover {
+  border-color: var(--accent-cyan);
+  background: var(--bg-card-hover);
+}
+
+.quick-alert-preset-chip .btn-del-preset {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.quick-alert-preset-chip .btn-del-preset:hover {
+  color: #fca5a5;
+}
+
+.quick-alert-duration-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.alert-dur-btn {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-darkest);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.alert-dur-btn.active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.quick-alert-style-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border-color);
+}
+
+/* =========================================================================
+   BÚSQUEDA RÁPIDA GLOBAL (CTRL + K COMMAND PALETTE)
+   ========================================================================= */
+.command-palette-overlay {
+  align-items: flex-start !important;
+  padding-top: 10vh;
+}
+
+.command-palette-card {
+  width: min(640px, 92vw);
+  max-height: 72vh;
+  background: var(--cw-bg-surface, var(--bg-panel));
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.command-palette-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: rgba(9, 12, 18, 0.55);
+}
+
+.command-palette-input-row input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 0.94rem;
+  font-weight: 500;
+}
+
+.command-palette-input-row input::placeholder {
+  color: var(--text-dim);
+}
+
+.command-palette-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cmd-group-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  padding: 4px 10px 2px 10px;
+}
+
+.cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.cmd-item:hover,
+.cmd-item.selected {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--accent-blue);
+}
+
+.cmd-item-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cmd-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cmd-item-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-item-sub {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cmd-item-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--accent-cyan);
+}
+
+.cmd-empty {
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  padding: 28px 16px;
+}
+
+.command-palette-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border-color);
+  background: rgba(9, 12, 18, 0.55);
+  font-size: 0.7rem;
+  color: var(--text-dim);
+}
+
+.cmd-kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  color: var(--text-muted);
+  margin-right: 3px;
+}
+
+/* Reordenamiento Drag & Drop de canciones en la barra lateral de Projects */
+.deck-item[draggable="true"] {
+  cursor: grab;
+}
+
+.deck-item.is-reordering {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.deck-item.drag-insert-before {
+  box-shadow: inset 0 2px 0 0 var(--accent-cyan);
+}
+
+.deck-item.drag-insert-after {
+  box-shadow: inset 0 -2px 0 0 var(--accent-cyan);
+}

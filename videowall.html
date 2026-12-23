@@ -74,8 +74,10 @@
 
   <script type="module">
     import { BroadcastSync } from './src/js/broadcast.js';
+    import { mountAlertOverlay } from './src/js/alert-overlay.js';
 
     const sync = new BroadcastSync(false);
+    const alertOverlay = mountAlertOverlay(document.body, { scale: 1, isVideowall: true });
     const videoEl = document.getElementById('videowall-video');
     const ambientEl = document.getElementById('videowall-ambient');
     const stageImgEl = document.getElementById('videowall-stage-image');
@@ -170,6 +172,9 @@
 
     sync.onUpdate((state) => {
       if (!state || typeof state !== 'object') return;
+
+      // Capa independiente de Alertas Rápidas (z-index: 90, sin afectar el video de fondo)
+      alertOverlay.update(state.activeAlert || null);
 
       // Garantizar siempre muted en Videowall
       videoEl.muted = true;

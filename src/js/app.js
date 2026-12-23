@@ -21,6 +21,8 @@ import { APP_MODES, normalizeAppMode, getFeatures } from '../config/features.js'
 import { sessionsStore, SESSION_COLOR_PALETTES, getSessionPalette, applySessionColorPalette } from './sessions-store.js';
 import { computeVuLevelFromSamples } from './vu-meter.js';
 import { renderQrSvg } from './qr-svg.js';
+import { mountAlertOverlay } from './alert-overlay.js';
+import { searchCommandPalette } from './command-palette-search.js';
 import pkg from '../../package.json';
 
 // Frecuencia máxima con la que un slider en arrastre actualiza el store y las salidas (el valor final se
@@ -139,6 +141,8 @@ class ProPresenterApp {
     this.initSessionsUI();
     this._sessionsReadyPromise = this.initSessionsState();
     this.initRemoteControl();
+    this.initQuickAlertsUI();
+    this.initCommandPalette();
 
     // Subscribe to state changes and sync displays
     store.subscribe((state, decks) => {
@@ -146,6 +150,7 @@ class ProPresenterApp {
       this.handleResolumeSceneTrigger(state);
       this.scheduleSessionMediaSave();
       this.syncRemoteControlCatalog();
+      this.updateQuickAlertsUI(state);
     });
 
     // El timer corre sin notify() por segundo: el operador solo refresca su etiqueta local
@@ -5822,10 +5827,29 @@ class ProPresenterApp {
 
   initKeyboardShortcuts() {
     window.addEventListener('keydown', (e) => {
+      // Atajo global Ctrl + K (o Cmd + K en macOS): Paleta de Búsqueda Rápida
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || '').toLowerCase() === 'k') {
+        const paletteModal = document.getElementById('modal-command-palette');
+        const otherOpenModal = Array.from(document.querySelectorAll('.modal-overlay.open'))
+          .find((m) => m !== paletteModal);
+        if (otherOpenModal) return; // Bloqueado si hay otro modal abierto
+        e.preventDefault();
+        if (paletteModal && paletteModal.classList.contains('open')) {
+          this.closeCommandPalette();
+        } else {
+          this.openCommandPalette();
+        }
+        return;
+      }
+
       const openModal = document.querySelector('.modal-overlay.open');
       if (openModal) {
         if ((e.code === 'Escape' || e.key === 'Escape') && openModal.getAttribute('data-blocking') !== 'true') {
           e.preventDefault();
+          if (openModal.id === 'modal-command-palette') {
+            this.closeCommandPalette();
+            return;
+          }
           const bulkSearchModal = document.getElementById('modal-bulk-search');
           if (bulkSearchModal && bulkSearchModal.classList.contains('open')) {
             bulkSearchModal.classList.remove('open');
@@ -8248,7 +8272,7 @@ class ProPresenterApp {
               </span>`
             : '';
           return `
-            <div class="deck-item ${deck.id === store.activeDeckId ? 'active' : ''} ${assignedMedia ? 'has-assigned-media' : ''}" data-deck-id="${deck.id}">
+            <div class="deck-item ${deck.id === store.activeDeckId ? 'active' : ''} ${assignedMedia ? 'has-assigned-media' : ''}" ${!hasProjSearch ? 'draggable="true"' : ''} data-deck-id="${deck.id}">
               <span class="deck-item-title" title="${deck.title}">${deck.title}</span>
               <div class="deck-item-actions">
                 ${assignedBadgeHtml}
@@ -8275,6 +8299,63 @@ class ProPresenterApp {
         el.addEventListener('contextmenu', (e) => {
           if (deckObj) this.showContextMenu(e, { type: 'project-item', id: deckObj.id, name: deckObj.title });
         });
+        if (!hasProjSearch) {
+          el.addEventListener('dragstart', (e) => {
+            if (e.target.closest('button')) {
+              e.preventDefault();
+              return;
+            }
+            this._draggingProjectDeckId = id;
+            el.classList.add('is-reordering');
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'move';
+              try {
+                e.dataTransfer.setData('application/x-capyworship-project-deck', id);
+                if (deckObj) {
+                  e.dataTransfer.setData('application/x-capyworship-session-ref', JSON.stringify({
+                    type: deckObj.type === 'song' ? 'song' : 'show',
+                    refId: deckObj.id,
+                    name: deckObj.title
+                  }));
+                  e.dataTransfer.setData('text/plain', deckObj.title);
+                }
+              } catch (_) {}
+            }
+          });
+          el.addEventListener('dragover', (e) => {
+            const isProjectDrag = Boolean(this._draggingProjectDeckId) ||
+              e.dataTransfer?.types?.includes('application/x-capyworship-project-deck');
+            if (!isProjectDrag || this._draggingProjectDeckId === id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            const rect = el.getBoundingClientRect();
+            const insertAfter = (e.clientY - rect.top) > (rect.height / 2);
+            el.classList.toggle('drag-insert-before', !insertAfter);
+            el.classList.toggle('drag-insert-after', insertAfter);
+          });
+          el.addEventListener('dragleave', () => {
+            el.classList.remove('drag-insert-before', 'drag-insert-after');
+          });
+          el.addEventListener('drop', (e) => {
+            const sourceId = this._draggingProjectDeckId || e.dataTransfer?.getData('application/x-capyworship-project-deck');
+            if (!sourceId) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const insertAfter = el.classList.contains('drag-insert-after');
+            el.classList.remove('drag-insert-before', 'drag-insert-after');
+            this._draggingProjectDeckId = null;
+            if (sourceId !== id) {
+              store.reorderProjectDecks(sourceId, id, insertAfter);
+            }
+          });
+          el.addEventListener('dragend', () => {
+            this._draggingProjectDeckId = null;
+            this.deckListEl.querySelectorAll('.deck-item').forEach((item) => {
+              item.classList.remove('is-reordering', 'drag-insert-before', 'drag-insert-after');
+            });
+          });
+        }
         this.bindShowMediaDropTarget(el, id);
       });
 
@@ -10438,6 +10519,451 @@ class ProPresenterApp {
         qrBox.innerHTML = renderQrSvg(primaryUrl, { sizePx: 140, margin: 2 });
       } catch (_) {
         qrBox.textContent = primaryUrl;
+      }
+    }
+  }
+
+  // =========================================================================
+  // AVISOS / ALERTAS RÁPIDAS SOBRE LA PROYECCIÓN (CAPA INDEPENDIENTE)
+  // =========================================================================
+  initQuickAlertsUI() {
+    const monitorScreen = document.getElementById('operator-monitor-screen');
+    this._operatorAlertOverlay = monitorScreen
+      ? mountAlertOverlay(monitorScreen, { scale: 0.34, isVideowall: false })
+      : null;
+
+    this._selectedAlertDuration = Number(store.state.alertConfig?.defaultDuration ?? 20);
+    this._selectedAlertLabel = '';
+
+    const modal = document.getElementById('modal-quick-alert');
+    const textInput = document.getElementById('input-quick-alert-text');
+    const posSelect = document.getElementById('select-alert-position');
+    const fontRange = document.getElementById('input-alert-font-size');
+    const fontVal = document.getElementById('val-alert-font-size');
+    const opacityRange = document.getElementById('input-alert-opacity');
+    const opacityVal = document.getElementById('val-alert-opacity');
+    const checkVideowall = document.getElementById('check-alert-videowall');
+
+    const syncStyleInputs = () => {
+      const cfg = store.state.alertConfig || {};
+      if (posSelect) posSelect.value = cfg.position || 'bottom-right';
+      if (fontRange) fontRange.value = String(cfg.fontSize || 28);
+      if (fontVal) fontVal.textContent = `${cfg.fontSize || 28}px`;
+      const pct = Math.round((cfg.opacity ?? 0.92) * 100);
+      if (opacityRange) opacityRange.value = String(pct);
+      if (opacityVal) opacityVal.textContent = `${pct}%`;
+      if (checkVideowall) checkVideowall.checked = cfg.showOnVideowall !== false;
+      this._selectedAlertDuration = Number(cfg.defaultDuration ?? 20);
+      document.querySelectorAll('.alert-dur-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.getAttribute('data-dur')) === this._selectedAlertDuration);
+      });
+    };
+
+    const closeModal = () => modal?.classList.remove('open');
+
+    document.getElementById('btn-quick-alert')?.addEventListener('click', () => {
+      syncStyleInputs();
+      this.renderQuickAlertPresets();
+      this.updateQuickAlertsUI(store.state);
+      modal?.classList.add('open');
+      this.ensureModalInteractive(modal, textInput);
+    });
+
+    document.getElementById('btn-close-quick-alert')?.addEventListener('click', closeModal);
+    document.getElementById('btn-cancel-quick-alert')?.addEventListener('click', closeModal);
+
+    document.querySelectorAll('.alert-dur-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dur = Number(btn.getAttribute('data-dur')) || 0;
+        this._selectedAlertDuration = dur;
+        document.querySelectorAll('.alert-dur-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        store.updateAlertConfig({ defaultDuration: dur });
+      });
+    });
+
+    posSelect?.addEventListener('change', () => {
+      store.updateAlertConfig({ position: posSelect.value });
+    });
+    fontRange?.addEventListener('input', () => {
+      const v = parseInt(fontRange.value, 10) || 28;
+      if (fontVal) fontVal.textContent = `${v}px`;
+      store.updateAlertConfig({ fontSize: v });
+    });
+    opacityRange?.addEventListener('input', () => {
+      const pct = parseInt(opacityRange.value, 10) || 92;
+      if (opacityVal) opacityVal.textContent = `${pct}%`;
+      store.updateAlertConfig({ opacity: pct / 100 });
+    });
+    checkVideowall?.addEventListener('change', () => {
+      store.updateAlertConfig({ showOnVideowall: checkVideowall.checked });
+    });
+
+    const sendAlert = () => {
+      const text = (textInput?.value || '').trim();
+      if (!text) {
+        this.showToast('Escribe el texto del aviso para mostrar en pantalla.', 'warn');
+        this.ensureModalInteractive(modal, textInput);
+        return;
+      }
+      store.triggerAlert(text, {
+        label: this._selectedAlertLabel || '',
+        durationSec: this._selectedAlertDuration
+      });
+      this._selectedAlertLabel = '';
+      if (textInput) textInput.value = '';
+      this.showToast(
+        this._selectedAlertDuration > 0
+          ? `Aviso proyectado (${this._selectedAlertDuration}s).`
+          : 'Aviso proyectado en modo Manual.',
+        'success'
+      );
+    };
+
+    document.getElementById('btn-send-quick-alert')?.addEventListener('click', sendAlert);
+    textInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendAlert();
+    });
+
+    const handleClearAlert = () => {
+      if (store.clearAlert()) {
+        this.showToast('Aviso retirado de pantalla.', 'info');
+      }
+    };
+    document.getElementById('btn-clear-alert-inline')?.addEventListener('click', handleClearAlert);
+    document.getElementById('btn-clear-alert-modal')?.addEventListener('click', handleClearAlert);
+
+    document.getElementById('btn-add-alert-preset')?.addEventListener('click', () => {
+      const label = prompt('Nombre del nuevo preset (ej. "Guardería", "Cafetería"):');
+      if (!label || !label.trim()) return;
+      const prefix = prompt('Prefijo sugerido al elegir este preset:', `${label.trim()}: `);
+      const next = [...(store.state.alertPresets || []), {
+        id: `preset-${Date.now()}`,
+        label: label.trim(),
+        prefix: prefix !== null ? prefix : `${label.trim()}: `
+      }];
+      store.saveAlertPresets(next);
+      this.renderQuickAlertPresets();
+    });
+
+    // Actualizar cuenta regresiva del aviso activo en cabina cada 500ms
+    setInterval(() => {
+      if (store.state.activeAlert) {
+        this.updateQuickAlertsUI(store.state);
+      }
+    }, 500);
+
+    this.renderQuickAlertPresets();
+    this.updateQuickAlertsUI(store.state);
+  }
+
+  renderQuickAlertPresets() {
+    const listEl = document.getElementById('quick-alert-presets-list');
+    const textInput = document.getElementById('input-quick-alert-text');
+    if (!listEl) return;
+    const presets = Array.isArray(store.state.alertPresets) ? store.state.alertPresets : [];
+    listEl.innerHTML = presets.map((p) => `
+      <span class="quick-alert-preset-chip" data-preset-id="${this.escapeHtml(p.id)}" title="Usar preset ${this.escapeHtml(p.label)}">
+        <span>${this.escapeHtml(p.label)}</span>
+        <button type="button" class="btn-del-preset" data-del-preset-id="${this.escapeHtml(p.id)}" title="Quitar preset">&times;</button>
+      </span>
+    `).join('');
+
+    listEl.querySelectorAll('.quick-alert-preset-chip').forEach((chip) => {
+      chip.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-del-preset')) return;
+        const id = chip.getAttribute('data-preset-id');
+        const preset = presets.find((p) => p.id === id);
+        if (!preset || !textInput) return;
+        this._selectedAlertLabel = preset.label;
+        textInput.value = preset.prefix || '';
+        textInput.focus();
+        textInput.setSelectionRange(textInput.value.length, textInput.value.length);
+      });
+    });
+
+    listEl.querySelectorAll('.btn-del-preset').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-del-preset-id');
+        const remaining = presets.filter((p) => p.id !== id);
+        store.saveAlertPresets(remaining);
+        this.renderQuickAlertPresets();
+      });
+    });
+  }
+
+  updateQuickAlertsUI(state = store.state) {
+    const alertObj = state?.activeAlert || null;
+    if (this._operatorAlertOverlay) {
+      this._operatorAlertOverlay.update(alertObj);
+    }
+
+    const topBtn = document.getElementById('btn-quick-alert');
+    const liveStrip = document.getElementById('quick-alert-live-strip');
+    const activeTextEl = document.getElementById('lbl-quick-alert-active-text');
+    const countdownEl = document.getElementById('lbl-quick-alert-countdown');
+    const clearModalBtn = document.getElementById('btn-clear-alert-modal');
+
+    if (topBtn) {
+      topBtn.classList.toggle('has-active-alert', Boolean(alertObj));
+    }
+    if (clearModalBtn) {
+      clearModalBtn.disabled = !alertObj;
+    }
+    if (liveStrip) {
+      liveStrip.style.display = alertObj ? 'flex' : 'none';
+    }
+    if (alertObj) {
+      if (activeTextEl) activeTextEl.textContent = alertObj.text;
+      if (countdownEl) {
+        if (alertObj.expiresAt) {
+          const rem = Math.max(0, Math.ceil((alertObj.expiresAt - Date.now()) / 1000));
+          countdownEl.textContent = `${rem}s restantes`;
+        } else {
+          countdownEl.textContent = 'Manual';
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // BÚSQUEDA RÁPIDA GLOBAL (CTRL + K / CMD + K)
+  // =========================================================================
+  initCommandPalette() {
+    this._cmdPalettePrevFocus = null;
+    this._cmdPaletteFlatItems = [];
+    this._cmdPaletteSelectedIdx = 0;
+
+    const modal = document.getElementById('modal-command-palette');
+    const input = document.getElementById('input-command-palette');
+    if (!modal || !input) return;
+
+    const debouncedSearch = debounce((val) => {
+      this.renderCommandPaletteResults(val);
+    }, 70);
+
+    input.addEventListener('input', () => {
+      debouncedSearch(input.value);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeCommandPalette();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (this._cmdPaletteFlatItems.length > 0) {
+          this._cmdPaletteSelectedIdx = (this._cmdPaletteSelectedIdx + 1) % this._cmdPaletteFlatItems.length;
+          this.highlightCommandPaletteSelection();
+        }
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (this._cmdPaletteFlatItems.length > 0) {
+          this._cmdPaletteSelectedIdx = (this._cmdPaletteSelectedIdx - 1 + this._cmdPaletteFlatItems.length) % this._cmdPaletteFlatItems.length;
+          this.highlightCommandPaletteSelection();
+        }
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const item = this._cmdPaletteFlatItems[this._cmdPaletteSelectedIdx];
+        if (item) {
+          this.executeCommandPaletteItem(item, { projectLive: e.shiftKey });
+        }
+      }
+    });
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        this.closeCommandPalette();
+      }
+    });
+  }
+
+  openCommandPalette() {
+    const modal = document.getElementById('modal-command-palette');
+    const input = document.getElementById('input-command-palette');
+    if (!modal || !input) return;
+
+    this._cmdPalettePrevFocus = document.activeElement;
+    input.value = '';
+    this._cmdPaletteSelectedIdx = 0;
+    modal.classList.add('open');
+    this.renderCommandPaletteResults('');
+    this.ensureModalInteractive(modal, input);
+  }
+
+  closeCommandPalette() {
+    const modal = document.getElementById('modal-command-palette');
+    if (modal) modal.classList.remove('open');
+    const prev = this._cmdPalettePrevFocus;
+    this._cmdPalettePrevFocus = null;
+    if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+      setTimeout(() => {
+        try { prev.focus(); } catch (_) {}
+      }, 10);
+    }
+  }
+
+  renderCommandPaletteResults(rawQuery) {
+    const container = document.getElementById('command-palette-results');
+    if (!container) return;
+
+    const groups = searchCommandPalette(rawQuery, {
+      decks: store.decks || [],
+      projectDeckIds: store.projectDeckIds || [],
+      mediaLibrary: store.state.mediaLibrary || [],
+      sessionLocalFiles: sessionsStore.getLocalFiles() || [],
+      templates: store.templates || [],
+      scriptureTemplates: store.scriptureTemplates || [],
+      bibleBooks: BIBLE_BOOKS,
+      activeBibleVersion: this.selectedBibleVersion || 'RVR1960',
+      getChapterVerses
+    });
+
+    const flat = [];
+    if (groups.length === 0) {
+      this._cmdPaletteFlatItems = [];
+      this._cmdPaletteSelectedIdx = 0;
+      container.innerHTML = `<div class="cmd-empty">Sin resultados para "${this.escapeHtml(rawQuery)}".</div>`;
+      return;
+    }
+
+    const iconByCat = {
+      bible: 'book-open',
+      song: 'music',
+      media: 'film',
+      template: 'palette'
+    };
+
+    let html = '';
+    for (const group of groups) {
+      html += `<div class="cmd-group-title">${this.escapeHtml(group.label)}</div>`;
+      for (const item of group.items) {
+        const idx = flat.length;
+        flat.push(item);
+        const iconName = iconByCat[item.category] || 'search';
+        html += `
+          <button type="button" class="cmd-item ${idx === 0 ? 'selected' : ''}" data-cmd-idx="${idx}">
+            <div class="cmd-item-main">
+              ${iconSvg(iconName, { size: 15, className: 'lucide-icon icon-cyan' })}
+              <div class="cmd-item-text">
+                <span class="cmd-item-title">${this.escapeHtml(item.title)}</span>
+                ${item.subtitle ? `<span class="cmd-item-sub">${this.escapeHtml(item.subtitle)}</span>` : ''}
+              </div>
+            </div>
+            <div class="cmd-item-right">
+              <span class="cmd-item-badge">${this.escapeHtml(item.badge || '')}</span>
+            </div>
+          </button>
+        `;
+      }
+    }
+
+    this._cmdPaletteFlatItems = flat;
+    this._cmdPaletteSelectedIdx = 0;
+    container.innerHTML = html;
+
+    container.querySelectorAll('.cmd-item').forEach((btn) => {
+      const idx = Number(btn.getAttribute('data-cmd-idx'));
+      btn.addEventListener('mouseenter', () => {
+        this._cmdPaletteSelectedIdx = idx;
+        this.highlightCommandPaletteSelection(false);
+      });
+      btn.addEventListener('click', (e) => {
+        const item = this._cmdPaletteFlatItems[idx];
+        if (item) {
+          this.executeCommandPaletteItem(item, { projectLive: e.shiftKey });
+        }
+      });
+    });
+  }
+
+  highlightCommandPaletteSelection(scroll = true) {
+    const container = document.getElementById('command-palette-results');
+    if (!container) return;
+    container.querySelectorAll('.cmd-item').forEach((el) => {
+      const isSelected = Number(el.getAttribute('data-cmd-idx')) === this._cmdPaletteSelectedIdx;
+      el.classList.toggle('selected', isSelected);
+      if (isSelected && scroll) {
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  executeCommandPaletteItem(item, { projectLive = false } = {}) {
+    if (!item) return;
+    this.closeCommandPalette();
+
+    if (item.category === 'bible' && item.citation) {
+      const { book, chapter, verseStart, verseEnd, refLabel } = item.citation;
+      const version = this.selectedBibleVersion || 'RVR1960';
+      this.selectedBibleBook = book.id;
+      this.selectedBibleChapter = chapter;
+      this.selectedBibleVerse = verseStart;
+      const verses = getChapterVerses(version, book.id, chapter) || [];
+      const slice = verses.slice(verseStart - 1, verseEnd);
+      const vText = slice.length > 0
+        ? slice.map((v, idx) => (slice.length > 1 ? `${verseStart + idx}. ${v}` : v)).join('\n')
+        : (item.verseText || '');
+      this.activeVerseData = {
+        bookId: book.id,
+        bookName: book.name,
+        chapter,
+        verse: verseStart,
+        vText,
+        fullTitle: `${refLabel} (${version})`
+      };
+      document.querySelector('.res-tab[data-res="scripture"]')?.click();
+      this.renderScripture3ColView?.();
+      if (projectLive && vText) {
+        this.projectActiveVerse();
+        this.showToast(`Versículo proyectado: ${refLabel}`, 'success');
+      } else {
+        this.showToast(`Cita cargada en Escrituras: ${refLabel}`, 'info');
+      }
+      return;
+    }
+
+    if (item.category === 'song' && item.deckId) {
+      store.setActiveDeck(item.deckId);
+      if (projectLive) {
+        store.setLiveSlide(0, 0);
+        this.showToast(`Proyectando "${item.title}"`, 'success');
+      } else {
+        this.showToast(`"${item.title}" cargado en cabina`, 'info');
+      }
+      return;
+    }
+
+    if (item.category === 'media' && item.media) {
+      if (projectLive) {
+        store.setActiveVideo(item.media.url, item.media.name, item.media.type || '');
+        this.showToast(`Proyectando fondo "${item.media.name}"`, 'success');
+      } else {
+        this.selectedMediaFolder = item.media.isLocal ? 'session-local' : (item.media.folder || 'General');
+        document.querySelector('.res-tab[data-res="media"]')?.click();
+        this.renderMediaDock(store.state);
+        this.showToast(`Medio ubicado en "${item.media.folder}"`, 'info');
+      }
+      return;
+    }
+
+    if (item.category === 'template' && item.templateId) {
+      this.templateScope = item.isScripture ? 'scripture' : 'songs';
+      if (projectLive) {
+        if (item.isScripture) store.setActiveScriptureTemplate(item.templateId);
+        else store.setActiveTemplate(item.templateId);
+        this.showToast(`Plantilla "${item.title}" aplicada en vivo`, 'success');
+      } else {
+        document.querySelector('.res-tab[data-res="templates"]')?.click();
+        if (item.isScripture) store.setActiveScriptureTemplate(item.templateId);
+        else store.setActiveTemplate(item.templateId);
+        this.showToast(`Plantilla "${item.title}" seleccionada`, 'info');
       }
     }
   }

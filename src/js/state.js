@@ -425,6 +425,27 @@ function stripQueueThumbnails(queue) {
   });
 }
 
+const DEFAULT_ALERT_CONFIG = {
+  position: 'bottom-right',
+  opacity: 0.92,
+  fontSize: 28,
+  defaultDuration: 20,
+  showOnVideowall: true
+};
+
+const DEFAULT_ALERT_PRESETS = [
+  { id: 'preset-kids', label: 'Kids', prefix: 'Kids: ' },
+  { id: 'preset-parking', label: 'Estacionamiento', prefix: 'Estacionamiento: ' }
+];
+
+const VALID_ALERT_POSITIONS = new Set([
+  'bottom-right',
+  'bottom-left',
+  'top-right',
+  'top-left',
+  'bottom-banner'
+]);
+
 export class Store {
   constructor() {
     // Persistent Decks & Project Items
@@ -454,6 +475,22 @@ export class Store {
     const savedMediaQueue = getStorageItem("propresenter_media_queue");
     const savedStageMainLib = getStorageItem("propresenter_stage_main_library");
     const savedStageSecLib = getStorageItem("propresenter_stage_secondary_library");
+    const savedAlertConfig = getStorageItem("propresenter_alert_config");
+    const savedAlertPresets = getStorageItem("propresenter_alert_presets");
+    let parsedAlertConfig = DEFAULT_ALERT_CONFIG;
+    try {
+      if (savedAlertConfig) {
+        parsedAlertConfig = { ...DEFAULT_ALERT_CONFIG, ...JSON.parse(savedAlertConfig) };
+      }
+    } catch (_) {}
+    let parsedAlertPresets = DEFAULT_ALERT_PRESETS.map((p) => ({ ...p }));
+    try {
+      if (savedAlertPresets) {
+        const arr = JSON.parse(savedAlertPresets);
+        if (Array.isArray(arr) && arr.length > 0) parsedAlertPresets = arr;
+      }
+    } catch (_) {}
+    this._alertTimeout = null;
 
     this.state = {
       // Proyección Live (Sin fondo preseleccionado al abrir: solo se asigna cuando el operador lo selecciona)
@@ -510,6 +547,11 @@ export class Store {
       lowerThirdText: "",
       lowerThirdSubtext: "",
       isLowerThirdActive: false,
+
+      // Quick Alerts / Avisos Rápidos (capa superior independiente de texto y media)
+      activeAlert: null,
+      alertConfig: parsedAlertConfig,
+      alertPresets: parsedAlertPresets,
 
       // Transitions Settings (cut | fade)
       textTransition: getStorageItem("propresenter_text_trans") || "fade",
@@ -626,6 +668,7 @@ export class Store {
       physicalMediaFolders,
       stageMainLibrary,
       stageSecondaryLibrary,
+      alertPresets,
       ...projectionState
     } = this.state;
     // Defensa: aunque una entrada traiga miniatura (p. ej. agregada por código externo), no viaja a las salidas
@@ -698,7 +741,9 @@ export class Store {
       ["propresenter_media_audio_volume", () => String(this.state.mediaAudioVolume)],
       ["propresenter_force_transparent_bg", () => String(!!this.state.forceTransparentBackground)],
       ["freepresenter_videowall_image_mode", () => this.state.videowallImageMode || "sticky"],
-      ["propresenter_stage_main_loop", () => String(!!this.state.stageMainLoop)]
+      ["propresenter_stage_main_loop", () => String(!!this.state.stageMainLoop)],
+      ["propresenter_alert_config", () => JSON.stringify(this.state.alertConfig || DEFAULT_ALERT_CONFIG)],
+      ["propresenter_alert_presets", () => JSON.stringify(this.state.alertPresets || DEFAULT_ALERT_PRESETS)]
     ];
 
     for (const [key, getValue] of entries) {
@@ -1295,6 +1340,11 @@ export class Store {
   // Master Clear Functions
   clearAll() {
     this.deactivateStageMedia(false);
+    if (this._alertTimeout) {
+      clearTimeout(this._alertTimeout);
+      this._alertTimeout = null;
+    }
+    this.state.activeAlert = null;
     this.state.isTextCleared = true;
     this.state.isMediaCleared = true;
     this.state.isOverlayCleared = true;
@@ -1305,6 +1355,109 @@ export class Store {
     this.state.isLowerThirdActive = false;
     this.state.isMediaPaused = false;
     this.notify();
+  }
+
+  // Quick Alerts / Avisos Rápidos (no afectados por clearText ni cambios de slide; solo clearAlert o clearAll/Blackout)
+  triggerAlert(rawText, options = {}) {
+    const text = typeof rawText === 'string' ? rawText.trim() : '';
+    if (!text) return null;
+
+    if (this._alertTimeout) {
+      clearTimeout(this._alertTimeout);
+      this._alertTimeout = null;
+    }
+
+    const cfg = this.state.alertConfig || DEFAULT_ALERT_CONFIG;
+    const rawDuration = options.durationSec !== undefined ? Number(options.durationSec) : Number(cfg.defaultDuration);
+    const durationSec = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.min(300, Math.round(rawDuration)) : 0;
+    const position = VALID_ALERT_POSITIONS.has(options.position) ? options.position : (VALID_ALERT_POSITIONS.has(cfg.position) ? cfg.position : 'bottom-right');
+    const opacityVal = options.opacity !== undefined ? Number(options.opacity) : Number(cfg.opacity);
+    const opacity = Number.isFinite(opacityVal) ? Math.max(0.4, Math.min(1, opacityVal)) : 0.92;
+    const fontSizeVal = options.fontSize !== undefined ? Number(options.fontSize) : Number(cfg.fontSize);
+    const fontSize = Number.isFinite(fontSizeVal) ? Math.max(16, Math.min(54, Math.round(fontSizeVal))) : 28;
+    const showOnVideowall = options.showOnVideowall !== undefined ? Boolean(options.showOnVideowall) : cfg.showOnVideowall !== false;
+
+    const now = Date.now();
+    const alertId = `alert_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const alertObj = {
+      id: alertId,
+      text,
+      label: typeof options.label === 'string' ? options.label.trim() : '',
+      durationSec,
+      createdAt: now,
+      expiresAt: durationSec > 0 ? now + durationSec * 1000 : null,
+      position,
+      opacity,
+      fontSize,
+      showOnVideowall
+    };
+
+    this.state.activeAlert = alertObj;
+    if (durationSec > 0) {
+      this._alertTimeout = setTimeout(() => {
+        this._alertTimeout = null;
+        if (this.state.activeAlert && this.state.activeAlert.id === alertId) {
+          this.clearAlert();
+        }
+      }, durationSec * 1000);
+    }
+
+    this.notifyLive();
+    return alertObj;
+  }
+
+  clearAlert() {
+    if (this._alertTimeout) {
+      clearTimeout(this._alertTimeout);
+      this._alertTimeout = null;
+    }
+    if (this.state.activeAlert === null) return false;
+    this.state.activeAlert = null;
+    this.notifyLive();
+    return true;
+  }
+
+  updateAlertConfig(partial = {}) {
+    const prev = this.state.alertConfig || DEFAULT_ALERT_CONFIG;
+    const next = {
+      position: VALID_ALERT_POSITIONS.has(partial.position) ? partial.position : prev.position,
+      opacity: partial.opacity !== undefined && Number.isFinite(Number(partial.opacity))
+        ? Math.max(0.4, Math.min(1, Number(partial.opacity)))
+        : prev.opacity,
+      fontSize: partial.fontSize !== undefined && Number.isFinite(Number(partial.fontSize))
+        ? Math.max(16, Math.min(54, Math.round(Number(partial.fontSize))))
+        : prev.fontSize,
+      defaultDuration: partial.defaultDuration !== undefined && Number.isFinite(Number(partial.defaultDuration))
+        ? Math.max(0, Math.min(300, Math.round(Number(partial.defaultDuration))))
+        : prev.defaultDuration,
+      showOnVideowall: partial.showOnVideowall !== undefined ? Boolean(partial.showOnVideowall) : prev.showOnVideowall
+    };
+    this.state.alertConfig = next;
+    if (this.state.activeAlert) {
+      this.state.activeAlert = {
+        ...this.state.activeAlert,
+        position: next.position,
+        opacity: next.opacity,
+        fontSize: next.fontSize,
+        showOnVideowall: next.showOnVideowall
+      };
+    }
+    this.notify();
+    return next;
+  }
+
+  saveAlertPresets(presets) {
+    if (!Array.isArray(presets)) return this.state.alertPresets;
+    const cleaned = presets
+      .filter((p) => p && typeof p.label === 'string' && p.label.trim())
+      .map((p, idx) => ({
+        id: typeof p.id === 'string' && p.id.trim() ? p.id.trim() : `preset-${Date.now()}-${idx}`,
+        label: p.label.trim(),
+        prefix: typeof p.prefix === 'string' ? p.prefix : `${p.label.trim()}: `
+      }));
+    this.state.alertPresets = cleaned.length > 0 ? cleaned : DEFAULT_ALERT_PRESETS.map((p) => ({ ...p }));
+    this.notify();
+    return this.state.alertPresets;
   }
 
   clearText() {
@@ -1382,6 +1535,25 @@ export class Store {
       setStorageItem("propresenter_project_deck_ids", JSON.stringify(this.projectDeckIds));
       this.notify();
     }
+  }
+
+  reorderProjectDecks(sourceDeckId, targetDeckId, insertAfter = false) {
+    if (!sourceDeckId || !targetDeckId || sourceDeckId === targetDeckId) return false;
+    const fromIdx = this.projectDeckIds.indexOf(sourceDeckId);
+    const targetIdx = this.projectDeckIds.indexOf(targetDeckId);
+    if (fromIdx === -1 || targetIdx === -1) return false;
+
+    const next = this.projectDeckIds.slice();
+    const [moved] = next.splice(fromIdx, 1);
+    let newTargetIdx = next.indexOf(targetDeckId);
+    if (newTargetIdx === -1) return false;
+    if (insertAfter) newTargetIdx += 1;
+    next.splice(newTargetIdx, 0, moved);
+
+    this.projectDeckIds = next;
+    setStorageItem("propresenter_project_deck_ids", JSON.stringify(this.projectDeckIds));
+    this.notify();
+    return true;
   }
 
   updateDeckCategory(deckId, category) {

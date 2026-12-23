@@ -171,8 +171,10 @@
 
   <script type="module">
     import { BroadcastSync } from './src/js/broadcast.js';
+    import { mountAlertOverlay } from './src/js/alert-overlay.js';
 
     const sync = new BroadcastSync(false);
+    const alertOverlay = mountAlertOverlay(document.body, { scale: 1, isVideowall: false });
     const isRemoteBrowser = typeof window !== 'undefined' && !window.electronAPI;
     let hasUserGestureForAudio = !isRemoteBrowser;
     let autoplayMutedFallback = isRemoteBrowser;
@@ -764,6 +766,9 @@
       } else {
         ltBanner.classList.remove('active');
       }
+
+      // 4. Quick Alert Overlay Layer (capa independiente z-index: 90, sin re-render de video)
+      alertOverlay.update(state.activeAlert || null);
     });
 
     // Unmute on first user gesture if restricted by browser autoplay policy

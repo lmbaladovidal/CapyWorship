@@ -4,6 +4,30 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.8.0 (Avisos / Alertas Rápidas, Búsqueda Global `Ctrl+K` y Reordenamiento Drag & Drop en Projects) — *23 de Diciembre, 2026*
+
+Esta actualización menor (**v3.8.0**) incorpora tres herramientas clave para agilidad en cabina en vivo: **Avisos / Alertas Rápidas** sobre la proyección sin interrumpir el video ni las letras, **Búsqueda Rápida Global (`Ctrl+K`)** con parser de citas bíblicas y búsqueda por frase de letra, y **reordenamiento Drag & Drop** de canciones en la barra lateral de **Projects**.
+
+### 🚀 Novedades Incluidas
+
+#### 📣 Avisos / Alertas Rápidas sobre la Proyección (`src/js/alert-overlay.js`, `src/js/state.js`, `audience.html`, `videowall.html`)
+- **Capa Independiente (`z-index: 90`):** Renderiza avisos discretos (`activeAlert`) con animación `fade + slide` sobre **Audiencia**, **Videowall** (configurable) y el monitor del operador sin provocar re-render del video de fondo.
+- **Panel Rápido en Cabina (`#btn-quick-alert` / `#modal-quick-alert`):** Presets editables (**Kids**, **Estacionamiento** + personalizados), selector de duración (`15s`, `20s`, `30s`, `Manual`), posición persistente (4 esquinas o banner inferior), opacidad, tamaño de fuente, cuenta regresiva en vivo y botón **Clear Alert**.
+- **Comportamiento Seguro en Vivo:** `Clear Text` y los cambios de diapositiva no ocultan la alerta activa; solo **Blackout**, **Clear Alert** o el vencimiento del timer la retiran. Disparar una segunda alerta reemplaza limpiamente el temporizador anterior.
+
+#### ⌨️ Búsqueda Rápida Global (`Ctrl + K` / `Cmd + K`) (`src/js/command-palette-search.js`, `index.html`, `src/js/app.js`)
+- **Búsqueda Unificada Agrupada:** Busca en tiempo real (debounce de 70 ms) sobre **Biblia**, **Canciones y Shows** (título y frases internas de letra sin tildes/ñ), **Medios de la Sesión** (biblioteca + `local_media/`) y **Plantillas**.
+- **Parser Dedicado de Citas Bíblicas:** Resuelve abreviaturas y rangos como `jn 3 16`, `juan 3:16` o `1 cor 13:4-7` directamente contra la Biblia local.
+- **Navegación 100% Teclado:** `↑`/`↓` para moverse, `Enter` para cargar en cabina (preview), `Shift + Enter` para proyectar en vivo y `Esc` para cerrar restaurando el foco previo.
+
+#### 🔀 Reordenamiento Drag & Drop en Projects (`src/js/state.js`, `src/js/app.js`, `src/css/style.css`)
+- Arrastrar y soltar cualquier canción o show en la barra lateral de **Projects** reordena `projectDeckIds` con guía visual superior/inferior, persistiendo el orden en disco y sincronizándolo con el Control Remoto sin interferir con el drag & drop de fondos multimedia.
+
+### 🧪 Verificación
+- Suite ampliada a **135 pruebas automatizadas** (nuevos **Grupos 39 y 40**: `ALERT-01`, `ALERT-02`, `CMDPAL-01`, `CMDPAL-02`, `CMDPAL-03` y `PROJ-REORDER-01`), `eslint` limpio y empaquetado de producción con Electron verificado.
+
+---
+
 ## 🛠️ Versión 3.7.1 (Reglas Automáticas de Firewall en Instalador NSIS para LAN y Control Remoto) — *23 de Diciembre, 2026*
 
 Esta actualización de parche (**v3.7.1**) configura automáticamente las reglas entrantes del **Firewall de Windows** durante la instalación para que el **Control Remoto (`capyworship.local:3456/remote`)** y la **Audiencia en Red Local** funcionen de inmediato desde celulares y tablets incluso en redes configuradas como Públicas.

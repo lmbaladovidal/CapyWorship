@@ -4288,6 +4288,186 @@ test('REMOTE-03: Generador QR SVG offline y contratos IPC/UI de Control Remoto',
 });
 
 // ----------------------------------------------------
+// SUITE 39: Avisos / Alertas Rápidas sobre la Proyección
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 39: Avisos / Alertas Rápidas sobre la Proyección');
+
+test('ALERT-01: Ciclo de vida activeAlert, reemplazo seguro, inmunidad a clearText/slides y cierre en Blackout/clearAlert', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+
+  const a1 = s.triggerAlert('Familia Pérez, acercarse a Kids', { label: 'Kids', durationSec: 20 });
+  if (!a1 || s.state.activeAlert?.id !== a1.id) throw new Error('triggerAlert no activó activeAlert');
+  if (!s.getProjectionPayload().activeAlert || s.getProjectionPayload().activeAlert.text !== 'Familia Pérez, acercarse a Kids') {
+    throw new Error('activeAlert no viaja en getProjectionPayload()');
+  }
+
+  // Clear Text y cambios de slide NO deben borrar la alerta activa
+  s.setLiveSlide(0, 0);
+  s.nextSlide();
+  s.clearText();
+  if (!s.state.activeAlert || s.state.activeAlert.id !== a1.id) {
+    throw new Error('clearText o cambio de slide borró activeAlert indebidamente');
+  }
+
+  // Disparar una segunda alerta reemplaza la anterior limpiando el timeout previo
+  const a2 = s.triggerAlert('Auto patente ABC 123', { label: 'Estacionamiento', durationSec: 0 });
+  if (!a2 || s.state.activeAlert?.id !== a2.id || s.state.activeAlert.expiresAt !== null) {
+    throw new Error('Segunda alerta no reemplazó correctamente en modo Manual');
+  }
+
+  // clearAlert la oculta
+  s.clearAlert();
+  if (s.state.activeAlert !== null) throw new Error('clearAlert no limpió activeAlert');
+
+  // Blackout (clearAll) también debe ocultar la alerta activa
+  s.triggerAlert('Aviso prueba blackout', { durationSec: 0 });
+  s.clearAll();
+  if (s.state.activeAlert !== null) throw new Error('clearAll (Blackout) debió ocultar activeAlert');
+});
+
+test('ALERT-02: Persistencia de posición/estilo/presets y montaje de AlertOverlay en salidas', () => {
+  globalThis.localStorage.clear();
+  const s1 = new Store();
+  s1.updateAlertConfig({ position: 'bottom-banner', opacity: 0.8, fontSize: 34, defaultDuration: 30, showOnVideowall: false });
+  s1.saveAlertPresets([{ id: 'p-1', label: 'Guardería', prefix: 'Guardería: ' }]);
+
+  const s2 = new Store();
+  if (s2.state.alertConfig.position !== 'bottom-banner' || s2.state.alertConfig.fontSize !== 34 || s2.state.alertConfig.showOnVideowall !== false) {
+    throw new Error(`alertConfig no persistió correctamente: ${JSON.stringify(s2.state.alertConfig)}`);
+  }
+  if (!s2.state.alertPresets.some((p) => p.label === 'Guardería')) {
+    throw new Error('alertPresets no persistió correctamente');
+  }
+
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const audSrc = fs.readFileSync(path.join(rootDir, 'audience.html'), 'utf8');
+  const vwSrc = fs.readFileSync(path.join(rootDir, 'videowall.html'), 'utf8');
+  const idxSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  if (!audSrc.includes('mountAlertOverlay') || !vwSrc.includes('mountAlertOverlay')) {
+    throw new Error('audience.html y videowall.html deben montar AlertOverlay');
+  }
+  if (!idxSrc.includes('id="btn-quick-alert"') || !idxSrc.includes('id="modal-quick-alert"')) {
+    throw new Error('index.html debe incluir el botón y modal de Avisos Rápidos');
+  }
+});
+
+// ----------------------------------------------------
+// SUITE 40: Búsqueda Rápida Global (Ctrl + K)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 40: Búsqueda Rápida Global (Ctrl + K)');
+
+const { normalizeCommandText, parseBibleCitation, searchCommandPalette } = await import('../src/js/command-palette-search.js');
+const { BIBLE_BOOKS, getChapterVerses } = await import('../src/js/bible-data.js');
+
+test('CMDPAL-01: Parser de citas bíblicas soporta abreviaturas, espacios y rangos (jn 3 16, juan 3:16, 1 cor 13:4-7)', () => {
+  const c1 = parseBibleCitation('jn 3 16', BIBLE_BOOKS);
+  if (!c1 || c1.book.id !== 'JHN' || c1.chapter !== 3 || c1.verseStart !== 16 || c1.verseEnd !== 16) {
+    throw new Error(`"jn 3 16" falló: ${JSON.stringify(c1)}`);
+  }
+  const c2 = parseBibleCitation('juan 3:16', BIBLE_BOOKS);
+  if (!c2 || c2.book.id !== 'JHN' || c2.refLabel !== 'Juan 3:16') {
+    throw new Error(`"juan 3:16" falló: ${JSON.stringify(c2)}`);
+  }
+  const c3 = parseBibleCitation('1 cor 13:4-7', BIBLE_BOOKS);
+  if (!c3 || c3.book.id !== '1CO' || c3.chapter !== 13 || c3.verseStart !== 4 || c3.verseEnd !== 7) {
+    throw new Error(`"1 cor 13:4-7" falló: ${JSON.stringify(c3)}`);
+  }
+});
+
+test('CMDPAL-02: Búsqueda por frase de letra sin tildes/ñ, medios de sesión, plantillas y performance (+1000 canciones)', () => {
+  if (normalizeCommandText('¡Señor, cuán grande!') !== 'senor cuan grande') {
+    throw new Error('normalizeCommandText no normalizó español/puntuación correctamente');
+  }
+
+  // Construir librería de 1050 canciones para verificar velocidad
+  const largeDecks = [...DEFAULT_DECKS];
+  for (let i = 0; i < 1050; i++) {
+    largeDecks.push({
+      id: `perf-song-${i}`,
+      title: `Canción de Prueba ${i}`,
+      category: 'Alabanza',
+      groups: [{ name: 'Coro', slides: [{ text: `Letra genérica número ${i} para prueba de velocidad` }] }]
+    });
+  }
+
+  const t0 = Date.now();
+  const lyricGroups = searchCommandPalette('corazon entona', {
+    decks: largeDecks,
+    mediaLibrary: [{ id: 'm1', name: 'Fondo Corazon.mp4', url: 'file:///c.mp4', folder: 'Rápidos', type: 'video/mp4' }],
+    templates: DEFAULT_TEMPLATES,
+    bibleBooks: BIBLE_BOOKS,
+    getChapterVerses
+  });
+  const elapsed = Date.now() - t0;
+
+  const songGroup = lyricGroups.find((g) => g.id === 'song');
+  if (!songGroup || !songGroup.items.some((i) => i.deckId === 'song-1')) {
+    throw new Error('No encontró "Cuan Grande Es Él" buscando por la frase interna "corazon entona"');
+  }
+  if (elapsed > 250) {
+    throw new Error(`Búsqueda sobre 1050 canciones demasiado lenta: ${elapsed}ms`);
+  }
+
+  // Búsqueda de medio de sesión y plantilla
+  const mediaSearch = searchCommandPalette('fondo corazon', {
+    decks: DEFAULT_DECKS,
+    mediaLibrary: [{ id: 'm1', name: 'Fondo Corazón.mp4', url: 'file:///c.mp4', folder: 'Rápidos', type: 'video/mp4' }],
+    templates: DEFAULT_TEMPLATES,
+    bibleBooks: BIBLE_BOOKS,
+    getChapterVerses
+  });
+  const mediaGroup = mediaSearch.find((g) => g.id === 'media');
+  if (!mediaGroup || !mediaGroup.items.some((i) => i.media?.id === 'm1')) {
+    throw new Error('No encontró el medio de la sesión "Fondo Corazón.mp4"');
+  }
+
+  // Búsqueda bíblica directa en paleta
+  const bibleGroups = searchCommandPalette('jn 3 16', {
+    decks: DEFAULT_DECKS,
+    bibleBooks: BIBLE_BOOKS,
+    getChapterVerses
+  });
+  const bibleGroup = bibleGroups.find((g) => g.id === 'bible');
+  if (!bibleGroup || bibleGroup.items[0]?.title !== 'Juan 3:16') {
+    throw new Error('La paleta no devolvió el grupo Biblia para "jn 3 16"');
+  }
+});
+
+test('CMDPAL-03: UI modal #modal-command-palette y atajo Ctrl+K en index.html y app.js', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(rootDir, 'src', 'js', 'app.js'), 'utf8');
+  if (!htmlSrc.includes('id="modal-command-palette"') || !htmlSrc.includes('id="input-command-palette"')) {
+    throw new Error('Falta #modal-command-palette o #input-command-palette en index.html');
+  }
+  if (!appSrc.includes('openCommandPalette') || !appSrc.includes('closeCommandPalette')) {
+    throw new Error('Faltan handlers de Command Palette en src/js/app.js');
+  }
+});
+
+test('PROJ-REORDER-01: Reordenar canciones en Projects con reorderProjectDecks persiste el nuevo orden', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const initialOrder = s.projectDeckIds.slice();
+  if (initialOrder.length < 3) throw new Error('Se esperaban al menos 3 decks en el proyecto');
+
+  const [first, second, third] = initialOrder;
+  // Mover la primera canción después de la tercera
+  const ok1 = s.reorderProjectDecks(first, third, true);
+  if (!ok1) throw new Error('reorderProjectDecks devolvió false');
+  if (s.projectDeckIds[0] !== second || s.projectDeckIds[1] !== third || s.projectDeckIds[2] !== first) {
+    throw new Error(`Orden inesperado tras mover al final: ${JSON.stringify(s.projectDeckIds)}`);
+  }
+
+  // Verificar persistencia al recargar Store
+  const sReload = new Store();
+  if (sReload.projectDeckIds[0] !== second || sReload.projectDeckIds[2] !== first) {
+    throw new Error('El nuevo orden de Projects no persistió en localStorage');
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');
