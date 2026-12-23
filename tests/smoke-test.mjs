@@ -4045,6 +4045,245 @@ test('LAYOUT-01: Grid principal bloquea desborde horizontal al maximizar y posee
 });
 
 // ----------------------------------------------------
+// SUITE 38: Control Remoto en Red Local (/remote + PIN + WebSocket + QR)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 38: Control Remoto en Red Local (/remote)');
+
+const net = require('node:net');
+const cryptoNode = require('node:crypto');
+const { buildQrMatrix, renderQrSvg } = await import('../src/js/qr-svg.js');
+
+await asyncTest('REMOTE-01: GET /remote, auth por PIN en POST /api/remote/auth y rate-limiting (5 intentos/min)', async () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const srv = new LocalAudienceServer({
+    host: '127.0.0.1',
+    port: 0,
+    rootDir,
+    enableMdns: false,
+    remotePin: '4829'
+  });
+  const started = await srv.start();
+  if (!started.listening) throw new Error('No se pudo levantar LocalAudienceServer');
+
+  try {
+    const port = started.port;
+
+    // 1. GET /remote devuelve remote.html
+    const htmlRes = await fetch(`http://127.0.0.1:${port}/remote`);
+    if (htmlRes.status !== 200) throw new Error(`GET /remote esperado 200, obtenido ${htmlRes.status}`);
+    const htmlBody = await htmlRes.text();
+    if (!htmlBody.includes('CapyWorship Remote')) throw new Error('GET /remote no sirvió remote.html');
+
+    // 2. 5 intentos fallidos -> el 6to devuelve 429 Too Many Requests
+    for (let i = 0; i < 5; i++) {
+      const bad = await fetch(`http://127.0.0.1:${port}/api/remote/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: '0000' })
+      });
+      if (bad.status !== 401) throw new Error(`Intento fallido #${i + 1} esperado 401, obtenido ${bad.status}`);
+    }
+    const limited = await fetch(`http://127.0.0.1:${port}/api/remote/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '4829' })
+    });
+    if (limited.status !== 429) throw new Error(`6to intento esperado 429, obtenido ${limited.status}`);
+
+    // 3. Limpiar ventana y autenticar con PIN correcto -> devuelve token efímero
+    srv.remoteControl.authAttemptsByIp.clear();
+    const okRes = await fetch(`http://127.0.0.1:${port}/api/remote/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '4829' })
+    });
+    if (okRes.status !== 200) throw new Error(`Auth correcto esperado 200, obtenido ${okRes.status}`);
+    const okData = await okRes.json();
+    if (!okData.ok || !okData.token) throw new Error('No devolvió token efímero válido');
+  } finally {
+    await srv.stop();
+  }
+});
+
+await asyncTest('REMOTE-02: WebSocket /ws/remote sincroniza estado en <150ms, ejecuta comandos y revoca al regenerar PIN', async () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const receivedCommands = [];
+  const srv = new LocalAudienceServer({
+    host: '127.0.0.1',
+    port: 0,
+    rootDir,
+    enableMdns: false,
+    remotePin: '7315',
+    onRemoteCommand: (cmd) => receivedCommands.push(cmd)
+  });
+  const started = await srv.start();
+  try {
+    const port = started.port;
+    srv.broadcastState({
+      liveText: 'Señor mi Dios, al contemplar los cielos',
+      nextText: 'Al oír tu voz en los potentes truenos',
+      timerValue: 300,
+      timerRunning: true,
+      timerEndsAt: Date.now() + 300000
+    });
+    srv.broadcastRemoteCatalog({
+      sessionName: 'Sesión Principal',
+      activeDeckId: 'song-1',
+      items: [{ id: 'song-1', title: 'Cuan Grande Es Él', category: 'Alabanza', slideCount: 4 }]
+    });
+
+    const authResp = await fetch(`http://127.0.0.1:${port}/api/remote/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '7315' })
+    });
+    const { token } = await authResp.json();
+
+    // Helper: construir frame cliente enmascarado RFC 6455
+    const makeMaskedClientFrame = (text) => {
+      const payload = Buffer.from(text, 'utf8');
+      const mask = cryptoNode.randomBytes(4);
+      const header = payload.length < 126
+        ? Buffer.from([0x81, 0x80 | payload.length])
+        : Buffer.from([0x81, 0x80 | 126, (payload.length >> 8) & 0xff, payload.length & 0xff]);
+      const masked = Buffer.alloc(payload.length);
+      for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ mask[i % 4];
+      return Buffer.concat([header, mask, masked]);
+    };
+
+    const t0 = Date.now();
+    await new Promise((resolve, reject) => {
+      const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
+        const key = cryptoNode.randomBytes(16).toString('base64');
+        socket.write(
+          `GET /ws/remote?token=${token} HTTP/1.1\r\n` +
+          `Host: 127.0.0.1:${port}\r\n` +
+          `Upgrade: websocket\r\n` +
+          `Connection: Upgrade\r\n` +
+          `Sec-WebSocket-Key: ${key}\r\n` +
+          `Sec-WebSocket-Version: 13\r\n\r\n`
+        );
+      });
+
+      let buf = Buffer.alloc(0);
+      let upgraded = false;
+      let gotInitialState = false;
+      let gotCloseOnRegen = false;
+
+      const timer = setTimeout(() => {
+        socket.destroy();
+        reject(new Error('Timeout esperando respuesta WebSocket de /ws/remote'));
+      }, 3000);
+
+      socket.on('data', (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        if (!upgraded) {
+          const idx = buf.indexOf('\r\n\r\n');
+          if (idx === -1) return;
+          const headStr = buf.subarray(0, idx).toString('utf8');
+          if (!headStr.includes('101 Switching Protocols')) {
+            clearTimeout(timer);
+            socket.destroy();
+            reject(new Error(`Handshake WS falló: ${headStr.split('\r\n')[0]}`));
+            return;
+          }
+          upgraded = true;
+          buf = buf.subarray(idx + 4);
+        }
+
+        while (buf.length >= 2) {
+          const opcode = buf[0] & 0x0f;
+          let len = buf[1] & 0x7f;
+          let off = 2;
+          if (len === 126) {
+            if (buf.length < 4) return;
+            len = buf.readUInt16BE(2);
+            off = 4;
+          }
+          if (buf.length < off + len) return;
+          const payload = buf.subarray(off, off + len);
+          buf = buf.subarray(off + len);
+
+          if (opcode === 0x1 && !gotInitialState) {
+            const elapsed = Date.now() - t0;
+            const msg = JSON.parse(payload.toString('utf8'));
+            if (msg.type !== 'state' || !msg.payload.liveText.includes('Señor mi Dios')) {
+              clearTimeout(timer);
+              socket.destroy();
+              reject(new Error('Estado inicial WS inválido'));
+              return;
+            }
+            if (elapsed > 150) {
+              clearTimeout(timer);
+              socket.destroy();
+              reject(new Error(`Latencia inicial excesiva: ${elapsed}ms (>150ms)`));
+              return;
+            }
+            gotInitialState = true;
+            // Enviar comando nextSlide desde el celular
+            socket.write(makeMaskedClientFrame(JSON.stringify({ type: 'command', action: 'nextSlide' })));
+            setTimeout(() => {
+              // Regenerar PIN desde cabina debe desconectar con 4001
+              srv.remoteControl.regeneratePin();
+            }, 40);
+          } else if (opcode === 0x8) {
+            const closeCode = payload.length >= 2 ? payload.readUInt16BE(0) : 0;
+            if (closeCode === 4001) {
+              gotCloseOnRegen = true;
+              clearTimeout(timer);
+              socket.destroy();
+              resolve();
+            }
+          }
+        }
+      });
+
+      socket.on('close', () => {
+        if (gotInitialState && !gotCloseOnRegen) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      socket.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    if (!receivedCommands.some((c) => c.action === 'nextSlide')) {
+      throw new Error('El comando nextSlide enviado por WebSocket no llegó a onRemoteCommand');
+    }
+    if (srv.remoteControl.getClientCount() !== 0) {
+      throw new Error('Regenerar PIN debió desconectar todos los clientes activos');
+    }
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('REMOTE-03: Generador QR SVG offline y contratos IPC/UI de Control Remoto', () => {
+  const matrix = buildQrMatrix('http://capyworship.local:3456/remote');
+  if (!Array.isArray(matrix) || matrix.length < 25) {
+    throw new Error('Matriz QR inválida para URL de control remoto');
+  }
+  const svg = renderQrSvg('http://capyworship.local:3456/remote');
+  if (!svg.startsWith('<svg') || !svg.includes('</svg>')) {
+    throw new Error('renderQrSvg no devolvió SVG válido');
+  }
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'main.js'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'preload.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  for (const ch of ['remote-control:getInfo', 'remote-control:regeneratePin', 'remote-control:setPin', 'remote-control:disconnectAll', 'remote-control:syncCatalog']) {
+    if (!mainSrc.includes(`'${ch}'`)) throw new Error(`Falta handler "${ch}" en main.js`);
+    if (!preloadSrc.includes(`'${ch}'`)) throw new Error(`Falta exposición "${ch}" en preload.js`);
+  }
+  for (const id of ['btn-quick-remote', 'settings-remote-section', 'remote-qr-container', 'remote-pin-display', 'btn-remote-regenerate-pin', 'btn-remote-disconnect-all']) {
+    if (!htmlSrc.includes(`id="${id}"`)) throw new Error(`Falta elemento #${id} en index.html`);
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');

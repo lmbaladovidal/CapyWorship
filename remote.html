@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090c12" />
+  <title>CapyWorship — Control Remoto</title>
+  <style>
+    :root {
+      --bg: #090c12;
+      --surface: #11161f;
+      --card: #182130;
+      --border: #1e2d45;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      touch-action: manipulation;
+      overscroll-behavior: none;
+    }
+
+    .screen {
+      display: none;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: env(safe-area-inset-top, 10px) 14px env(safe-area-inset-bottom, 14px) 14px;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    /* AUTH SCREEN */
+    .auth-screen {
+      justify-content: center;
+      align-items: center;
+      gap: 18px;
+      text-align: center;
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 360px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .pin-input {
+      width: 100%;
+      text-align: center;
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: 0.45em;
+      padding: 14px 12px 14px 24px;
+      border-radius: 12px;
+      border: 2px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      outline: none;
+    }
+
+    .pin-input:focus {
+      border-color: var(--accent);
+    }
+
+    .btn-primary {
+      width: 100%;
+      min-height: 52px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+      background: var(--accent-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+    }
+
+    .auth-error {
+      min-height: 20px;
+      font-size: 0.82rem;
+      color: #fca5a5;
+      line-height: 1.35;
+    }
+
+    /* CONTROL SCREEN */
+    .remote-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 0 10px 0;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--amber);
+      flex-shrink: 0;
+    }
+
+    .status-dot.connected {
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+    }
+
+    .status-dot.offline {
+      background: var(--red);
+    }
+
+    .status-text {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .timer-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.98rem;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .timer-pill.running {
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+    }
+
+    .timer-pill.urgent {
+      border-color: rgba(239, 68, 68, 0.7);
+      color: #fca5a5;
+    }
+
+    /* SLIDE PREVIEW */
+    .preview-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 10px 0;
+      flex-shrink: 0;
+    }
+
+    .preview-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .preview-card.live {
+      border-color: var(--accent);
+      min-height: 104px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .preview-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .live-badge {
+      color: #60a5fa;
+    }
+
+    .state-flag {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.64rem;
+      font-weight: 800;
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+      display: none;
+    }
+
+    .state-flag.visible {
+      display: inline-block;
+    }
+
+    .live-text {
+      font-size: 1.05rem;
+      font-weight: 700;
+      line-height: 1.35;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 92px;
+      overflow-y: auto;
+    }
+
+    .next-text {
+      font-size: 0.84rem;
+      color: var(--muted);
+      line-height: 1.3;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 52px;
+      overflow: hidden;
+    }
+
+    /* BIG TOUCH CONTROLS */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .btn-nav {
+      min-height: 82px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 1.05rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      user-select: none;
+    }
+
+    .btn-nav.next {
+      background: var(--accent);
+      border-color: var(--accent-hover);
+      color: #fff;
+    }
+
+    .btn-nav:active {
+      transform: scale(0.97);
+    }
+
+    .btn-action {
+      min-height: 52px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-action.active-warn {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--amber);
+      color: #fde68a;
+    }
+
+    .btn-action.active-danger {
+      background: rgba(239, 68, 68, 0.25);
+      border-color: var(--red);
+      color: #fecaca;
+    }
+
+    .btn-action:active {
+      transform: scale(0.97);
+    }
+
+    /* QUICK SESSION ITEMS SELECTOR */
+    .items-section {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      margin-top: 12px;
+    }
+
+    .items-header {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .items-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 8px;
+    }
+
+    .item-btn {
+      width: 100%;
+      text-align: left;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .item-btn.active {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.16);
+    }
+
+    .item-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .item-meta {
+      font-size: 0.7rem;
+      color: var(--muted);
+      flex-shrink: 0;
+      background: var(--card);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .empty-items {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding: 18px 8px;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- 1. Pantalla de Autenticación por PIN -->
+  <main id="screen-auth" class="screen auth-screen active">
+    <div class="auth-card">
+      <div>
+        <div class="brand-title">CapyWorship Remote</div>
+        <div class="brand-sub">Ingresa el PIN de 4 dígitos visible en cabina</div>
+      </div>
+      <input id="input-pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]*"
+        maxlength="4" autocomplete="one-time-code" placeholder="••••" aria-label="PIN de 4 dígitos" />
+      <button id="btn-auth-submit" class="btn-primary" type="button">Conectar</button>
+      <div id="auth-error" class="auth-error" role="alert"></div>
+    </div>
+  </main>
+
+  <!-- 2. Pantalla de Control en Vivo -->
+  <main id="screen-control" class="screen">
+    <header class="remote-topbar">
+      <div class="status-group">
+        <span id="conn-dot" class="status-dot"></span>
+        <span id="conn-label" class="status-text">Conectando...</span>
+      </div>
+      <div id="remote-timer" class="timer-pill">00:00</div>
+    </header>
+
+    <section class="preview-stack">
+      <div class="preview-card live">
+        <div class="preview-label-row">
+          <span class="live-badge">EN PANTALLA</span>
+          <span id="live-state-flag" class="state-flag"></span>
+        </div>
+        <div id="live-text" class="live-text">—</div>
+      </div>
+      <div class="preview-card">
+        <div class="preview-label-row">
+          <span>SIGUIENTE</span>
+        </div>
+        <div id="next-text" class="next-text">—</div>
+      </div>
+    </section>
+
+    <section class="controls-grid">
+      <button id="btn-prev" class="btn-nav" type="button">◀ Anterior</button>
+      <button id="btn-next" class="btn-nav next" type="button">Siguiente ▶</button>
+      <button id="btn-clear-text" class="btn-action" type="button">Clear Text</button>
+      <button id="btn-blackout" class="btn-action" type="button">Blackout</button>
+    </section>
+
+    <section class="items-section">
+      <div class="items-header">
+        <span>Ítems de la sesión</span>
+        <span id="items-count">0</span>
+      </div>
+      <div id="items-list" class="items-list">
+        <div class="empty-items">Esperando elementos de la cabina...</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const screenAuth = document.getElementById('screen-auth');
+      const screenControl = document.getElementById('screen-control');
+      const pinInput = document.getElementById('input-pin');
+      const btnAuth = document.getElementById('btn-auth-submit');
+      const authError = document.getElementById('auth-error');
+
+      const connDot = document.getElementById('conn-dot');
+      const connLabel = document.getElementById('conn-label');
+      const timerEl = document.getElementById('remote-timer');
+      const liveTextEl = document.getElementById('live-text');
+      const nextTextEl = document.getElementById('next-text');
+      const liveFlagEl = document.getElementById('live-state-flag');
+      const btnPrev = document.getElementById('btn-prev');
+      const btnNext = document.getElementById('btn-next');
+      const btnClearText = document.getElementById('btn-clear-text');
+      const btnBlackout = document.getElementById('btn-blackout');
+      const itemsListEl = document.getElementById('items-list');
+      const itemsCountEl = document.getElementById('items-count');
+
+      // Token efímero únicamente en memoria (sin persistencia en disco)
+      let authToken = null;
+      let ws = null;
+      let reconnectTimer = null;
+      let reconnectDelayMs = 500;
+      const MAX_BACKOFF_MS = 8000;
+      let currentState = null;
+      let lastCatalogSig = '';
+
+      function showAuth(message) {
+        screenControl.classList.remove('active');
+        screenAuth.classList.add('active');
+        authError.textContent = message || '';
+        pinInput.value = '';
+        setTimeout(() => pinInput.focus(), 60);
+      }
+
+      function showControl() {
+        screenAuth.classList.remove('active');
+        screenControl.classList.add('active');
+      }
+
+      function setConnectionStatus(status, label) {
+        connDot.className = 'status-dot' + (status ? ' ' + status : '');
+        connLabel.textContent = label;
+      }
+
+      function formatTimer(seconds) {
+        const s = Math.max(0, Math.floor(Number(seconds) || 0));
+        const mins = Math.floor(s / 60);
+        const rem = s % 60;
+        return String(mins).padStart(2, '0') + ':' + String(rem).padStart(2, '0');
+      }
+
+      function renderTimer() {
+        if (!currentState) return;
+        let remaining = Number(currentState.timerValue) || 0;
+        if (currentState.timerRunning && currentState.timerEndsAt) {
+          remaining = Math.max(0, Math.ceil((currentState.timerEndsAt - Date.now()) / 1000));
+        }
+        timerEl.textContent = formatTimer(remaining);
+        timerEl.classList.toggle('running', Boolean(currentState.timerRunning && remaining > 0));
+        timerEl.classList.toggle('urgent', Boolean(currentState.timerRunning && remaining <= 60));
+      }
+
+      setInterval(renderTimer, 250);
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderState(payload) {
+        currentState = payload || {};
+        renderTimer();
+
+        if (currentState.isBlackout) {
+          liveFlagEl.textContent = 'BLACKOUT';
+          liveFlagEl.classList.add('visible');
+        } else if (currentState.isTextCleared) {
+          liveFlagEl.textContent = 'TEXTO LIMPIO';
+          liveFlagEl.classList.add('visible');
+        } else {
+          liveFlagEl.textContent = '';
+          liveFlagEl.classList.remove('visible');
+        }
+
+        liveTextEl.textContent = currentState.liveText ? currentState.liveText : '(Sin texto en pantalla)';
+        nextTextEl.textContent = currentState.nextText ? currentState.nextText : '(Fin de la presentación)';
+
+        btnClearText.classList.toggle('active-warn', Boolean(currentState.isTextCleared && !currentState.isBlackout));
+        btnBlackout.classList.toggle('active-danger', Boolean(currentState.isBlackout));
+
+        const items = Array.isArray(currentState.items) ? currentState.items : [];
+        itemsCountEl.textContent = String(items.length);
+        const sig = (currentState.activeDeckId || '') + '|' + items.map(i => i.id + ':' + i.title + ':' + i.slideCount).join(',');
+        if (sig !== lastCatalogSig) {
+          lastCatalogSig = sig;
+          if (items.length === 0) {
+            itemsListEl.innerHTML = '<div class="empty-items">No hay ítems en el proyecto actual.</div>';
+          } else {
+            itemsListEl.innerHTML = items.map(item => {
+              const isActive = item.id === currentState.activeDeckId;
+              return '<button type="button" class="item-btn ' + (isActive ? 'active' : '') + '" data-deck-id="' + escapeHtml(item.id) + '">' +
+                '<span class="item-title">' + escapeHtml(item.title) + '</span>' +
+                '<span class="item-meta">' + escapeHtml(item.category) + (item.slideCount ? ' • ' + item.slideCount : '') + '</span>' +
+                '</button>';
+            }).join('');
+            itemsListEl.querySelectorAll('.item-btn').forEach(btn => {
+              btn.addEventListener('click', () => {
+                const deckId = btn.getAttribute('data-deck-id');
+                if (deckId) sendCommand('selectDeck', { deckId });
+              });
+            });
+          }
+        }
+      }
+
+      function sendCommand(action, extra) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify(Object.assign({ type: 'command', action }, extra || {})));
+      }
+
+      function scheduleReconnect() {
+        if (!authToken) return;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        const delay = reconnectDelayMs;
+        reconnectDelayMs = Math.min(MAX_BACKOFF_MS, reconnectDelayMs * 2);
+        setConnectionStatus('', 'Reconectando en ' + (delay / 1000).toFixed(1) + 's...');
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connectWebSocket();
+        }, delay);
+      }
+
+      function connectWebSocket() {
+        if (!authToken) return;
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+          return;
+        }
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = proto + '//' + window.location.host + '/ws/remote?token=' + encodeURIComponent(authToken);
+        setConnectionStatus('', 'Conectando...');
+
+        try {
+          ws = new WebSocket(wsUrl);
+        } catch (_) {
+          scheduleReconnect();
+          return;
+        }
+
+        ws.addEventListener('open', () => {
+          reconnectDelayMs = 500;
+          setConnectionStatus('connected', (currentState && currentState.sessionName) ? 'En vivo • ' + currentState.sessionName : 'En vivo');
+        });
+
+        ws.addEventListener('message', (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg && msg.type === 'state' && msg.payload) {
+              renderState(msg.payload);
+              setConnectionStatus('connected', msg.payload.sessionName ? 'En vivo • ' + msg.payload.sessionName : 'En vivo');
+            }
+          } catch (_) {}
+        });
+
+        ws.addEventListener('close', (event) => {
+          ws = null;
+          if (event.code === 4001) {
+            authToken = null;
+            showAuth(event.reason || 'Sesión cerrada por la cabina. Ingresa el nuevo PIN.');
+            return;
+          }
+          if (authToken) {
+            scheduleReconnect();
+          }
+        });
+
+        ws.addEventListener('error', () => {
+          setConnectionStatus('offline', 'Sin conexión');
+        });
+      }
+
+      async function submitPin() {
+        const pin = (pinInput.value || '').replace(/\D/g, '');
+        if (pin.length !== 4) {
+          authError.textContent = 'Ingresa los 4 dígitos del PIN.';
+          return;
+        }
+        btnAuth.disabled = true;
+        authError.textContent = '';
+        try {
+          const resp = await fetch('/api/remote/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok || !data.token) {
+            authError.textContent = data.error || 'PIN inválido.';
+            pinInput.value = '';
+            pinInput.focus();
+            return;
+          }
+          authToken = data.token;
+          reconnectDelayMs = 500;
+          showControl();
+          connectWebSocket();
+        } catch (_) {
+          authError.textContent = 'No se pudo conectar con la cabina. Verifica tu Wi-Fi.';
+        } finally {
+          btnAuth.disabled = false;
+        }
+      }
+
+      pinInput.addEventListener('input', () => {
+        pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 4);
+        if (pinInput.value.length === 4) {
+          submitPin();
+        }
+      });
+      pinInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitPin();
+      });
+      btnAuth.addEventListener('click', submitPin);
+
+      btnPrev.addEventListener('click', () => sendCommand('prevSlide'));
+      btnNext.addEventListener('click', () => sendCommand('nextSlide'));
+      btnClearText.addEventListener('click', () => sendCommand('clearText'));
+      btnBlackout.addEventListener('click', () => sendCommand('blackout'));
+
+      // Reconexión inmediata al desbloquear celular o recuperar Wi-Fi
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && authToken && (!ws || ws.readyState !== WebSocket.OPEN)) {
+          reconnectDelayMs = 500;
+          connectWebSocket();
+        }
+      });
+      window.addEventListener('online', () => {
+        if (authToken && (!ws || ws.readyState !== WebSocket.OPEN)) {
+          reconnectDelayMs = 500;
+          connectWebSocket();
+        }
+      });
+
+      setTimeout(() => pinInput.focus(), 100);
+    })();
+  </script>
+</body>
+
+</html>

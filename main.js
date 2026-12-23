@@ -211,7 +211,18 @@ function startLocalAudienceServerIfNeeded() {
     rootDir: staticRootDir,
     fallbackRootDir: staticFallbackDir,
     mdnsHostname: audienceServerMdnsHostname,
-    enableMdns: audienceServerEnableMdns
+    enableMdns: audienceServerEnableMdns,
+    onRemoteCommand: (cmd) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        // Enviar comando al renderer SIN robar el foco de la ventana principal
+        mainWindow.webContents.send('remote-control:command', cmd);
+      }
+    },
+    onRemoteClientsChanged: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('remote-control:statusChanged', status);
+      }
+    }
   });
   localAudienceServer.start();
   return localAudienceServer;
@@ -1103,6 +1114,31 @@ ipcMain.on('media-ended', (_event, url) => {
 
 ipcMain.handle('get-app-settings', () => appSettings);
 ipcMain.handle('get-audience-server-info', () => (isProMode(currentAppMode) && localAudienceServer ? localAudienceServer.getInfo() : null));
+ipcMain.handle('remote-control:getInfo', () => {
+  if (!isProMode(currentAppMode) || !localAudienceServer) return null;
+  const info = localAudienceServer.getInfo();
+  return info ? { running: info.running, port: info.port, ...info.remote } : null;
+});
+ipcMain.handle('remote-control:regeneratePin', () => {
+  if (!isProMode(currentAppMode) || !localAudienceServer) return null;
+  const pin = localAudienceServer.remoteControl.regeneratePin();
+  return { pin, clientCount: localAudienceServer.remoteControl.getClientCount() };
+});
+ipcMain.handle('remote-control:setPin', (_event, newPin) => {
+  if (!isProMode(currentAppMode) || !localAudienceServer) return null;
+  const pin = localAudienceServer.remoteControl.setPin(newPin);
+  return { pin, clientCount: localAudienceServer.remoteControl.getClientCount() };
+});
+ipcMain.handle('remote-control:disconnectAll', () => {
+  if (!isProMode(currentAppMode) || !localAudienceServer) return { clientCount: 0 };
+  localAudienceServer.remoteControl.disconnectAll(4001, 'Desconectado por la cabina');
+  return { clientCount: localAudienceServer.remoteControl.getClientCount() };
+});
+ipcMain.on('remote-control:syncCatalog', (_event, catalog) => {
+  if (isProMode(currentAppMode) && localAudienceServer) {
+    localAudienceServer.broadcastRemoteCatalog(catalog);
+  }
+});
 ipcMain.handle('get-app-mode', () => currentAppMode);
 ipcMain.handle('set-app-mode', (_event, mode, options = {}) => {
   const normalized = normalizeAppMode(mode);

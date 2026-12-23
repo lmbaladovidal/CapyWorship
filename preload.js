@@ -187,6 +187,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   getAudienceServerInfo: () => ipcRenderer.invoke('get-audience-server-info'),
+  remoteControl: {
+    getInfo: () => ipcRenderer.invoke('remote-control:getInfo'),
+    regeneratePin: () => ipcRenderer.invoke('remote-control:regeneratePin'),
+    setPin: (newPin) => ipcRenderer.invoke('remote-control:setPin', newPin),
+    disconnectAll: () => ipcRenderer.invoke('remote-control:disconnectAll'),
+    syncCatalog: (catalog) => ipcRenderer.send('remote-control:syncCatalog', catalog),
+    onCommand: (callback) => {
+      const handler = (_event, cmd) => callback(cmd);
+      ipcRenderer.on('remote-control:command', handler);
+      return () => ipcRenderer.removeListener('remote-control:command', handler);
+    },
+    onStatusChanged: (callback) => {
+      const handler = (_event, status) => callback(status);
+      ipcRenderer.on('remote-control:statusChanged', handler);
+      return () => ipcRenderer.removeListener('remote-control:statusChanged', handler);
+    }
+  },
   getAppMode: () => ipcRenderer.invoke('get-app-mode'),
   setAppMode: (mode, options) => ipcRenderer.invoke('set-app-mode', mode, options),
   savePersistentStorageSnapshot: () => pushLocalStorageSnapshotToDisk(),

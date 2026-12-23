@@ -20,6 +20,7 @@ import { resolumeClient } from './resolume-client.js';
 import { APP_MODES, normalizeAppMode, getFeatures } from '../config/features.js';
 import { sessionsStore, SESSION_COLOR_PALETTES, getSessionPalette, applySessionColorPalette } from './sessions-store.js';
 import { computeVuLevelFromSamples } from './vu-meter.js';
+import { renderQrSvg } from './qr-svg.js';
 import pkg from '../../package.json';
 
 // Frecuencia máxima con la que un slider en arrastre actualiza el store y las salidas (el valor final se
@@ -137,12 +138,14 @@ class ProPresenterApp {
     this._sessionMediaSaveTimer = null;
     this.initSessionsUI();
     this._sessionsReadyPromise = this.initSessionsState();
+    this.initRemoteControl();
 
     // Subscribe to state changes and sync displays
     store.subscribe((state, decks) => {
       this.renderUI(state, decks);
       this.handleResolumeSceneTrigger(state);
       this.scheduleSessionMediaSave();
+      this.syncRemoteControlCatalog();
     });
 
     // El timer corre sin notify() por segundo: el operador solo refresca su etiqueta local
@@ -8009,6 +8012,7 @@ class ProPresenterApp {
         if (btnCopyLan) btnCopyLan.disabled = true;
         if (badgeLanStatus) badgeLanStatus.textContent = 'Apagado (Modo Lite)';
         if (lanExtraUrlsEl) lanExtraUrlsEl.style.display = 'none';
+        this.renderRemoteControlSettings(null);
         return;
       }
 
@@ -8035,6 +8039,7 @@ class ProPresenterApp {
       }
 
       if (serverInfo) {
+        this.renderRemoteControlSettings(serverInfo);
         if (inputMixedUrl && serverInfo.url) inputMixedUrl.value = serverInfo.url;
         if (inputForceUrl && serverInfo.forceUrl) inputForceUrl.value = serverInfo.forceUrl;
         const mdnsUrl = serverInfo.mdnsUrl || '';
@@ -9254,10 +9259,14 @@ class ProPresenterApp {
     const btnClearOverlays = document.getElementById('btn-clear-overlays');
     if (btnClearOverlays) btnClearOverlays.style.display = this.features.overlaysShortcut ? '' : 'none';
 
-    // 9. Sección LAN en Ajustes (solo si httpServer está activo)
+    // 9. Sección LAN y Control Remoto en Ajustes / Topbar (solo si httpServer está activo)
     const lanSection = document.getElementById('settings-lan-section');
+    const remoteSection = document.getElementById('settings-remote-section');
+    const btnQuickRemote = document.getElementById('btn-quick-remote');
     const lanLiteNote = document.getElementById('settings-lan-lite-note');
     if (lanSection) lanSection.style.display = this.features.httpServer ? '' : 'none';
+    if (remoteSection) remoteSection.style.display = this.features.httpServer ? '' : 'none';
+    if (btnQuickRemote) btnQuickRemote.style.display = this.features.httpServer ? '' : 'none';
     if (lanLiteNote) lanLiteNote.style.display = this.features.httpServer ? 'none' : 'block';
 
     this.syncSettingsModeUI();
@@ -10228,6 +10237,209 @@ class ProPresenterApp {
         }
       });
     });
+  }
+
+  // =========================================================================
+  // CONTROL REMOTO EN RED LOCAL (QR + PIN + WEBSOCKET COMMANDS)
+  // =========================================================================
+  initRemoteControl() {
+    this._lastRemoteCatalogSig = '';
+
+    document.getElementById('btn-quick-remote')?.addEventListener('click', () => {
+      document.getElementById('btn-quick-settings')?.click();
+      setTimeout(() => {
+        document.getElementById('settings-remote-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    });
+
+    document.getElementById('btn-remote-regenerate-pin')?.addEventListener('click', async () => {
+      if (!window.electronAPI?.remoteControl?.regeneratePin) return;
+      try {
+        const res = await window.electronAPI.remoteControl.regeneratePin();
+        if (res) {
+          this.updateRemoteStatusBadges(res.pin, res.clientCount);
+          this.showToast(`Nuevo PIN remoto generado: ${res.pin}. Clientes desconectados.`, 'success');
+        }
+      } catch (err) {
+        this.showToast('No se pudo regenerar el PIN.', 'warn');
+      }
+    });
+
+    document.getElementById('btn-remote-save-pin')?.addEventListener('click', async () => {
+      const input = document.getElementById('input-remote-custom-pin');
+      const cleaned = (input?.value || '').replace(/\D/g, '');
+      if (cleaned.length !== 4) {
+        this.showToast('El PIN debe tener exactamente 4 dígitos numéricos.', 'warn');
+        return;
+      }
+      if (!window.electronAPI?.remoteControl?.setPin) return;
+      try {
+        const res = await window.electronAPI.remoteControl.setPin(cleaned);
+        if (res) {
+          if (input) input.value = '';
+          this.updateRemoteStatusBadges(res.pin, res.clientCount);
+          this.showToast(`PIN remoto actualizado a ${res.pin}.`, 'success');
+        }
+      } catch (err) {
+        this.showToast(err?.message || 'No se pudo fijar el PIN.', 'warn');
+      }
+    });
+
+    document.getElementById('btn-remote-disconnect-all')?.addEventListener('click', async () => {
+      if (!window.electronAPI?.remoteControl?.disconnectAll) return;
+      try {
+        const res = await window.electronAPI.remoteControl.disconnectAll();
+        this.updateRemoteStatusBadges(null, res?.clientCount || 0);
+        this.showToast('Todos los clientes remotos fueron desconectados.', 'info');
+      } catch (_) {}
+    });
+
+    document.getElementById('btn-copy-remote-url')?.addEventListener('click', async () => {
+      const urlVal = document.getElementById('input-remote-url')?.value || '';
+      if (!urlVal) return;
+      try {
+        await navigator.clipboard.writeText(urlVal);
+        this.showToast('Enlace de Control Remoto copiado.', 'success');
+      } catch (_) {}
+    });
+
+    if (window.electronAPI?.remoteControl?.onCommand) {
+      window.electronAPI.remoteControl.onCommand((cmd) => {
+        this.handleRemoteCommand(cmd);
+      });
+    }
+
+    if (window.electronAPI?.remoteControl?.onStatusChanged) {
+      window.electronAPI.remoteControl.onStatusChanged((status) => {
+        if (status) {
+          this.updateRemoteStatusBadges(status.pin, status.clientCount);
+        }
+      });
+    }
+
+    if (window.electronAPI?.remoteControl?.getInfo) {
+      window.electronAPI.remoteControl.getInfo().then((info) => {
+        if (info) {
+          this.updateRemoteStatusBadges(info.pin, info.clientCount);
+        }
+      }).catch(() => {});
+    }
+
+    this.syncRemoteControlCatalog();
+  }
+
+  handleRemoteCommand(cmd) {
+    if (!cmd || typeof cmd !== 'object') return;
+    const action = cmd.action;
+    if (action === 'nextSlide') {
+      store.nextSlide();
+    } else if (action === 'prevSlide') {
+      store.prevSlide();
+    } else if (action === 'clearText') {
+      store.clearText();
+    } else if (action === 'blackout') {
+      store.clearAll();
+    } else if (action === 'selectDeck' && cmd.deckId) {
+      const targetDeck = store.decks.find((d) => d.id === cmd.deckId);
+      if (targetDeck) {
+        store.setActiveDeck(targetDeck.id);
+        if (Array.isArray(targetDeck.groups) && targetDeck.groups[0]?.slides?.length > 0) {
+          store.setLiveSlide(0, 0);
+        }
+      }
+    }
+  }
+
+  syncRemoteControlCatalog() {
+    if (!window.electronAPI?.remoteControl?.syncCatalog) return;
+    const projectDecks = Array.isArray(store.projectDecks) ? store.projectDecks : [];
+    const items = projectDecks.map((d) => {
+      const slideCount = Array.isArray(d.groups)
+        ? d.groups.reduce((acc, g) => acc + (Array.isArray(g.slides) ? g.slides.length : 0), 0)
+        : 0;
+      return {
+        id: d.id,
+        title: d.title || 'Sin título',
+        category: d.category || d.type || 'Show',
+        type: d.type || 'show',
+        slideCount
+      };
+    });
+    const sessionName = sessionsStore.getActiveSessionName();
+    const activeDeckId = store.activeDeckId || null;
+    const sig = `${sessionName}|${activeDeckId}|${items.map((i) => `${i.id}:${i.title}:${i.slideCount}`).join(',')}`;
+    if (sig === this._lastRemoteCatalogSig) return;
+    this._lastRemoteCatalogSig = sig;
+    window.electronAPI.remoteControl.syncCatalog({
+      sessionName,
+      activeDeckId,
+      items
+    });
+  }
+
+  updateRemoteStatusBadges(pin, clientCount) {
+    const pinEl = document.getElementById('remote-pin-display');
+    const badgeEl = document.getElementById('badge-remote-clients');
+    const topBtn = document.getElementById('btn-quick-remote');
+    if (pinEl && pin) pinEl.textContent = pin;
+    if (typeof clientCount === 'number') {
+      if (badgeEl) {
+        badgeEl.textContent = `${clientCount} ${clientCount === 1 ? 'conectado' : 'conectados'}`;
+      }
+      if (topBtn) {
+        topBtn.classList.toggle('has-clients', clientCount > 0);
+        topBtn.title = clientCount > 0
+          ? `Control Remoto (${clientCount} ${clientCount === 1 ? 'dispositivo conectado' : 'dispositivos conectados'})`
+          : 'Control Remoto en Red Local (QR y PIN para celular / tablet)';
+      }
+    }
+  }
+
+  renderRemoteControlSettings(serverInfo) {
+    const section = document.getElementById('settings-remote-section');
+    const qrBox = document.getElementById('remote-qr-container');
+    const urlInput = document.getElementById('input-remote-url');
+    const copyBtn = document.getElementById('btn-copy-remote-url');
+    const fallbackHint = document.getElementById('remote-fallback-ip-hint');
+    if (!section) return;
+
+    if (!this.features.httpServer) {
+      section.style.display = 'none';
+      return;
+    }
+
+    section.style.display = 'flex';
+    const remote = serverInfo?.remote;
+    if (!serverInfo || !serverInfo.running || !remote) {
+      this.updateRemoteStatusBadges('----', 0);
+      if (urlInput) urlInput.value = '';
+      if (copyBtn) copyBtn.disabled = true;
+      if (fallbackHint) {
+        fallbackHint.textContent = 'Servidor LAN no disponible en esta vista. Abrí CapyWorship desde Electron en Modo Pro.';
+      }
+      if (qrBox) {
+        qrBox.innerHTML = '<span style="font-size: 0.7rem; color: #334155; text-align: center; padding: 8px;">Servidor remoto inactivo</span>';
+      }
+      return;
+    }
+
+    this.updateRemoteStatusBadges(remote.pin, remote.clientCount);
+
+    const primaryUrl = remote.remoteMdnsUrl || remote.remoteLanUrl || remote.remoteLocalUrl || '';
+    if (urlInput) urlInput.value = primaryUrl;
+    if (copyBtn) copyBtn.disabled = !primaryUrl;
+    if (fallbackHint) {
+      fallbackHint.textContent = remote.remoteMdnsUrl && remote.remoteLanUrl
+        ? `Respaldo por IP: ${remote.remoteLanUrl}`
+        : '';
+    }
+    if (qrBox && primaryUrl) {
+      try {
+        qrBox.innerHTML = renderQrSvg(primaryUrl, { sizePx: 140, margin: 2 });
+      } catch (_) {
+        qrBox.textContent = primaryUrl;
+      }
+    }
   }
 }
 

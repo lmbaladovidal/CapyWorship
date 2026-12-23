@@ -180,6 +180,12 @@
           </button>
         </div>
 
+        <button id="btn-quick-remote" class="btn-icon btn-quick-remote"
+          title="Control Remoto en Red Local (QR y PIN para celular / tablet)">
+          <span id="remote-topbar-dot" class="remote-topbar-dot" aria-hidden="true"></span>
+          <i data-lucide="radio"></i>
+        </button>
+
         <button id="btn-quick-settings" class="btn-icon" title="Ajustes de CapyWorship (Perfil Lite / Pro y Red Local)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
@@ -2663,6 +2669,60 @@
 
           <div id="lan-audience-extra-urls"
             style="display: none; font-size: 0.72rem; color: var(--text-muted);"></div>
+        </div>
+
+        <!-- Control Remoto en Red Local (Celular / Tablet — QR + PIN) -->
+        <div id="settings-remote-section" class="settings-remote-card">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <strong style="font-size: 0.8rem; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
+              <i data-lucide="radio" class="icon-cyan"></i>
+              <span>Control Remoto en Red Local (Celular / Tablet)</span>
+            </strong>
+            <span id="badge-remote-clients" class="badge remote-clients-badge">0 conectados</span>
+          </div>
+
+          <div class="remote-settings-grid">
+            <div id="remote-qr-container" class="remote-qr-box" title="Escanea con tu celular en la misma red Wi-Fi">
+              <span style="font-size: 0.7rem; color: var(--text-dim);">Generando QR...</span>
+            </div>
+            <div class="remote-settings-details">
+              <div class="remote-pin-row">
+                <div>
+                  <div style="font-size: 0.68rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700;">PIN de acceso (4 dígitos)</div>
+                  <div id="remote-pin-display" class="remote-pin-value">----</div>
+                </div>
+                <div style="display: flex; gap: 5px; flex-wrap: wrap;">
+                  <button type="button" id="btn-remote-regenerate-pin" class="btn-output" title="Generar nuevo PIN y desconectar clientes actuales">
+                    <i data-lucide="refresh-cw"></i>
+                    <span>Regenerar PIN</span>
+                  </button>
+                  <button type="button" id="btn-remote-disconnect-all" class="btn-output btn-remote-danger" title="Desconectar todos los celulares conectados">
+                    <i data-lucide="x-circle"></i>
+                    <span>Desconectar todos</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style="display: flex; gap: 6px; align-items: center;">
+                <input type="text" id="input-remote-custom-pin" maxlength="4" inputmode="numeric" placeholder="PIN personalizado (4 dígitos)"
+                  style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: var(--text-main); padding: 5px 8px; border-radius: 6px;" />
+                <button type="button" id="btn-remote-save-pin" class="btn-output" style="white-space: nowrap;">
+                  <i data-lucide="check"></i>
+                  <span>Fijar PIN</span>
+                </button>
+              </div>
+
+              <div style="display: flex; gap: 6px; align-items: center;">
+                <input type="text" id="input-remote-url" readonly value="" placeholder="http://capyworship.local:3456/remote"
+                  style="flex: 1; font-family: monospace; font-size: 0.74rem; background: var(--bg-darkest); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 5px 8px; border-radius: 6px;" />
+                <button type="button" id="btn-copy-remote-url" class="btn-output" style="white-space: nowrap;">
+                  <i data-lucide="copy"></i>
+                  <span>Copiar</span>
+                </button>
+              </div>
+              <div id="remote-fallback-ip-hint" style="font-size: 0.68rem; color: var(--text-dim);"></div>
+            </div>
+          </div>
         </div>
 
         <div id="settings-lan-lite-note"

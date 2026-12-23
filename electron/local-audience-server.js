@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { fileURLToPath } = require('url');
 const { LocalMdnsResponder, normalizeMdnsHostname, DEFAULT_MDNS_HOSTNAME } = require('./mdns-responder');
+const { RemoteControlManager } = require('./remote-control');
 
 const DEFAULT_APP_SETTINGS = {
   AudienceServer: {
@@ -195,7 +196,10 @@ class LocalAudienceServer {
     fallbackRootDir = null,
     heartbeatIntervalMs = 25000,
     mdnsHostname = DEFAULT_MDNS_HOSTNAME,
-    enableMdns = true
+    enableMdns = true,
+    remotePin = null,
+    onRemoteCommand = () => {},
+    onRemoteClientsChanged = () => {}
   } = {}) {
     const parsedPort = Number(port);
     this.host = host || '0.0.0.0';
@@ -207,6 +211,12 @@ class LocalAudienceServer {
     this.mdnsHostname = normalizeMdnsHostname(mdnsHostname);
     this.enableMdns = enableMdns !== false;
     this.mdnsResponder = null;
+
+    this.remoteControl = new RemoteControlManager({
+      initialPin: remotePin,
+      onCommand: onRemoteCommand,
+      onClientsChanged: onRemoteClientsChanged
+    });
 
     this.sseClients = new Set();
     this.lastBroadcastState = null;
@@ -287,6 +297,7 @@ class LocalAudienceServer {
   broadcastState(state) {
     const sseState = this.prepareSseState(state);
     this.lastBroadcastState = sseState;
+    this.remoteControl.updateBroadcastState(sseState);
 
     if (this.sseClients.size === 0) return;
 
@@ -534,15 +545,70 @@ class LocalAudienceServer {
     stream.pipe(res);
   }
 
+  broadcastRemoteCatalog(catalog) {
+    this.remoteControl.updateCatalog(catalog);
+  }
+
+  async handleRemoteAuthRequest(req, res) {
+    const chunks = [];
+    let totalBytes = 0;
+    const MAX_BODY = 4096;
+
+    await new Promise((resolve) => {
+      req.on('data', (chunk) => {
+        totalBytes += chunk.length;
+        if (totalBytes <= MAX_BODY) {
+          chunks.push(chunk);
+        }
+      });
+      req.on('end', resolve);
+      req.on('error', resolve);
+    });
+
+    if (totalBytes > MAX_BODY) {
+      res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'Payload demasiado grande' }));
+      return;
+    }
+
+    let pin = '';
+    try {
+      const parsedBody = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      pin = parsedBody?.pin ?? '';
+    } catch (_) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'JSON inválido' }));
+      return;
+    }
+
+    const result = this.remoteControl.authenticate(pin, req.socket?.remoteAddress);
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    };
+    if (result.statusCode === 429 && result.retryAfterSec) {
+      headers['Retry-After'] = String(result.retryAfterSec);
+    }
+    res.writeHead(result.statusCode, headers);
+    const { statusCode: _sc, ...jsonBody } = result;
+    res.end(JSON.stringify(jsonBody));
+  }
+
   async handleRequest(req, res) {
+    const rawUrl = req.url || '/';
+    const rawPathPart = rawUrl.split('?')[0];
+
+    if (req.method === 'POST' && rawPathPart === '/api/remote/auth') {
+      await this.handleRemoteAuthRequest(req, res);
+      return;
+    }
+
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Method Not Allowed');
       return;
     }
 
-    const rawUrl = req.url || '/';
-    const rawPathPart = rawUrl.split('?')[0];
     let decodedRawPath;
     try {
       decodedRawPath = decodeURIComponent(rawPathPart);
@@ -569,17 +635,25 @@ class LocalAudienceServer {
       return;
     }
 
-    // Clientes externos de la red local (no loopback): exponer únicamente la pantalla normal de Audiencia
+    // Ruta limpia /remote -> sirve remote.html
+    const lowerPath = pathname.toLowerCase();
+    if (lowerPath === '/remote' || lowerPath === '/remote/') {
+      pathname = '/remote.html';
+    }
+
+    // Clientes externos de la red local (no loopback): exponer únicamente Audiencia normal y /remote
     const isRemoteClient = !isLoopbackAddress(req.socket?.remoteAddress);
     if (isRemoteClient) {
-      const lowerPath = pathname.toLowerCase();
-      if (lowerPath === '/' || lowerPath === '/audience.html') {
+      const normalizedLower = pathname.toLowerCase();
+      if (normalizedLower === '/' || normalizedLower === '/audience.html') {
         if (parsed.searchParams.has('transparent') || parsed.searchParams.has('mode')) {
           res.writeHead(302, { Location: '/audience.html' });
           res.end();
           return;
         }
-      } else if (lowerPath.endsWith('.html')) {
+      } else if (normalizedLower === '/remote.html') {
+        // Permitido: Control Remoto móvil protegido por PIN + WebSocket
+      } else if (normalizedLower.endsWith('.html')) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Forbidden');
         return;
@@ -620,6 +694,7 @@ class LocalAudienceServer {
     if (!this.heartbeatIntervalMs || this.heartbeatIntervalMs <= 0) return;
 
     this.heartbeatTimer = setInterval(() => {
+      this.remoteControl.pingAll();
       if (this.sseClients.size === 0) return;
       for (const res of Array.from(this.sseClients)) {
         try {
@@ -666,6 +741,19 @@ class LocalAudienceServer {
       server.keepAliveTimeout = 65000;
       server.headersTimeout = 66000;
       let settled = false;
+
+      server.on('upgrade', (req, socket, head) => {
+        let pathname = '';
+        try {
+          pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+        } catch (_) {}
+        if (pathname === '/ws/remote') {
+          this.remoteControl.handleUpgrade(req, socket, head);
+        } else {
+          socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+          socket.destroy();
+        }
+      });
 
       server.on('error', (err) => {
         if (err && err.code === 'EADDRINUSE') {
@@ -728,6 +816,7 @@ class LocalAudienceServer {
       } catch {}
     }
     this.sseClients.clear();
+    this.remoteControl.disconnectAll(1001, 'Servidor detenido');
 
     if (!this.server) {
       return mdnsStopPromise;
@@ -763,6 +852,13 @@ class LocalAudienceServer {
     const mdnsUrl = lanExposed && mdnsActive && lanAddresses.length > 0
       ? `http://${this.mdnsHostname}:${port}/audience.html`
       : null;
+    const remoteMdnsUrl = lanExposed && mdnsActive && lanAddresses.length > 0
+      ? `http://${this.mdnsHostname}:${port}/remote`
+      : null;
+    const remoteLanUrl = lanAddresses.length > 0
+      ? `http://${lanAddresses[0]}:${port}/remote`
+      : null;
+    const remoteLocalUrl = `http://${localHost}:${port}/remote`;
     return {
       running: this.isListening,
       host: this.host,
@@ -777,7 +873,14 @@ class LocalAudienceServer {
       lanUrls,
       mdnsHostname: this.mdnsHostname,
       mdnsActive,
-      mdnsUrl
+      mdnsUrl,
+      remote: {
+        pin: this.remoteControl.getPin(),
+        clientCount: this.remoteControl.getClientCount(),
+        remoteLocalUrl,
+        remoteLanUrl,
+        remoteMdnsUrl
+      }
     };
   }
 }

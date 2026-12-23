@@ -4,6 +4,29 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.7.0 (Control Remoto en Red Local `capyworship.local/remote` con PIN, QR Offline y WebSocket) — *22 de Diciembre, 2026*
+
+Esta actualización menor (**v3.7.0**) incorpora el módulo de **Control Remoto en Red Local** para operar la proyección en vivo desde cualquier celular o tablet conectado al Wi-Fi de la iglesia, sin instalar apps adicionales ni depender de internet.
+
+### 🚀 Novedades Incluidas
+
+#### 📱 Control Remoto Web Mobile-First (`remote.html`, `electron/remote-control.js`, `electron/local-audience-server.js`)
+- **Acceso Directo desde LAN / mDNS:** Disponible en `http://capyworship.local:<PUERTO>/remote` (y respaldo por IP LAN) sobre el servidor HTTP existente en Modo Pro.
+- **Autenticación por PIN de 4 Dígitos y Seguridad:**
+  - PIN aleatorio generado al iniciar sesión (o personalizable desde **Ajustes**), validado mediante `POST /api/remote/auth`.
+  - Rate-limiting por IP (**máx. 5 intentos por minuto**, devolviendo `429 Too Many Requests`) y tokens efímeros exclusivamente en memoria (sin persistencia en disco).
+- **WebSocket Nativo (RFC 6455) en Tiempo Real (`/ws/remote`):**
+  - Sincronización inmediata del texto en pantalla, preview del siguiente slide, temporizador del Stage Display y lista de ítems de la sesión actual.
+  - Controles táctiles grandes (**Anterior**, **Siguiente**, **Clear Text**, **Blackout**) y selector rápido de canciones/sermones/versículos, ejecutados sin robar el foco de la ventana principal de cabina.
+  - Reconexión automática con **exponential backoff** (`0.5s → 8s`) al bloquear la pantalla o cambiar de punto de acceso Wi-Fi.
+- **Panel de Cabina con Código QR Offline (`src/js/qr-svg.js`, `index.html`, `src/js/app.js`):**
+  - Botón de acceso rápido en la barra superior (`#btn-quick-remote` con indicador de dispositivos conectados) y tarjeta **Control Remoto en Red Local** en **Ajustes** con código QR SVG 100% offline, PIN visible, **Regenerar PIN**, **Fijar PIN** y **Desconectar todos**.
+
+### 🧪 Verificación
+- Suite ampliada a **129 pruebas automatizadas** (nuevo **Grupo 38**: `REMOTE-01`, `REMOTE-02` y `REMOTE-03`), `eslint` limpio y empaquetado de producción con Electron verificado.
+
+---
+
 ## 🛠️ Versión 3.6.1 (Ajuste de Ventana Maximizada, Vúmetro Real por RMS y Mejora de Preview ON/OFF) — *20 de Diciembre, 2026*
 
 Esta actualización de parche (**v3.6.1**) corrige el desborde horizontal al maximizar la ventana de escritorio, reemplaza la estimación del vúmetro por medición real de señal de audio (evitando barras falsas en videos sin sonido) y mejora el indicador visual del botón **Preview ON/OFF**.

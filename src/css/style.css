@@ -8520,3 +8520,99 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
   letter-spacing: 0.04em;
   pointer-events: none;
 }
+
+/* =========================================================================
+   CONTROL REMOTO EN RED LOCAL (QR + PIN EN CABINA)
+   ========================================================================= */
+.btn-quick-remote {
+  position: relative;
+}
+
+.remote-topbar-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.85);
+  display: none;
+}
+
+.btn-quick-remote.has-clients .remote-topbar-dot {
+  display: block;
+}
+
+.settings-remote-card {
+  background: rgba(16, 185, 129, 0.07);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.remote-clients-badge {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  font-size: 0.68rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.remote-settings-grid {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.remote-qr-box {
+  width: 148px;
+  height: 148px;
+  border-radius: 10px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.remote-settings-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.remote-pin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.remote-pin-value {
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--accent-cyan);
+  line-height: 1.15;
+}
+
+.btn-remote-danger {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+
+.btn-remote-danger:hover {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
