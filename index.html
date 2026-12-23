@@ -122,6 +122,13 @@
       <!-- Right Section: Monitores Dropdown, Audiencia, Columnas & Menú de Herramientas -->
       <div class="header-right">
         <div class="output-launchers">
+          <!-- Badge discreto de nueva versión disponible (GitHub Releases) -->
+          <button type="button" id="btn-update-available-badge" class="btn-output btn-update-badge"
+            style="display: none;" title="Nueva versión de CapyWorship disponible">
+            <i data-lucide="download"></i>
+            <span id="lbl-update-badge-version">Nueva versión</span>
+          </button>
+
           <!-- 1. Dropdown de Asignación de Monitores -->
           <div id="monitors-dropdown-container" class="topbar-dropdown-container">
             <button type="button" id="btn-monitors-dropdown" class="btn-output btn-topbar-dropdown"
@@ -3140,6 +3147,29 @@
       <div class="modal-footer">
         <button type="button" id="btn-cancel-bulk-search" class="btn-modal-cancel">Cancelar</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Aviso no bloqueante de nueva versión (GitHub Releases) -->
+  <div id="update-available-banner" class="update-banner" role="status" aria-live="polite" style="display: none;">
+    <div class="update-banner-head">
+      <div class="update-banner-title">
+        <i data-lucide="sparkles" class="icon-gold"></i>
+        <span id="update-banner-heading">Nueva versión disponible</span>
+      </div>
+      <button type="button" id="btn-update-banner-close" class="update-banner-close" title="Ocultar por ahora" aria-label="Ocultar aviso">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div id="update-banner-sub" class="update-banner-sub">Hay una actualización lista en GitHub Releases.</div>
+    <div class="update-banner-actions">
+      <button type="button" id="btn-update-download" class="btn-primary update-banner-btn-primary">
+        <i data-lucide="external-link"></i>
+        <span>Ver novedades / Descargar</span>
+      </button>
+      <button type="button" id="btn-update-skip" class="btn-output update-banner-btn-skip">
+        <span>Omitir esta versión</span>
+      </button>
     </div>
   </div>
 </body>

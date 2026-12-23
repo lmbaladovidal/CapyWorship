@@ -232,6 +232,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('sessions:localMediaUpdated', handler);
       return () => ipcRenderer.removeListener('sessions:localMediaUpdated', handler);
     }
+  },
+  // Aviso de nueva versión (GitHub Releases)
+  updates: {
+    getAvailable: () => ipcRenderer.invoke('updates:getAvailable'),
+    skipVersion: (version) => ipcRenderer.invoke('updates:skipVersion', version),
+    openUrl: (url) => ipcRenderer.invoke('updates:openUrl', url),
+    checkNow: () => ipcRenderer.invoke('updates:checkNow'),
+    onAvailable: (callback) => {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('updates:available', handler);
+      return () => ipcRenderer.removeListener('updates:available', handler);
+    }
   }
 });
 

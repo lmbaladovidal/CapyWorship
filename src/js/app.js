@@ -144,6 +144,7 @@ class ProPresenterApp {
     this.initQuickAlertsUI();
     this.initCommandPalette();
     this.initTopbarDropdowns();
+    this.initUpdateCheckerUI();
 
     // Subscribe to state changes and sync displays
     store.subscribe((state, decks) => {
@@ -10860,7 +10861,6 @@ class ProPresenterApp {
       const version = this.selectedBibleVersion || 'RVR1960';
       this.selectedBibleBook = book.id;
       this.selectedBibleChapter = chapter;
-      this.selectedBibleVerse = verseStart;
       const verses = getChapterVerses(version, book.id, chapter) || [];
       const slice = verses.slice(verseStart - 1, verseEnd);
       const vText = slice.length > 0
@@ -10990,6 +10990,85 @@ class ProPresenterApp {
     const hasRemoteClients = document.getElementById('btn-quick-remote')?.classList.contains('has-clients') || false;
     const hasAlpha = document.getElementById('btn-toggle-alpha-bg')?.classList.contains('active') || false;
     toolsBtn.classList.toggle('has-indicator', hasAlert || hasRemoteClients || hasAlpha);
+  }
+
+  initUpdateCheckerUI() {
+    const updatesApi = window.electronAPI?.updates;
+    if (!updatesApi) return;
+
+    const badgeBtn = document.getElementById('btn-update-available-badge');
+    const badgeLabel = document.getElementById('lbl-update-badge-version');
+    const banner = document.getElementById('update-available-banner');
+    const heading = document.getElementById('update-banner-heading');
+    const sub = document.getElementById('update-banner-sub');
+    const btnDownload = document.getElementById('btn-update-download');
+    const btnSkip = document.getElementById('btn-update-skip');
+    const btnClose = document.getElementById('btn-update-banner-close');
+
+    this._availableUpdate = null;
+
+    const renderUpdateNotice = (info, { showBanner = true } = {}) => {
+      if (!info || !info.version) {
+        this._availableUpdate = null;
+        if (badgeBtn) badgeBtn.style.display = 'none';
+        if (banner) banner.style.display = 'none';
+        return;
+      }
+      this._availableUpdate = info;
+      const versionLabel = `v${info.version}`;
+      if (badgeLabel) badgeLabel.textContent = versionLabel;
+      if (badgeBtn) {
+        badgeBtn.style.display = '';
+        badgeBtn.title = `Nueva versión ${versionLabel} disponible`;
+      }
+      if (heading) heading.textContent = `Nueva versión ${versionLabel} disponible`;
+      if (sub) {
+        sub.textContent = info.currentVersion
+          ? `Versión actual: v${info.currentVersion}. Podés ver las novedades o descargar el instalador cuando termines.`
+          : 'Hay una nueva versión publicada en GitHub Releases.';
+      }
+      if (banner && showBanner) {
+        banner.style.display = 'flex';
+      }
+    };
+
+    badgeBtn?.addEventListener('click', () => {
+      if (!this._availableUpdate || !banner) return;
+      banner.style.display = banner.style.display === 'none' ? 'flex' : 'none';
+    });
+
+    btnClose?.addEventListener('click', () => {
+      if (banner) banner.style.display = 'none';
+    });
+
+    btnDownload?.addEventListener('click', () => {
+      const targetUrl = this._availableUpdate?.htmlUrl || this._availableUpdate?.downloadUrl;
+      if (targetUrl) {
+        updatesApi.openUrl(targetUrl).catch(() => {});
+      }
+    });
+
+    btnSkip?.addEventListener('click', async () => {
+      const ver = this._availableUpdate?.version;
+      if (!ver) return;
+      try {
+        await updatesApi.skipVersion(ver);
+      } catch (_) {}
+      renderUpdateNotice(null);
+      this.showToast(`Aviso omitido para la versión v${ver}.`, 'info');
+    });
+
+    if (typeof updatesApi.onAvailable === 'function') {
+      updatesApi.onAvailable((info) => {
+        renderUpdateNotice(info, { showBanner: true });
+      });
+    }
+
+    if (typeof updatesApi.getAvailable === 'function') {
+      updatesApi.getAvailable().then((info) => {
+        if (info) renderUpdateNotice(info, { showBanner: true });
+      }).catch(() => {});
+    }
   }
 }
 

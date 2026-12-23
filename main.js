@@ -13,6 +13,7 @@ const { writeFileAtomic, writeFileAtomicSync, createSerialRunner } = require('./
 const { getSystemFonts, getWindowsScreensInfo, mapDisplaysWithOsNumbers } = require('./electron/system-info');
 const { normalizeAppMode, loadAppMode, saveAppMode, isProMode, sanitizeBroadcastStateForMode } = require('./electron/app-config');
 const { createSessionsService } = require('./electron/sessions-service');
+const { UpdateChecker } = require('./electron/update-checker');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
 // ejecutables portables y versiones instaladas compartan y conserven el 100% de canciones, biblias y medios.
@@ -1195,6 +1196,35 @@ ipcMain.on('save-persistent-storage', (_event, storageSnapshot) => {
   scheduleSavePersistentStorage(storageSnapshot);
 });
 
+let updateChecker = null;
+
+ipcMain.handle('updates:getAvailable', () => {
+  return updateChecker ? updateChecker.getAvailableUpdate() : null;
+});
+
+ipcMain.handle('updates:skipVersion', (_event, version) => {
+  if (!updateChecker) return { ok: false, skippedVersion: null };
+  return updateChecker.skipVersion(version);
+});
+
+ipcMain.handle('updates:openUrl', async (_event, targetUrl) => {
+  const safeUrl = typeof targetUrl === 'string' && /^https:\/\/github\.com\/lmbaladovidal\/CapyWorship(\/|$)/i.test(targetUrl)
+    ? targetUrl
+    : 'https://github.com/lmbaladovidal/CapyWorship/releases/latest';
+  try {
+    await shell.openExternal(safeUrl);
+    return { ok: true };
+  } catch (err) {
+    console.warn('[UpdateChecker] No se pudo abrir URL externa:', err?.message || err);
+    return { ok: false };
+  }
+});
+
+ipcMain.handle('updates:checkNow', async () => {
+  if (!updateChecker) return { checked: false, update: null };
+  return updateChecker.checkForUpdates({ force: true });
+});
+
 // Splash Banner Startup IPC
 ipcMain.on('splash-status', (_event, payload) => {
   if (payload && payload.message) {
@@ -1225,6 +1255,18 @@ app.whenReady().then(() => {
   createSplashWindow();
   createMainWindow();
 
+  // Verificación silenciosa de nueva versión en GitHub Releases (delay de 7s para no afectar arranque)
+  updateChecker = new UpdateChecker({
+    currentVersion: app.getVersion(),
+    statePath: path.join(app.getPath('userData'), 'update-checker.json'),
+    onUpdateAvailable: (updateInfo) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updates:available', updateInfo);
+      }
+    }
+  });
+  updateChecker.scheduleStartupCheck(7000);
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       isMainRevealed = false;
@@ -1248,6 +1290,9 @@ app.on('will-quit', (event) => {
       new Promise((resolve) => setTimeout(resolve, 3000))
     ]).then(finish, finish);
     return;
+  }
+  if (updateChecker) {
+    updateChecker.cancel();
   }
   if (savePersistentDbTimer) {
     clearTimeout(savePersistentDbTimer);

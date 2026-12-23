@@ -4468,6 +4468,143 @@ test('PROJ-REORDER-01: Reordenar canciones en Projects con reorderProjectDecks p
 });
 
 // ----------------------------------------------------
+// GRUPO 41: AVISO DE NUEVA VERSIÓN (GITHUB RELEASES)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 41: Aviso de Nueva Versión (GitHub Releases)');
+
+await asyncTest('UPD-01: Comparación semver, detección de nuevo release, User-Agent y persistencia de skippedVersion', async () => {
+  const { compareSemver, isNewerVersion, UpdateChecker } = require('../electron/update-checker.js');
+
+  if (compareSemver('v3.9.0', '3.8.1') !== 1) throw new Error('v3.9.0 debería ser mayor que 3.8.1');
+  if (compareSemver('3.8.1', 'v3.8.1') !== 0) throw new Error('3.8.1 debería ser igual a v3.8.1');
+  if (compareSemver('3.8.0', '3.8.1') !== -1) throw new Error('3.8.0 debería ser menor que 3.8.1');
+  if (!isNewerVersion('3.9.0', '3.9.0-beta.1')) throw new Error('Release estable debe ser mayor que prerelease');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capyworship-upd-'));
+  const statePath = path.join(tmpDir, 'update-checker.json');
+  let capturedHeaders = null;
+  let notified = null;
+
+  const mockFetcher = async (_url, { headers }) => {
+    capturedHeaders = headers;
+    return {
+      statusCode: 200,
+      body: {
+        tag_name: 'v3.9.0',
+        name: 'CapyWorship v3.9.0',
+        html_url: 'https://github.com/lmbaladovidal/CapyWorship/releases/tag/v3.9.0',
+        published_at: '2026-12-25T12:00:00Z',
+        assets: [
+          {
+            name: 'CapyWorship Setup 3.9.0.exe',
+            browser_download_url: 'https://github.com/lmbaladovidal/CapyWorship/releases/download/v3.9.0/CapyWorship.Setup.3.9.0.exe'
+          }
+        ]
+      }
+    };
+  };
+
+  try {
+    const checker = new UpdateChecker({
+      currentVersion: '3.8.1',
+      statePath,
+      fetcher: mockFetcher,
+      onUpdateAvailable: (info) => { notified = info; }
+    });
+
+    const res = await checker.checkForUpdates({ now: 1_000_000 });
+    if (!res.checked || !res.update || res.update.version !== '3.9.0') {
+      throw new Error(`Se esperaba detectar v3.9.0, se obtuvo: ${JSON.stringify(res)}`);
+    }
+    if (!capturedHeaders || capturedHeaders['User-Agent'] !== 'CapyWorship/3.8.1') {
+      throw new Error(`Header User-Agent inesperado: ${JSON.stringify(capturedHeaders)}`);
+    }
+    if (!notified || !notified.downloadUrl.endsWith('.exe')) {
+      throw new Error('No se notificó el release con el asset instalador .exe');
+    }
+
+    // Omitir esta versión y verificar persistencia al reiniciar UpdateChecker
+    checker.skipVersion('3.9.0');
+    if (checker.getAvailableUpdate() !== null) {
+      throw new Error('La versión omitida no debería seguir devolviéndose como disponible');
+    }
+
+    const checkerReloaded = new UpdateChecker({
+      currentVersion: '3.8.1',
+      statePath,
+      fetcher: mockFetcher
+    });
+    if (checkerReloaded.getAvailableUpdate() !== null) {
+      throw new Error('skippedVersion no persistió entre reinicios');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('UPD-02: Fallo silencioso offline/timeout y respeto de rate-limit (403/429) con caché de 12h', async () => {
+  const { UpdateChecker } = require('../electron/update-checker.js');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capyworship-upd-rl-'));
+  const statePath = path.join(tmpDir, 'update-checker.json');
+
+  try {
+    // 1. Offline / timeout no lanza excepción
+    const offlineChecker = new UpdateChecker({
+      currentVersion: '3.8.1',
+      statePath,
+      fetcher: async () => { throw new Error('ENOTFOUND api.github.com'); }
+    });
+    const offlineRes = await offlineChecker.checkForUpdates({ now: 2_000_000 });
+    if (!offlineRes.offline || offlineRes.update !== null) {
+      throw new Error(`Respuesta offline inesperada: ${JSON.stringify(offlineRes)}`);
+    }
+
+    // 2. Rate-limit HTTP 429 cachea lastCheckedAt y evita nuevas llamadas durante 12h
+    let fetchCalls = 0;
+    const rateLimitedChecker = new UpdateChecker({
+      currentVersion: '3.8.1',
+      statePath,
+      checkIntervalMs: 12 * 60 * 60 * 1000,
+      fetcher: async () => {
+        fetchCalls += 1;
+        return { statusCode: 429, body: { message: 'API rate limit exceeded' } };
+      }
+    });
+    const rlRes1 = await rateLimitedChecker.checkForUpdates({ now: 5_000_000 });
+    if (!rlRes1.rateLimited || fetchCalls !== 1) {
+      throw new Error('No manejó HTTP 429 como rate-limit');
+    }
+    const rlRes2 = await rateLimitedChecker.checkForUpdates({ now: 5_000_000 + 60_000 });
+    if (!rlRes2.fromCache || fetchCalls !== 1) {
+      throw new Error('Debería haber usado caché tras rate-limit sin consultar nuevamente a GitHub');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('UPD-03: Contratos IPC en main.js/preload.js y UI de aviso discreto en index.html/app.js', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'main.js'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'preload.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(rootDir, 'src', 'js', 'app.js'), 'utf8');
+
+  if (!mainSrc.includes('updates:getAvailable') || !mainSrc.includes('updates:skipVersion') || !mainSrc.includes('updates:openUrl')) {
+    throw new Error('Faltan handlers IPC de updates en main.js');
+  }
+  if (!preloadSrc.includes('updates:available') || !preloadSrc.includes('skipVersion')) {
+    throw new Error('Falta puente preload.js para updates');
+  }
+  if (!htmlSrc.includes('id="btn-update-available-badge"') || !htmlSrc.includes('id="update-available-banner"')) {
+    throw new Error('Falta badge o banner de actualización en index.html');
+  }
+  if (!appSrc.includes('initUpdateCheckerUI')) {
+    throw new Error('Falta initUpdateCheckerUI en src/js/app.js');
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');

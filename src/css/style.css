@@ -9052,3 +9052,110 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
 .btn-topbar-tools.has-indicator .topbar-tools-dot {
   display: block;
 }
+
+/* =========================================================================
+   AVISO DISCRETO DE NUEVA VERSIÓN (GITHUB RELEASES)
+   ========================================================================= */
+.btn-update-badge {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 9px;
+}
+
+.btn-update-badge:hover {
+  background: rgba(16, 185, 129, 0.28);
+  color: #a7f3d0;
+}
+
+.update-banner {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1400;
+  width: min(360px, calc(100vw - 32px));
+  background: var(--cw-bg-surface, #11161f);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: updateBannerSlideIn 0.22s ease-out;
+}
+
+@keyframes updateBannerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.update-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.update-banner-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.update-banner-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+}
+
+.update-banner-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.update-banner-btn-primary {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  padding: 6px 10px;
+}
+
+.update-banner-btn-skip {
+  font-size: 0.72rem;
+  padding: 6px 9px;
+}

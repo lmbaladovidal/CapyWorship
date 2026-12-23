@@ -4,6 +4,22 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.9.0 (Aviso Discreto de Nueva Versión vía GitHub Releases) — *23 de Diciembre, 2026*
+
+Esta actualización menor (**v3.9.0**) agrega verificación automática y silenciosa de nuevas versiones publicadas en **GitHub Releases** (`lmbaladovidal/CapyWorship`), avisando en cabina sin interrumpir la operación en vivo ni afectar el arranque sin conexión.
+
+### 🚀 Novedades Incluidas
+
+#### 🔔 Aviso de Nueva Versión (`electron/update-checker.js`, `main.js`, `preload.js`, `index.html`, `src/css/style.css`, `src/js/app.js`)
+- **Chequeo Silencioso en Segundo Plano:** 7 segundos después de iniciar la app, consulta `releases/latest` con `User-Agent: CapyWorship/<version>` y timeout de 5 segundos, comparando `tag_name` contra `app.getVersion()` mediante comparación semántica (**semver**).
+- **Notificación No Intrusiva en Cabina:** Cuando existe una versión superior no omitida, muestra un badge discreto en la barra superior (`#btn-update-available-badge`) y un banner flotante no bloqueante (`#update-available-banner`) con **"Ver novedades / Descargar"** (abre GitHub en navegador externo mediante `shell.openExternal`) y **"Omitir esta versión"**.
+- **Persistencia y Resiliencia:** Guarda `skippedVersion` y el timestamp del último chequeo en `userData/update-checker.json` con caché de 12 horas para respetar rate-limits (`HTTP 403/429`). Sin internet o ante timeout, falla silenciosamente con solo log local.
+
+### 🧪 Verificación
+- Suite ampliada a **138 pruebas automatizadas** (nuevo **Grupo 41**: `UPD-01`, `UPD-02`, `UPD-03`), **ESLint** sin errores y compilación firmada de **Electron** (`CapyWorship Setup 3.9.0.exe` y ejecutable portable) verificada.
+
+---
+
 ## 🛠️ Versión 3.8.1 (Barra Superior Ordenada, Preview PPT/PDF en Control Remoto y Mejoras de Red Local) — *23 de Diciembre, 2026*
 
 Esta actualización de parche (**v3.8.1**) refina la barra superior de cabina con menús desplegables dedicados, suma vista previa de diapositivas PPT/PDF en el Control Remoto móvil y mejora la confiabilidad de conexión en red local.
