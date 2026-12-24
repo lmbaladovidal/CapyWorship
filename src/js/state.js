@@ -616,38 +616,56 @@ export class Store {
       });
     });
     if (typeof window !== 'undefined') {
-      const pendingBlobPromises = [];
-      allMediaCollections.forEach(collection => {
-        if (!Array.isArray(collection)) return;
-        collection.forEach(item => {
-          if (item.url && item.url.startsWith('blob:')) {
-            if (item.filePath) {
-              item.url = 'file:///' + item.filePath.replace(/\\/g, '/');
-            } else if (item.id) {
-              pendingBlobPromises.push(
-                MediaCache.getBlob(item.id).then(blob => {
-                  if (blob) {
-                    item.url = URL.createObjectURL(blob);
-                    return true;
-                  }
-                  return false;
-                }).catch(() => false)
-              );
-            }
-          }
-        });
-      });
-      if (pendingBlobPromises.length > 0) {
-        Promise.all(pendingBlobPromises).then(results => {
-          if (results.some(Boolean)) {
-            this.notify();
-          }
-        });
-      }
+      this.rehydrateMediaBlobs(allMediaCollections);
     }
 
     // Provider for new windows requesting current state on launch
     sync.setStateProvider(() => this.getProjectionPayload());
+  }
+
+  rehydrateMediaBlobs(collections = []) {
+    if (typeof window === 'undefined' || !Array.isArray(collections)) return Promise.resolve(false);
+    const pendingBlobPromises = [];
+    const blobUrlById = new Map();
+
+    collections.forEach((collection) => {
+      if (!Array.isArray(collection)) return;
+      collection.forEach((item) => {
+        if (!item || typeof item !== 'object') return;
+        if (item.url && item.url.startsWith('blob:')) {
+          if (item.filePath) {
+            item.url = 'file:///' + item.filePath.replace(/\\/g, '/');
+          } else if (item.id) {
+            if (!blobUrlById.has(item.id)) {
+              const p = MediaCache.getBlob(item.id)
+                .then((blob) => (blob ? URL.createObjectURL(blob) : null))
+                .catch(() => null);
+              blobUrlById.set(item.id, p);
+            }
+            const oldUrl = item.url;
+            pendingBlobPromises.push(
+              blobUrlById.get(item.id).then((freshUrl) => {
+                if (!freshUrl) return false;
+                item.url = freshUrl;
+                if (this.state.activeVideoUrl === oldUrl) {
+                  this.state.activeVideoUrl = freshUrl;
+                }
+                return true;
+              })
+            );
+          }
+        }
+      });
+    });
+
+    if (pendingBlobPromises.length === 0) return Promise.resolve(false);
+    return Promise.all(pendingBlobPromises).then((results) => {
+      const changed = results.some(Boolean);
+      if (changed) {
+        this.notify();
+      }
+      return changed;
+    });
   }
 
   get activeDeck() {
@@ -2143,6 +2161,10 @@ export class Store {
     this.state.mediaLibrary = library;
     this.state.mediaQueue = queue;
 
+    if (typeof window !== 'undefined') {
+      this.rehydrateMediaBlobs([this.state.mediaLibrary, this.state.mediaQueue]);
+    }
+
     if (shouldNotify) {
       this.notify();
     }
@@ -3011,20 +3033,163 @@ export class Store {
     this.notify();
   }
 
-  canDispatchStage() {
+  canDispatchStageMain() {
     const mainLib = this.getCombinedStagePool('main');
-    const secLib = this.getCombinedStagePool('secondary');
     const queue = Array.isArray(this.state.stageMainQueue) ? this.state.stageMainQueue : [];
-
-    const hasValidMain = queue.length > 0
+    return queue.length > 0
       ? queue.some(id => mainLib.some(m => m.id === id))
       : Boolean(this.state.stageMainSelectedId && mainLib.some(m => m.id === this.state.stageMainSelectedId));
+  }
 
-    const hasValidSecondary = Boolean(
+  canDispatchStageSecondary() {
+    const secLib = this.getCombinedStagePool('secondary');
+    return Boolean(
       this.state.stageSecondarySelectedId && secLib.some(m => m.id === this.state.stageSecondarySelectedId)
     );
+  }
 
-    return hasValidMain && hasValidSecondary;
+  canDispatchStage() {
+    return this.canDispatchStageMain() && this.canDispatchStageSecondary();
+  }
+
+  _buildStageVideoPayload(item, loop) {
+    if (!item) return null;
+    const isImg = isMediaItemImage(item);
+    return {
+      id: item.id,
+      src: item.url,
+      name: item.name,
+      type: isImg
+        ? ((item.type && item.type.startsWith('image/')) ? item.type : 'image/png')
+        : (item.type || 'video/mp4'),
+      isImage: isImg,
+      loop: Boolean(loop)
+    };
+  }
+
+  _resetGlobalMediaForStageDispatch() {
+    this.state.isMediaPaused = false;
+    this.state.mediaPlaybackCommand = null;
+    this.state.isMediaCleared = false;
+
+    // Al activar fondos de Combinación, deseleccionar cualquier fondo individual previo de la galería Media
+    // para que al volver a Shows no quede ningún video individual seleccionado ni pise la combinación al proyectar letras.
+    this.state.activeVideoUrl = "";
+    this.state.activeVideoName = "";
+    this.state.activeVideoTitle = "";
+    this.state.activeVideoType = "";
+    this.state.activeVideoIsImage = false;
+    this.state.mediaQueue = [];
+  }
+
+  _buildCarriedGlobalStageMedia() {
+    if (this.state.isMediaCleared || !this.state.activeVideoUrl) return null;
+    const url = this.state.activeVideoUrl;
+    const rawType = this.state.activeVideoType || '';
+    const isImg = Boolean(
+      this.state.activeVideoIsImage ||
+      rawType.startsWith('image/') ||
+      /\.(jpeg|jpg|gif|png|webp|svg|bmp)($|\?)/i.test(url) ||
+      url.startsWith('data:image/')
+    );
+    return {
+      id: 'carried-global-media',
+      src: url,
+      name: this.state.activeVideoName || this.state.activeVideoTitle || 'Fondo actual',
+      type: isImg ? (rawType.startsWith('image/') ? rawType : 'image/png') : (rawType || 'video/mp4'),
+      isImage: isImg,
+      loop: true,
+      carriedFromGlobal: true
+    };
+  }
+
+  dispatchStageMainOnly() {
+    if (!this.canDispatchStageMain()) return null;
+
+    const mainLib = this.getCombinedStagePool('main');
+    const queueIds = (this.state.stageMainQueue || []).filter(id => mainLib.some(m => m.id === id));
+
+    let firstMainItem = null;
+    if (queueIds.length > 0) {
+      this.state.stageMainQueue = queueIds;
+      this.state.stageActiveQueueIndex = 0;
+      firstMainItem = mainLib.find(m => m.id === queueIds[0]) || null;
+    } else {
+      this.state.stageActiveQueueIndex = -1;
+      firstMainItem = mainLib.find(m => m.id === this.state.stageMainSelectedId) || null;
+    }
+    if (!firstMainItem) return null;
+
+    const now = Date.now();
+    const prevStage = (this.state.stageMedia && this.state.stageMedia.active) ? this.state.stageMedia : null;
+    const preservedSyncTs = prevStage?.syncTimestamp || now;
+    const preservedSecPlayId = prevStage?.secondaryPlayInstanceId || preservedSyncTs;
+    // Si no había stageMedia activo pero sí un fondo proyectándose desde Shows, conservarlo en Columnas
+    const preservedSecondary = prevStage?.secondaryVideo
+      ? { ...prevStage.secondaryVideo }
+      : this._buildCarriedGlobalStageMedia();
+
+    this.state.stageQueueFinished = false;
+    this._resetGlobalMediaForStageDispatch();
+
+    const isSingleItemLoop = Boolean(this.state.stageMainLoop && queueIds.length <= 1);
+    const nextPlayInstanceId = (prevStage?.playInstanceId && now <= prevStage.playInstanceId)
+      ? prevStage.playInstanceId + 1
+      : now;
+
+    this.state.stageMedia = {
+      active: true,
+      syncTimestamp: preservedSyncTs,
+      playInstanceId: nextPlayInstanceId,
+      secondaryPlayInstanceId: preservedSecPlayId,
+      mainLoop: Boolean(this.state.stageMainLoop),
+      mainEnded: false,
+      queueIndex: this.state.stageActiveQueueIndex,
+      queueTotal: queueIds.length,
+      mainVideo: this._buildStageVideoPayload(firstMainItem, isSingleItemLoop),
+      secondaryVideo: preservedSecondary
+    };
+
+    this.notify();
+    return this.state.stageMedia;
+  }
+
+  dispatchStageSecondaryOnly() {
+    if (!this.canDispatchStageSecondary()) return null;
+
+    const secLib = this.getCombinedStagePool('secondary');
+    const secondaryItem = secLib.find(m => m.id === this.state.stageSecondarySelectedId) || null;
+    if (!secondaryItem) return null;
+
+    const now = Date.now();
+    const prevStage = (this.state.stageMedia && this.state.stageMedia.active) ? this.state.stageMedia : null;
+    const preservedSyncTs = prevStage?.syncTimestamp || now;
+    const preservedMainPlayId = prevStage?.playInstanceId || preservedSyncTs;
+    // Si no había stageMedia activo pero sí un fondo proyectándose desde Shows, conservarlo en Principal
+    const preservedMain = prevStage?.mainVideo
+      ? { ...prevStage.mainVideo }
+      : this._buildCarriedGlobalStageMedia();
+    const nextSecPlayId = (prevStage?.secondaryPlayInstanceId && now <= prevStage.secondaryPlayInstanceId)
+      ? prevStage.secondaryPlayInstanceId + 1
+      : now;
+
+    this._resetGlobalMediaForStageDispatch();
+
+    this.state.stageMedia = {
+      active: true,
+      syncTimestamp: preservedSyncTs,
+      playInstanceId: preservedMainPlayId,
+      secondaryPlayInstanceId: nextSecPlayId,
+      mainLoop: prevStage ? Boolean(prevStage.mainLoop) : Boolean(this.state.stageMainLoop),
+      mainEnded: prevStage ? Boolean(prevStage.mainEnded) : false,
+      queueIndex: prevStage && typeof prevStage.queueIndex === 'number' ? prevStage.queueIndex : -1,
+      queueTotal: prevStage && typeof prevStage.queueTotal === 'number' ? prevStage.queueTotal : 0,
+      mainVideo: preservedMain,
+      secondaryVideo: this._buildStageVideoPayload(secondaryItem, true)
+    };
+
+    this.notify();
+    return this.state.stageMedia;
   }
 
   dispatchStageToScreens() {
@@ -3049,21 +3214,7 @@ export class Store {
 
     const now = Date.now();
     this.state.stageQueueFinished = false;
-    this.state.isMediaPaused = false;
-    this.state.mediaPlaybackCommand = null;
-    this.state.isMediaCleared = false;
-
-    // Al activar una combinación de fondos, deseleccionar cualquier fondo individual previo de la galería Media
-    // para que al volver a Shows no quede ningún video individual seleccionado ni pise la combinación al proyectar letras.
-    this.state.activeVideoUrl = "";
-    this.state.activeVideoName = "";
-    this.state.activeVideoTitle = "";
-    this.state.activeVideoType = "";
-    this.state.activeVideoIsImage = false;
-    this.state.mediaQueue = [];
-
-    const mainIsImg = isMediaItemImage(firstMainItem);
-    const secIsImg = isMediaItemImage(secondaryItem);
+    this._resetGlobalMediaForStageDispatch();
 
     const isSingleItemLoop = Boolean(this.state.stageMainLoop && queueIds.length <= 1);
 
@@ -3071,26 +3222,13 @@ export class Store {
       active: true,
       syncTimestamp: now,
       playInstanceId: now,
+      secondaryPlayInstanceId: now,
       mainLoop: Boolean(this.state.stageMainLoop),
       mainEnded: false,
       queueIndex: this.state.stageActiveQueueIndex,
       queueTotal: queueIds.length,
-      mainVideo: {
-        id: firstMainItem.id,
-        src: firstMainItem.url,
-        name: firstMainItem.name,
-        type: mainIsImg ? ((firstMainItem.type && firstMainItem.type.startsWith('image/')) ? firstMainItem.type : 'image/png') : (firstMainItem.type || 'video/mp4'),
-        isImage: mainIsImg,
-        loop: isSingleItemLoop
-      },
-      secondaryVideo: {
-        id: secondaryItem.id,
-        src: secondaryItem.url,
-        name: secondaryItem.name,
-        type: secIsImg ? ((secondaryItem.type && secondaryItem.type.startsWith('image/')) ? secondaryItem.type : 'image/png') : (secondaryItem.type || 'video/mp4'),
-        isImage: secIsImg,
-        loop: true
-      }
+      mainVideo: this._buildStageVideoPayload(firstMainItem, isSingleItemLoop),
+      secondaryVideo: this._buildStageVideoPayload(secondaryItem, true)
     };
 
     this.notify();

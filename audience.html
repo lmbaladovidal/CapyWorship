@@ -410,6 +410,7 @@
       // 2. Capa de Fondo Multimedia: Combinación (stageMedia.mainVideo) o Fondo Individual (activeVideoUrl)
       const stageMedia = (state && state.stageMedia && state.stageMedia.active) ? state.stageMedia : null;
       if (stageMedia && !isBackgroundForceHidden && !state.isMediaCleared) {
+        const prevNormalVideoUrl = currentVideoUrl;
         isStageMediaActive = true;
         currentVideoUrl = "";
         currentMediaPlayId = 0;
@@ -465,6 +466,12 @@
           bgVideoA.pause();
           bgVideoB.pause();
           currentStageMainSrc = "";
+        } else if (stageMedia.mainVideo?.carriedFromGlobal && prevNormalVideoUrl && mainSrc === prevNormalVideoUrl) {
+          // Hereda el mismo fondo que ya se estaba proyectando desde Shows -> continuar sin reiniciar ni parpadear
+          currentStageSyncTimestamp = stageMedia.syncTimestamp || 0;
+          currentStagePlayInstanceId = incomingPlayInstanceId;
+          currentStageMainSrc = mainSrc;
+          currentStageQueueIdx = incomingQueueIdx;
         } else if (
           stageMedia.syncTimestamp !== currentStageSyncTimestamp ||
           incomingPlayInstanceId !== currentStagePlayInstanceId ||

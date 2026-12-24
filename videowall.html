@@ -190,6 +190,7 @@
       // MODO STAGE: Prioridad a stageMedia.secondaryVideo sobre fondos normales y videowallImageMode
       const stageMedia = (state.stageMedia && state.stageMedia.active) ? state.stageMedia : null;
       if (stageMedia) {
+        const prevNormalVideoUrl = currentVideoUrl;
         isStageMediaActive = true;
         currentVideoUrl = "";
         currentMediaPlayId = 0;
@@ -208,12 +209,14 @@
         videoEl.loop = secLoop;
         videoEl.muted = true;
 
+        const incomingSecPlayId = stageMedia.secondaryPlayInstanceId || stageMedia.syncTimestamp || 0;
+
         if (!secSrc) {
           fadeOutToBlackout();
           currentStageSecondarySrc = "";
         } else if (secIsImage) {
           // Imagen asignada directamente al monitor secundario (Videowall) desde Stage
-          currentStageSyncTimestamp = stageMedia.syncTimestamp || 0;
+          currentStageSyncTimestamp = incomingSecPlayId;
           currentStageSecondarySrc = secSrc;
           if (stageImgEl) {
             if (stageImgEl.getAttribute('src') !== secSrc) {
@@ -226,13 +229,16 @@
           scheduleVideoPauseAfterFade();
         } else {
           if (stageImgEl) stageImgEl.style.opacity = '0';
+          const isSeamlessGlobalCarry = Boolean(
+            secVideo?.carriedFromGlobal && prevNormalVideoUrl && secSrc === prevNormalVideoUrl
+          );
           const isSameStageSecondary =
-            stageMedia.syncTimestamp === currentStageSyncTimestamp &&
-            secSrc === currentStageSecondarySrc;
+            isSeamlessGlobalCarry ||
+            (incomingSecPlayId === currentStageSyncTimestamp && secSrc === currentStageSecondarySrc);
 
-          // Si cambia únicamente mainVideo.src (por avance de la cola superior) pero secondaryVideo.src y syncTimestamp no cambiaron, NO reiniciar
+          // Si cambia únicamente mainVideo.src (avance de cola o envío solo Principal) o hereda el video que ya sonaba desde Shows, NO reiniciar
           if (!isSameStageSecondary) {
-            currentStageSyncTimestamp = stageMedia.syncTimestamp || 0;
+            currentStageSyncTimestamp = incomingSecPlayId;
             currentStageSecondarySrc = secSrc;
 
             videoEl.src = secSrc;
@@ -254,6 +260,8 @@
               }
             }
           } else {
+            currentStageSyncTimestamp = incomingSecPlayId;
+            currentStageSecondarySrc = secSrc;
             videoEl.style.opacity = '1';
             if (state.isMediaPaused) {
               if (!videoEl.paused) videoEl.pause();

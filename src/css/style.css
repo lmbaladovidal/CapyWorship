@@ -9159,3 +9159,41 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
   font-size: 0.72rem;
   padding: 6px 9px;
 }
+
+/* Botones de envío individual por pantalla en Combinación (Salida 1 / Salida 2) */
+.btn-stage-send-single {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.22);
+  color: #e0f2fe;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.btn-stage-send-single:hover:not(:disabled) {
+  background: rgba(14, 165, 233, 0.36);
+  border-color: rgba(56, 189, 248, 0.75);
+}
+
+.btn-stage-send-single.btn-stage-send-secondary {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.22);
+  color: #d1fae5;
+}
+
+.btn-stage-send-single.btn-stage-send-secondary:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.36);
+  border-color: rgba(52, 211, 153, 0.75);
+}
+
+.btn-stage-send-single:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}

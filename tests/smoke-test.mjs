@@ -4604,6 +4604,78 @@ test('UPD-03: Contratos IPC en main.js/preload.js y UI de aviso discreto en inde
   }
 });
 
+test('STAGE-SINGLE-01: Envío individual por pantalla en Combinación (solo Principal o solo Columnas) sin reiniciar la otra salida', () => {
+  globalThis.localStorage.clear();
+  const s = new Store();
+  const [m1, m2] = s.addStageMediaBatch('main', [
+    { id: 'sm-1', name: 'Main1.mp4', url: 'file:///main1.mp4', type: 'video/mp4' },
+    { id: 'sm-2', name: 'Main2.mp4', url: 'file:///main2.mp4', type: 'video/mp4' }
+  ]);
+  const [c1, c2] = s.addStageMediaBatch('secondary', [
+    { id: 'sc-1', name: 'Col1.mp4', url: 'file:///col1.mp4', type: 'video/mp4' },
+    { id: 'sc-2', name: 'Col2.mp4', url: 'file:///col2.mp4', type: 'video/mp4' }
+  ]);
+
+  // 1. Solo Principal seleccionado -> se puede enviar Principal aunque no haya Columnas
+  s.selectStageMainVideo(m1.id);
+  if (!s.canDispatchStageMain() || s.canDispatchStageSecondary() || s.canDispatchStage()) {
+    throw new Error('Estado de disponibilidad inesperado con solo Principal seleccionado');
+  }
+  const d1 = s.dispatchStageMainOnly();
+  if (!d1 || !d1.active || d1.mainVideo?.src !== m1.url || d1.secondaryVideo !== null) {
+    throw new Error('dispatchStageMainOnly() debe activar solo mainVideo y dejar secondaryVideo en null');
+  }
+
+  // 2. Ahora seleccionar Columnas y enviar solo Columnas -> NO debe reiniciar playInstanceId ni perder mainVideo
+  const mainPlayBefore = d1.playInstanceId;
+  s.selectStageSecondaryVideo(c1.id);
+  const d2 = s.dispatchStageSecondaryOnly();
+  if (!d2 || d2.mainVideo?.src !== m1.url || d2.secondaryVideo?.src !== c1.url) {
+    throw new Error('dispatchStageSecondaryOnly() debe conservar mainVideo y cargar secondaryVideo');
+  }
+  if (d2.playInstanceId !== mainPlayBefore) {
+    throw new Error('dispatchStageSecondaryOnly() no debe alterar playInstanceId de Principal');
+  }
+
+  // 3. Cambiar solo Principal a m2 -> NO debe alterar secondaryPlayInstanceId ni perder Columnas
+  const secPlayBefore = d2.secondaryPlayInstanceId;
+  s.selectStageMainVideo(m2.id);
+  const d3 = s.dispatchStageMainOnly();
+  if (!d3 || d3.mainVideo?.src !== m2.url || d3.secondaryVideo?.src !== c1.url) {
+    throw new Error('dispatchStageMainOnly() debe cambiar mainVideo y conservar secondaryVideo');
+  }
+  if (d3.secondaryPlayInstanceId !== secPlayBefore) {
+    throw new Error('dispatchStageMainOnly() no debe alterar secondaryPlayInstanceId de Columnas');
+  }
+
+  // 4. Cambiar solo Columnas a c2 -> actualiza secondaryPlayInstanceId sin tocar mainVideo
+  s.selectStageSecondaryVideo(c2.id);
+  const d4 = s.dispatchStageSecondaryOnly();
+  if (!d4 || d4.secondaryVideo?.src !== c2.url || d4.mainVideo?.src !== m2.url || d4.secondaryPlayInstanceId === secPlayBefore) {
+    throw new Error('dispatchStageSecondaryOnly() debe actualizar secondaryVideo y secondaryPlayInstanceId conservando mainVideo');
+  }
+
+  // 5. Venir desde Shows con un fondo activo y enviar solo Principal -> Columnas debe heredar el fondo de Shows (sin irse a negro)
+  const sShows1 = new Store();
+  const [smA] = sShows1.addStageMediaBatch('main', [{ id: 'sh-m1', name: 'NewMain.mp4', url: 'file:///new-main.mp4', type: 'video/mp4' }]);
+  sShows1.setActiveVideo('file:///shows-bg.mp4', 'ShowsBg.mp4', 'video/mp4');
+  sShows1.selectStageMainVideo(smA.id);
+  const dFromShowsMain = sShows1.dispatchStageMainOnly();
+  if (!dFromShowsMain || dFromShowsMain.mainVideo?.src !== smA.url || dFromShowsMain.secondaryVideo?.src !== 'file:///shows-bg.mp4') {
+    throw new Error('Al venir desde Shows y enviar solo Principal, Columnas debe conservar el fondo de Shows');
+  }
+
+  // 6. Venir desde Shows con un fondo activo y enviar solo Columnas -> Principal debe heredar el fondo de Shows (sin irse a negro)
+  const sShows2 = new Store();
+  const [scA] = sShows2.addStageMediaBatch('secondary', [{ id: 'sh-c1', name: 'NewCol.mp4', url: 'file:///new-col.mp4', type: 'video/mp4' }]);
+  sShows2.setActiveVideo('file:///shows-bg2.mp4', 'ShowsBg2.mp4', 'video/mp4');
+  sShows2.selectStageSecondaryVideo(scA.id);
+  const dFromShowsSec = sShows2.dispatchStageSecondaryOnly();
+  if (!dFromShowsSec || dFromShowsSec.secondaryVideo?.src !== scA.url || dFromShowsSec.mainVideo?.src !== 'file:///shows-bg2.mp4') {
+    throw new Error('Al venir desde Shows y enviar solo Columnas, Principal debe conservar el fondo de Shows');
+  }
+});
+
 // ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------

@@ -4,6 +4,24 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## 🛠️ Versión 3.9.1 (Envío Individual por Pantalla en Combinación y Rehidratación de Medios por Sesión) — *24 de Diciembre, 2026*
+
+Esta actualización de parche (**v3.9.1**) incorpora el envío independiente de fondos en **Combinación** (solo Principal o solo Columnas sin cortar la otra pantalla) y corrige la rehidratación de medios guardados al reiniciar la aplicación.
+
+### 🚀 Mejoras y Correcciones Incluidas
+
+#### 🎛️ Envío Individual por Pantalla en Combinación (`index.html`, `src/css/style.css`, `src/js/app.js`, `src/js/state.js`, `audience.html`, `videowall.html`)
+- **Botones Dedicados en Cada Salida:** Nuevos botones **Enviar Principal** (`#btn-stage-send-main`) en Salida 1 y **Enviar Columnas** (`#btn-stage-send-secondary`) en Salida 2, manteniendo **Enviar a pantallas** para disparar ambos fondos sincronizados juntos.
+- **Continuidad Sin Cortes ni Pantallas Negras:** Cambiar solo Principal conserva Columnas sin reiniciar (`secondaryPlayInstanceId`), y cambiar solo Columnas conserva Principal sin reiniciar (`playInstanceId`). Además, si venís desde **Shows** con un fondo activo y enviás una sola salida en Combinación, la otra salida hereda automáticamente el fondo actual sin irse a negro ni parpadear.
+
+#### 🔁 Rehidratación de Medios Guardados entre Reinicios (`src/js/state.js`)
+- `applySessionMediaState()` ahora invoca `rehydrateMediaBlobs()` para restaurar desde `MediaCache` (IndexedDB) cualquier medio con URL `blob:` guardada al reabrir la app o cambiar de sesión, garantizando que todos los videos guardados reproduzcan de inmediato en **Shows** y **Combinación**.
+
+### 🧪 Verificación
+- Suite ampliada a **139 pruebas automatizadas** (nuevo test `STAGE-SINGLE-01`), **ESLint** sin errores y compilación firmada de **Electron** (`CapyWorship Setup 3.9.1.exe` y ejecutable portable) verificada.
+
+---
+
 ## ✨ Versión 3.9.0 (Aviso Discreto de Nueva Versión vía GitHub Releases) — *23 de Diciembre, 2026*
 
 Esta actualización menor (**v3.9.0**) agrega verificación automática y silenciosa de nuevas versiones publicadas en **GitHub Releases** (`lmbaladovidal/CapyWorship`), avisando en cabina sin interrumpir la operación en vivo ni afectar el arranque sin conexión.

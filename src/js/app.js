@@ -3396,6 +3396,8 @@ class ProPresenterApp {
     const btnSecAddPhysFolder = document.getElementById('btn-stage-sec-add-phys-folder');
     const btnSecAddVirtFolder = document.getElementById('btn-stage-sec-add-virt-folder');
     const btnSendScreens = document.getElementById('btn-stage-send-screens');
+    const btnSendMain = document.getElementById('btn-stage-send-main');
+    const btnSendSecondary = document.getElementById('btn-stage-send-secondary');
     const btnClearSelection = document.getElementById('btn-stage-clear-selection');
     const btnStopStage = document.getElementById('btn-stage-stop-playback');
     const btnMainLoop = document.getElementById('btn-stage-main-loop');
@@ -3510,6 +3512,36 @@ class ProPresenterApp {
         const secMonLabel = this.getDisplayShortLabel(this.selectedVideowallDisplayId, 'Monitor Columnas');
         this.showToast(
           `Enviado: ${mainMonLabel} ➔ ${dispatched.mainVideo?.name || '--'} | ${secMonLabel} ➔ ${dispatched.secondaryVideo?.name || '--'}`,
+          'success'
+        );
+      }
+    });
+
+    btnSendMain?.addEventListener('click', async () => {
+      if (!store.canDispatchStageMain()) return;
+      if (window.electronAPI && this.isAudienceOpen && this.selectedAudienceDisplayId && window.electronAPI.openAudienceWindow) {
+        await window.electronAPI.openAudienceWindow(this.selectedAudienceDisplayId);
+      }
+      const dispatched = store.dispatchStageMainOnly();
+      if (dispatched) {
+        const mainMonLabel = this.getDisplayShortLabel(this.selectedAudienceDisplayId, 'Monitor Principal');
+        this.showToast(
+          `Enviado solo Principal (${mainMonLabel}): ${dispatched.mainVideo?.name || '--'}`,
+          'success'
+        );
+      }
+    });
+
+    btnSendSecondary?.addEventListener('click', async () => {
+      if (!store.canDispatchStageSecondary()) return;
+      if (window.electronAPI && this.isVideowallOpen && this.selectedVideowallDisplayId && window.electronAPI.openVideowall) {
+        await window.electronAPI.openVideowall(this.selectedVideowallDisplayId);
+      }
+      const dispatched = store.dispatchStageSecondaryOnly();
+      if (dispatched) {
+        const secMonLabel = this.getDisplayShortLabel(this.selectedVideowallDisplayId, 'Monitor Columnas');
+        this.showToast(
+          `Enviado solo Columnas (${secMonLabel}): ${dispatched.secondaryVideo?.name || '--'}`,
           'success'
         );
       }
@@ -4075,6 +4107,8 @@ class ProPresenterApp {
     const lblSummaryMain = document.getElementById('lbl-stage-summary-main');
     const lblSummarySec = document.getElementById('lbl-stage-summary-secondary');
     const btnSendScreens = document.getElementById('btn-stage-send-screens');
+    const btnSendMain = document.getElementById('btn-stage-send-main');
+    const btnSendSecondary = document.getElementById('btn-stage-send-secondary');
     const btnStopStage = document.getElementById('btn-stage-stop-playback');
     const btnMainLoop = document.getElementById('btn-stage-main-loop');
     const lblMainLoop = document.getElementById('lbl-stage-main-loop');
@@ -4172,6 +4206,12 @@ class ProPresenterApp {
 
     if (btnSendScreens) {
       btnSendScreens.disabled = !store.canDispatchStage();
+    }
+    if (btnSendMain) {
+      btnSendMain.disabled = !store.canDispatchStageMain();
+    }
+    if (btnSendSecondary) {
+      btnSendSecondary.disabled = !store.canDispatchStageSecondary();
     }
 
     if (btnStopStage) {
