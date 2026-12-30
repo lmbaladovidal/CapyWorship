@@ -1,6 +1,6 @@
 # 📖 Manual de Usuario — CapyWorship
 
-> **Versión del Software:** `v3.10.0`  
+> **Versión del Software:** `v4.0.0`  
 > **Propósito:** Guía integral de operación para operadores de medios, técnicos de sonido/video, pastores y líderes de alabanza en cultos, congresos y transmisiones en vivo.
 
 ---

@@ -4,6 +4,29 @@ Fuente oficial de historial de versiones, novedades, mejoras y correcciones de *
 
 ---
 
+## ✨ Versión 4.0.0 (Lanzamiento Mayor: CI/CD Multiplataforma, Higiene del Repositorio, Documentación Unificada y Base TypeScript/Zod) — *30 de Diciembre, 2026*
+
+Este lanzamiento mayor (**v4.0.0**) consolida todas las capacidades de la serie `v3.x` (Combinaciones de Video guardables con carpeta virtual global, Sesiones aisladas + 12 Temas, Control Remoto PIN/QR con preview PPT/PDF, Avisos Rápidos, Búsqueda Global `Ctrl+K`, Firewall automático NSIS y aviso de actualizaciones) sobre una arquitectura de repositorio limpia, distribución multiplataforma automatizada y contratos tipados.
+
+### 🚀 Novedades Incluidas
+
+#### 🧰 Higiene del Repositorio y Documentación Unificada
+- **Repositorio Limpio:** Eliminación definitiva de `node_modules/` y `dist/` del seguimiento de Git, incorporación de `LICENSE` (MIT) y `.gitignore` ampliado para artefactos multiplataforma y overrides locales.
+- **Documentación Centralizada en `docs/`:** `CHANGELOG.md` pasa a ser la única fuente oficial de verdad, con `README.md` y `docs/MANUAL_DE_USUARIO.md` actualizados y reorganización de `docs/REQUERIMIENTOS_FUNCIONALES.md` y `docs/SMOKE_TEST.md`.
+- **Configuración Segura (`appsettings.example.json`):** Plantilla documentada para iglesias y soporte de overrides locales en `appsettings.local.json` (ignorado por Git) desde `electron/local-audience-server.js`.
+
+#### 🚀 Distribución Multiplataforma y CI/CD en GitHub Actions
+- **CI Automático (`.github/workflows/ci.yml`):** Ejecuta `npm test`, `npm run typecheck` y `npm run build` en cada push a `main` y Pull Request.
+- **Releases Automatizados (`.github/workflows/release.yml`):** Al publicar un tag `v*.*.*`, valida la suite completa, extrae notas desde `CHANGELOG.md` (`scripts/generate-release-notes.mjs`), genera `MANUAL_DE_USUARIO.pdf`, compila instaladores para **Windows** (`.exe` NSIS + portable), **macOS** (`.dmg` + `.zip`) y **Linux** (`.AppImage`), y publica el Release en GitHub.
+
+#### 🛡️ Base Progresiva TypeScript + Zod (`src/contracts/ipc-and-sync.ts`, `tsconfig.json`)
+- Contratos tipados y validadores con **Zod** para payloads de proyección (`ProjectionPayloadSchema`), mensajes de `BroadcastChannel`/IPC/SSE (`BroadcastMessageSchema`), comandos/snapshots del Control Remoto WebSocket (`RemoteCommandSchema`, `RemoteSnapshotSchema`) y configuración (`AppSettingsSchema`), verificados mediante `npm run typecheck`.
+
+### 🧪 Verificación
+- **144/144** pruebas automatizadas exitosas, **ESLint** sin errores, `tsc --noEmit` limpio, extracción de `npm run release:notes` verificada y compilación firmada de **Electron** (`CapyWorship Setup 4.0.0.exe` y ejecutable portable) completada.
+
+---
+
 ## ✨ Versión 3.10.0 (Combinaciones de Video Guardables y Carpeta Virtual Global) — *30 de Diciembre, 2026*
 
 Esta actualización menor (**v3.10.0**) incorpora el guardado persistente de **Combinaciones de Video** en almacenamiento global (`library/combinations/`), una **carpeta virtual global de sistema** común a todas las sesiones y tarjetas compactas con miniatura dividida 50/50 para proyectar en un clic desde la pantalla **Show**.
