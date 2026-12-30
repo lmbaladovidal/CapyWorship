@@ -13,6 +13,7 @@ const { writeFileAtomic, writeFileAtomicSync, createSerialRunner } = require('./
 const { getSystemFonts, getWindowsScreensInfo, mapDisplaysWithOsNumbers } = require('./electron/system-info');
 const { normalizeAppMode, loadAppMode, saveAppMode, isProMode, sanitizeBroadcastStateForMode } = require('./electron/app-config');
 const { createSessionsService } = require('./electron/sessions-service');
+const { createCombinationsService } = require('./electron/combinations-service');
 const { UpdateChecker } = require('./electron/update-checker');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
@@ -976,6 +977,18 @@ ipcMain.handle('sessions:saveFolders', async (_event, sessionId, folders, items,
   await sessionsService.saveFolders(sessionId, folders, items, options);
 });
 
+ipcMain.handle('sessions:deleteFolder', async (_event, sessionId, folderId) => {
+  return sessionsService.deleteVirtualFolder(sessionId, folderId);
+});
+
+ipcMain.handle('sessions:renameFolder', async (_event, sessionId, folderId, newName) => {
+  return sessionsService.renameVirtualFolder(sessionId, folderId, newName);
+});
+
+ipcMain.handle('sessions:moveFolder', async (_event, sessionId, folderId, newParentId) => {
+  return sessionsService.moveVirtualFolder(sessionId, folderId, newParentId);
+});
+
 ipcMain.handle('sessions:saveMediaState', async (_event, sessionId, mediaState) => {
   return sessionsService.saveMediaState(sessionId, mediaState);
 });
@@ -1001,6 +1014,49 @@ ipcMain.handle('sessions:addLocalFiles', async (_event, sessionId, sourcePaths) 
     pathsToCopy = result.filePaths;
   }
   return sessionsService.copyFilesToLocalMedia(sessionId, pathsToCopy);
+});
+
+// =========================================================================
+// COMBINACIONES DE VIDEO GLOBALES (`library/combinations/`)
+// =========================================================================
+const combinationsService = createCombinationsService({
+  getUserDataDir: () => app.getPath('userData')
+});
+
+ipcMain.handle('combinations:list', async () => {
+  return combinationsService.list();
+});
+
+ipcMain.handle('combinations:get', async (_event, id) => {
+  return combinationsService.getById(id);
+});
+
+ipcMain.handle('combinations:save', async (_event, payload) => {
+  return combinationsService.save(payload);
+});
+
+ipcMain.handle('combinations:update', async (_event, id, patch) => {
+  return combinationsService.update(id, patch);
+});
+
+ipcMain.handle('combinations:duplicate', async (_event, id) => {
+  return combinationsService.duplicate(id);
+});
+
+ipcMain.handle('combinations:delete', async (_event, id) => {
+  return combinationsService.delete(id);
+});
+
+ipcMain.handle('combinations:deleteFolder', async (_event, folderId) => {
+  return combinationsService.deleteFolder(folderId);
+});
+
+ipcMain.handle('combinations:renameFolder', async (_event, folderId, newName) => {
+  return combinationsService.renameFolder(folderId, newName);
+});
+
+ipcMain.handle('combinations:moveFolder', async (_event, folderId, newParentId) => {
+  return combinationsService.moveFolder(folderId, newParentId);
 });
 
 // =========================================================================

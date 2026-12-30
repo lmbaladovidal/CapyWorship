@@ -4677,6 +4677,506 @@ test('STAGE-SINGLE-01: Envío individual por pantalla en Combinación (solo Prin
 });
 
 // ----------------------------------------------------
+// GRUPO 42: COMBINACIONES DE VIDEO GUARDABLES Y CARPETA VIRTUAL GLOBAL
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 42: Combinaciones de Video Guardables y Carpeta Virtual Global');
+
+const {
+  createCombinationsService,
+  SYSTEM_COMBINATIONS_FOLDER_ID: BACKEND_COMB_FOLDER_ID,
+  SYSTEM_COMBINATIONS_FOLDER: BACKEND_COMB_FOLDER
+} = require('../electron/combinations-service.js');
+const {
+  CombinationsStore,
+  SYSTEM_COMBINATIONS_FOLDER_ID,
+  SYSTEM_COMBINATIONS_FOLDER
+} = await import('../src/js/combinations-store.js');
+
+await asyncTest('COMB-SAVE-01: Creación desde Combinaciones, auto-inclusión instantánea en carpeta virtual, manejo de duplicados y gestión de ítems', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-comb-01-'));
+  try {
+    globalThis.localStorage.clear();
+    const store = new Store();
+    const combSvc = createCombinationsService({ getUserDataDir: () => tmpDir });
+    const combStore = new CombinationsStore({
+      list: () => combSvc.list(),
+      get: (id) => combSvc.getById(id),
+      save: (p) => combSvc.save(p),
+      update: (id, p) => combSvc.update(id, p),
+      duplicate: (id) => combSvc.duplicate(id),
+      delete: (id) => combSvc.delete(id),
+      deleteFolder: (fid) => combSvc.deleteFolder(fid),
+      renameFolder: (fid, n) => combSvc.renameFolder(fid, n),
+      moveFolder: (fid, pid) => combSvc.moveFolder(fid, pid)
+    });
+    await combStore.init();
+
+    let notifyEvents = [];
+    combStore.subscribe((_snap, evt) => notifyEvents.push(evt));
+
+    // Configurar combinación en Store (cola de 2 videos en Principal con Loop ON + 1 video en Columnas)
+    store.addMediaBatch([
+      { id: 'cm-1', name: 'Intro Fuego.mp4', url: 'https://example.com/fuego.mp4', type: 'video/mp4' },
+      { id: 'cm-2', name: 'Partículas Oro.mp4', url: 'https://example.com/oro.mp4', type: 'video/mp4' },
+      { id: 'cm-col', name: 'Columnas Azul.mp4', url: 'https://example.com/azul.mp4', type: 'video/mp4' }
+    ]);
+    store.setStageMainLoop(true);
+    store.setMediaTransition('cut');
+    store.selectStageMainVideo('cm-1');
+    store.toggleStageMainQueueItem('cm-2');
+    store.selectStageSecondaryVideo('cm-col');
+
+    if (!store.canSaveCurrentCombination()) {
+      throw new Error('canSaveCurrentCombination debe ser true cuando hay selección en Combinaciones');
+    }
+
+    const draft = store.buildCurrentCombinationPayload({
+      name: 'Apertura Domingo',
+      description: 'Alabanza rápida'
+    });
+    const saved = await combStore.saveCombination(draft);
+
+    if (!saved || saved.folderId !== 'system-combinations' || saved.name !== 'Apertura Domingo') {
+      throw new Error(`Combinación guardada inválida: ${JSON.stringify(saved)}`);
+    }
+    if (!notifyEvents.includes('save') || combStore.getAll().length !== 1) {
+      throw new Error('La combinación debe auto-incluirse instantáneamente en el store sin reiniciar');
+    }
+
+    // Verificar persistencia física en library/combinations/<id>.json e index.json
+    const combFile = path.join(tmpDir, 'library', 'combinations', `${saved.id}.json`);
+    const indexFile = path.join(tmpDir, 'library', 'combinations', 'index.json');
+    if (!fs.existsSync(combFile) || !fs.existsSync(indexFile)) {
+      throw new Error('No se crearon los archivos globales en library/combinations/');
+    }
+
+    // Manejo de nombres duplicados: guardar otra con el mismo nombre genera "Apertura Domingo (2)"
+    const dupNamed = await combStore.saveCombination(draft);
+    if (dupNamed.name !== 'Apertura Domingo (2)') {
+      throw new Error(`Se esperaba deduplicación "Apertura Domingo (2)", obtenido "${dupNamed.name}"`);
+    }
+
+    // Gestión individual dentro de la carpeta: renombrar, duplicar, previsualizar y eliminar
+    const renamed = await combStore.renameCombination(saved.id, 'Apertura Especial', 'Actualizada');
+    if (renamed.name !== 'Apertura Especial' || renamed.description !== 'Actualizada') {
+      throw new Error('renameCombination no actualizó nombre y descripción');
+    }
+
+    const copied = await combStore.duplicateCombination(saved.id);
+    if (!copied || !copied.name.includes('Apertura Especial (Copia)')) {
+      throw new Error(`duplicateCombination falló: ${JSON.stringify(copied)}`);
+    }
+
+    // Previsualizar carga la selección en Combinaciones sin forzar fallo
+    store.clearStageSelections();
+    const previewRes = store.loadCombinationIntoStage(renamed);
+    if (!previewRes.ok || store.state.stageMainQueue.length !== 2 || store.state.stageSecondarySelectedId !== 'cm-col') {
+      throw new Error('loadCombinationIntoStage no restauró la cola y selección en Combinaciones');
+    }
+
+    // Eliminar combinación individual borra el archivo <id>.json
+    const deleted = await combStore.deleteCombination(dupNamed.id);
+    if (!deleted || fs.existsSync(path.join(tmpDir, 'library', 'combinations', `${dupNamed.id}.json`))) {
+      throw new Error('deleteCombination no eliminó el archivo individual de library/combinations/');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('COMB-SESS-02: Visibilidad y persistencia global cross-session e inmunidad al eliminar una sesión', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-comb-02-'));
+  try {
+    globalThis.localStorage.clear();
+    const store = new Store();
+    const sessSvc = createSessionsService({ getUserDataDir: () => tmpDir });
+    const combSvc = createCombinationsService({ getUserDataDir: () => tmpDir });
+
+    const sStore = new SessionsStore({
+      list: () => sessSvc.list(),
+      getActive: () => sessSvc.getActive(),
+      create: (n) => sessSvc.create(n),
+      switch: (id) => sessSvc.switchSession(id),
+      rename: (id, n) => sessSvc.rename(id, n),
+      delete: (id) => sessSvc.deleteSession(id),
+      saveFolders: (id, f, i, o) => sessSvc.saveFolders(id, f, i, o),
+      saveMediaState: (id, m) => sessSvc.saveMediaState(id, m),
+      openPhysicalFolder: (id) => sessSvc.openPhysicalFolder(id)
+    });
+    const combStore = new CombinationsStore({
+      list: () => combSvc.list(),
+      get: (id) => combSvc.getById(id),
+      save: (p) => combSvc.save(p),
+      update: (id, p) => combSvc.update(id, p),
+      duplicate: (id) => combSvc.duplicate(id),
+      delete: (id) => combSvc.delete(id)
+    });
+
+    await sStore.init({ mediaFolders: ['General'], mediaLibrary: [] });
+    await combStore.init();
+
+    // En Sesión A: cargar medios y guardar combinación
+    store.addMediaBatch([
+      { id: 'sa-m1', name: 'Cielo A1.mp4', url: 'https://example.com/a1.mp4', type: 'video/mp4' },
+      { id: 'sa-m2', name: 'Cielo A2.mp4', url: 'https://example.com/a2.mp4', type: 'video/mp4' },
+      { id: 'sa-col', name: 'Columna A.mp4', url: 'https://example.com/acol.mp4', type: 'video/mp4' }
+    ]);
+    store.selectStageMainVideo('sa-m1');
+    store.toggleStageMainQueueItem('sa-m2');
+    store.selectStageSecondaryVideo('sa-col');
+    const savedInA = await combStore.saveCombination(
+      store.buildCurrentCombinationPayload({ name: 'Combo Cross-Session' })
+    );
+
+    // Crear y cambiar a Sesión B (biblioteca de medios de sesión vacía)
+    const sessB = await sStore.createSession('Sesión Jóvenes B', { switchTo: true });
+    store.applySessionMediaState(sStore.getMediaState(), { shouldNotify: false });
+
+    // La carpeta virtual global "Combinaciones" y el ítem siguen presentes en Sesión B
+    const allFoldersInB = sStore.getAllVirtualFolders();
+    if (!allFoldersInB.some((f) => f.id === 'system-combinations' && f.isSystem === true && f.scope === 'global')) {
+      throw new Error('La carpeta virtual de sistema Combinaciones debe estar presente en Sesión B');
+    }
+
+    const combStoreReloaded = new CombinationsStore({
+      list: () => combSvc.list(),
+      get: (id) => combSvc.getById(id),
+      save: (p) => combSvc.save(p),
+      update: (id, p) => combSvc.update(id, p),
+      duplicate: (id) => combSvc.duplicate(id),
+      delete: (id) => combSvc.delete(id)
+    });
+    await combStoreReloaded.init();
+    const foundInB = combStoreReloaded.getById(savedInA.id);
+    if (!foundInB || foundInB.name !== 'Combo Cross-Session') {
+      throw new Error('La combinación guardada en Sesión A no está disponible en Sesión B');
+    }
+
+    // Proyectar la combinación estando en Sesión B (incluso con mediaLibrary de Sesión B vacía) y avanzar su cola
+    const projB = store.projectCombination(foundInB);
+    if (!projB.ok || store.state.stageMedia.mainVideo?.src !== 'https://example.com/a1.mp4') {
+      throw new Error('No se pudo proyectar la combinación global desde Sesión B');
+    }
+    const nextInQueueB = store.advanceStageMainQueue();
+    if (!nextInQueueB || store.state.stageMedia.mainVideo?.src !== 'https://example.com/a2.mp4') {
+      throw new Error('El auto-avance de cola de la combinación global debe funcionar en Sesión B');
+    }
+
+    // Eliminar Sesión B: la carpeta Combinaciones y su contenido deben permanecer intactos
+    const deletedSessB = await sStore.deleteSession(sessB.meta.id);
+    if (!deletedSessB) throw new Error('Debió poder eliminarse Sesión B');
+    const afterDeleteList = await combSvc.list();
+    if (!afterDeleteList.combinations.some((c) => c.id === savedInA.id)) {
+      throw new Error('Eliminar una sesión NO debe afectar library/combinations/');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('COMB-PROT-03: Protección estricta isSystem:true (bloqueo de delete, rename y move en UI/Store y Backend/IPC)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-comb-03-'));
+  try {
+    if (
+      SYSTEM_COMBINATIONS_FOLDER_ID !== 'system-combinations' ||
+      BACKEND_COMB_FOLDER_ID !== 'system-combinations' ||
+      SYSTEM_COMBINATIONS_FOLDER.isSystem !== true ||
+      SYSTEM_COMBINATIONS_FOLDER.scope !== 'global' ||
+      BACKEND_COMB_FOLDER.isSystem !== true
+    ) {
+      throw new Error('Definición de SYSTEM_COMBINATIONS_FOLDER inválida');
+    }
+
+    const sessSvc = createSessionsService({ getUserDataDir: () => tmpDir });
+    const combSvc = createCombinationsService({ getUserDataDir: () => tmpDir });
+    const saved = await combSvc.save({
+      name: 'Intacta',
+      items: [{ mediaId: 'm1', target: 'main', name: 'V1.mp4', url: 'https://example.com/v1.mp4' }]
+    });
+
+    // 1. Bloqueo en backend de Combinaciones y Sesiones
+    const delCombFolder = await combSvc.deleteFolder('system-combinations');
+    const renCombFolder = await combSvc.renameFolder('system-combinations', ' Hack ');
+    const movCombFolder = await combSvc.moveFolder('system-combinations', 'vfolder_1');
+    const delCombAsItem = await combSvc.delete('system-combinations');
+    if (!delCombFolder.blocked || !renCombFolder.blocked || !movCombFolder.blocked || !delCombAsItem.blocked) {
+      throw new Error('combinationsService debió bloquear delete/rename/move sobre system-combinations');
+    }
+
+    const active = await sessSvc.getActive();
+    const delSessFolder = await sessSvc.deleteVirtualFolder(active.meta.id, 'system-combinations');
+    const renSessFolder = await sessSvc.renameVirtualFolder(active.meta.id, 'system-combinations', 'Otro');
+    const movSessFolder = await sessSvc.moveVirtualFolder(active.meta.id, 'system-combinations', 'parent-x');
+    if (!delSessFolder.blocked || !renSessFolder.blocked || !movSessFolder.blocked) {
+      throw new Error('sessionsService debió bloquear delete/rename/move sobre system-combinations');
+    }
+
+    // Intento de inyección vía saveFolders (sobreescribir o anidar dentro de system-combinations)
+    await sessSvc.saveFolders(active.meta.id, [
+      { id: 'system-combinations', name: 'Falsa', parentId: 'other' },
+      { id: 'vf-normal', name: 'Normal', parentId: 'system-combinations' }
+    ], []);
+    const afterInject = await sessSvc.getActive();
+    if (afterInject.virtualFolders.some((f) => f.id === 'system-combinations')) {
+      throw new Error('sanitizeVirtualFolders no debe permitir persistir una copia mutable de system-combinations en session.json');
+    }
+    const vfNormal = afterInject.virtualFolders.find((f) => f.id === 'vf-normal');
+    if (!vfNormal || vfNormal.parentId !== null) {
+      throw new Error('Ninguna carpeta de sesión puede anidarse con parentId="system-combinations"');
+    }
+
+    // 2. Bloqueo en Stores de Frontend
+    const sStore = new SessionsStore({
+      list: () => sessSvc.list(),
+      getActive: () => sessSvc.getActive(),
+      create: (n) => sessSvc.create(n),
+      switch: (id) => sessSvc.switchSession(id),
+      rename: (id, n) => sessSvc.rename(id, n),
+      delete: (id) => sessSvc.deleteSession(id),
+      saveFolders: (id, f, i, o) => sessSvc.saveFolders(id, f, i, o),
+      deleteFolder: (sid, fid) => sessSvc.deleteVirtualFolder(sid, fid),
+      renameFolder: (sid, fid, n) => sessSvc.renameVirtualFolder(sid, fid, n),
+      moveFolder: (sid, fid, pid) => sessSvc.moveVirtualFolder(sid, fid, pid),
+      openPhysicalFolder: (id) => sessSvc.openPhysicalFolder(id)
+    });
+    await sStore.init({ mediaFolders: [], mediaLibrary: [] });
+
+    if ((await sStore.deleteVirtualFolder('system-combinations')) !== false) {
+      throw new Error('sStore.deleteVirtualFolder("system-combinations") debe retornar false');
+    }
+    if ((await sStore.renameVirtualFolder('system-combinations', 'Nuevo')) !== null) {
+      throw new Error('sStore.renameVirtualFolder("system-combinations") debe retornar null');
+    }
+    if ((await sStore.moveVirtualFolder('system-combinations', vfNormal.id)) !== null) {
+      throw new Error('sStore.moveVirtualFolder("system-combinations") debe retornar null');
+    }
+    if ((await sStore.createVirtualFolder('Hija', 'system-combinations')) !== null) {
+      throw new Error('sStore.createVirtualFolder dentro de system-combinations debe retornar null');
+    }
+
+    const appStoreLocal = new Store();
+    if (appStoreLocal.deleteMediaFolder('system-combinations') !== false) {
+      throw new Error('store.deleteMediaFolder("system-combinations") debe bloquearse');
+    }
+
+    // Verificar que la carpeta y su combinación guardada permanecen intactas
+    const checkList = await combSvc.list();
+    if (checkList.folder.name !== 'Combinaciones' || !checkList.combinations.some((c) => c.id === saved.id)) {
+      throw new Error('La carpeta Combinaciones o su contenido fueron alterados');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('COMB-SHOWS-04: Proyección inmediata desde menú Shows respetando capas/cola, loop, opacidad, transición, ruteo y estado En vivo', () => {
+  globalThis.localStorage.clear();
+  const store = new Store();
+
+  const sampleComb = {
+    id: 'comb-uuid-shows-01',
+    name: 'Adoración Profunda',
+    description: 'Set lento',
+    folderId: 'system-combinations',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    items: [
+      {
+        id: 'ci-1',
+        mediaId: 'med-1',
+        target: 'main',
+        layer: 0,
+        order: 0,
+        name: 'Nebulosa 1.mp4',
+        url: 'https://example.com/neb1.mp4',
+        type: 'video/mp4',
+        isImage: false,
+        loop: false,
+        opacity: 0.85
+      },
+      {
+        id: 'ci-2',
+        mediaId: 'med-2',
+        target: 'main',
+        layer: 1,
+        order: 1,
+        name: 'Nebulosa 2.mp4',
+        url: 'https://example.com/neb2.mp4',
+        type: 'video/mp4',
+        isImage: false,
+        loop: false,
+        opacity: 0.9
+      },
+      {
+        id: 'ci-sec',
+        mediaId: 'med-sec',
+        target: 'secondary',
+        layer: 0,
+        order: 0,
+        name: 'Columnas Estrellas.mp4',
+        url: 'https://example.com/stars-col.mp4',
+        type: 'video/mp4',
+        isImage: false,
+        loop: true,
+        opacity: 0.75
+      }
+    ],
+    playbackSettings: {
+      loop: true,
+      syncStart: true,
+      transition: 'cut',
+      fadeDuration: 400,
+      opacity: 0.9,
+      routing: {
+        audience: true,
+        videowall: true,
+        stageDisplay: true
+      }
+    }
+  };
+
+  const res = store.projectCombination(sampleComb);
+  if (!res.ok || res.partial) {
+    throw new Error(`projectCombination debió proyectar sin errores: ${JSON.stringify(res)}`);
+  }
+  if (!store.isCombinationLive(sampleComb.id)) {
+    throw new Error('isCombinationLive debe devolver true cuando la combinación está proyectándose');
+  }
+
+  const payload = store.getProjectionPayload();
+  if (!payload.stageMedia?.active || payload.stageMedia.combinationId !== sampleComb.id) {
+    throw new Error('El payload de proyección debe reflejar combinationId activo');
+  }
+  if (payload.stageMedia.mainVideo?.src !== 'https://example.com/neb1.mp4' || payload.stageMedia.mainVideo?.opacity !== 0.85) {
+    throw new Error(`Configuración de mainVideo inesperada: ${JSON.stringify(payload.stageMedia.mainVideo)}`);
+  }
+  if (payload.stageMedia.secondaryVideo?.src !== 'https://example.com/stars-col.mp4' || payload.stageMedia.secondaryVideo?.opacity !== 0.75) {
+    throw new Error(`Configuración de secondaryVideo inesperada: ${JSON.stringify(payload.stageMedia.secondaryVideo)}`);
+  }
+  if (payload.mediaTransition !== 'cut' || payload.fadeDuration !== 400 || payload.stageMedia.mainLoop !== true) {
+    throw new Error('projectCombination no aplicó playbackSettings (loop, transition, fadeDuration)');
+  }
+  if (!payload.stageMedia.routing?.audience || !payload.stageMedia.routing?.videowall || !payload.stageMedia.routing?.stageDisplay) {
+    throw new Error('projectCombination no propagó el ruteo a Audience / Videowall / Stage Display');
+  }
+
+  // Al detener la reproducción, el estado "En vivo / Proyectando" se apaga limpiamente
+  store.stopStageMedia();
+  if (store.isCombinationLive(sampleComb.id)) {
+    throw new Error('isCombinationLive debe pasar a false tras stopStageMedia()');
+  }
+});
+
+await asyncTest('COMB-INTEG-05: Integridad de referencias ante eliminación en library/media/ y contratos IPC/UI', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-comb-05-'));
+  try {
+    globalThis.localStorage.clear();
+    const store = new Store();
+    const combSvc = createCombinationsService({ getUserDataDir: () => tmpDir });
+    combSvc.ensureDirsSync();
+
+    // Crear 2 archivos físicos reales dentro de library/media/
+    const mainFile = path.join(combSvc.getLibraryMediaDir(), 'main_bg.mp4');
+    const secFile = path.join(combSvc.getLibraryMediaDir(), 'cols_bg.mp4');
+    fs.writeFileSync(mainFile, 'fake-mp4-main');
+    fs.writeFileSync(secFile, 'fake-mp4-cols');
+
+    const saved = await combSvc.save({
+      name: 'Combo Integridad',
+      items: [
+        {
+          mediaId: 'lib-main-1',
+          target: 'main',
+          name: 'main_bg.mp4',
+          filePath: mainFile,
+          url: pathToFileURL(mainFile).href,
+          type: 'video/mp4'
+        },
+        {
+          mediaId: 'lib-cols-1',
+          target: 'secondary',
+          name: 'cols_bg.mp4',
+          filePath: secFile,
+          url: pathToFileURL(secFile).href,
+          type: 'video/mp4'
+        }
+      ],
+      playbackSettings: { loop: true, syncStart: true, transition: 'fade' }
+    });
+
+    if (saved.hasMissingMedia) {
+      throw new Error('Con ambos archivos presentes en library/media/, hasMissingMedia debe ser false');
+    }
+
+    // 1. Eliminar archivo secundario de library/media/ -> degradación controlada sin crashear proyector
+    fs.unlinkSync(secFile);
+    const partialCheck = await combSvc.getById(saved.id);
+    if (!partialCheck.hasMissingMedia || partialCheck.missingItems.length !== 1 || partialCheck.missingItems[0].name !== 'cols_bg.mp4') {
+      throw new Error(`Debió detectar cols_bg.mp4 como faltante: ${JSON.stringify(partialCheck)}`);
+    }
+
+    const partialProj = store.projectCombination(partialCheck);
+    if (!partialProj.ok || !partialProj.partial || !partialProj.hasMissingMedia) {
+      throw new Error(`Con un medio válido y uno faltante debe proyectar parcialmente con alerta: ${JSON.stringify(partialProj)}`);
+    }
+    if (!store.state.stageMedia.mainVideo?.src || store.state.stageMedia.secondaryVideo !== null) {
+      throw new Error('No debe enviar URLs de medios eliminados al proyector');
+    }
+
+    // 2. Eliminar también el archivo principal de library/media/ -> bloqueo limpio sin crashear
+    fs.unlinkSync(mainFile);
+    const allMissingCheck = await combSvc.getById(saved.id);
+    const blockedProj = store.projectCombination(allMissingCheck);
+    if (blockedProj.ok !== false || blockedProj.reason !== 'missing_media' || blockedProj.missingItems.length !== 2) {
+      throw new Error(`Con todos los medios faltantes debe abortar controladamente sin crashear: ${JSON.stringify(blockedProj)}`);
+    }
+
+    // 3. Verificar contratos IPC y elementos UI requeridos
+    const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const mainSrc = fs.readFileSync(path.join(rootDir, 'main.js'), 'utf8');
+    const preloadSrc = fs.readFileSync(path.join(rootDir, 'preload.js'), 'utf8');
+    const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+
+    const requiredChannels = [
+      'combinations:list',
+      'combinations:get',
+      'combinations:save',
+      'combinations:update',
+      'combinations:duplicate',
+      'combinations:delete',
+      'combinations:deleteFolder',
+      'combinations:renameFolder'
+    ];
+    for (const ch of requiredChannels) {
+      if (!mainSrc.includes(`'${ch}'`)) throw new Error(`Falta handler IPC "${ch}" en main.js`);
+      if (!preloadSrc.includes(`'${ch}'`)) throw new Error(`Falta puente IPC "${ch}" en preload.js`);
+    }
+
+    const requiredDomIds = [
+      'btn-stage-save-combination',
+      'modal-save-combination',
+      'input-combination-name',
+      'input-combination-description',
+      'btn-confirm-save-combination'
+    ];
+    for (const id of requiredDomIds) {
+      if (!htmlSrc.includes(`id="${id}"`)) throw new Error(`Falta elemento #${id} en index.html`);
+    }
+
+    const appSrc = fs.readFileSync(path.join(rootDir, 'src', 'js', 'app.js'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(rootDir, 'src', 'css', 'style.css'), 'utf8');
+    if (!appSrc.includes('renderCombinationSplitPreviewHTML') || !appSrc.includes('combinations-grid-mode')) {
+      throw new Error('app.js debe renderizar miniatura dividida 50/50 (renderCombinationSplitPreviewHTML) y activar combinations-grid-mode');
+    }
+    if (!cssSrc.includes('.comb-split-preview') || !cssSrc.includes('.comb-split-half') || !cssSrc.includes('.combinations-grid-mode')) {
+      throw new Error('style.css debe definir la tarjeta ampliada (.combinations-grid-mode) y la miniatura mitad/mitad (.comb-split-preview / .comb-split-half)');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');

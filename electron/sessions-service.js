@@ -10,6 +10,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { writeFileAtomic, writeFileAtomicSync } = require('./atomic-write');
 const { scanPhysicalFolder } = require('./physical-folder-scan');
+const {
+  SYSTEM_COMBINATIONS_FOLDER_ID,
+  SYSTEM_COMBINATIONS_FOLDER,
+  isSystemProtectedFolderId
+} = require('./combinations-service');
 
 const DEFAULT_SESSION_ID = 'sess_principal';
 const DEFAULT_SESSION_NAME = 'Sesión Principal';
@@ -48,7 +53,7 @@ const LEGACY_COLOR_PALETTE_MAP = {
   crimson: 'ruben',
   midnight: 'jose'
 };
-const VALID_ITEM_TYPES = new Set(['song', 'show', 'template', 'media', 'local_file']);
+const VALID_ITEM_TYPES = new Set(['song', 'show', 'template', 'media', 'local_file', 'combination']);
 
 function normalizeColorPalette(paletteId) {
   if (typeof paletteId !== 'string') return DEFAULT_COLOR_PALETTE;
@@ -66,13 +71,16 @@ function generateSessionId() {
 function sanitizeVirtualFolders(folders) {
   if (!Array.isArray(folders)) return [];
   return folders
-    .filter((f) => f && typeof f === 'object' && typeof f.id === 'string' && f.id.trim())
-    .map((f, idx) => ({
-      id: f.id.trim(),
-      name: typeof f.name === 'string' && f.name.trim() ? f.name.trim() : `Carpeta ${idx + 1}`,
-      parentId: typeof f.parentId === 'string' && f.parentId.trim() ? f.parentId.trim() : null,
-      order: Number.isFinite(Number(f.order)) ? Number(f.order) : idx
-    }));
+    .filter((f) => f && typeof f === 'object' && typeof f.id === 'string' && f.id.trim() && !isSystemProtectedFolderId(f.id))
+    .map((f, idx) => {
+      const rawParent = typeof f.parentId === 'string' && f.parentId.trim() ? f.parentId.trim() : null;
+      return {
+        id: f.id.trim(),
+        name: typeof f.name === 'string' && f.name.trim() ? f.name.trim() : `Carpeta ${idx + 1}`,
+        parentId: rawParent && !isSystemProtectedFolderId(rawParent) ? rawParent : null,
+        order: Number.isFinite(Number(f.order)) ? Number(f.order) : idx
+      };
+    });
 }
 
 function sanitizeSessionItems(items) {
@@ -301,6 +309,7 @@ function createSessionsService({
     }
     return {
       meta: data.meta,
+      systemFolders: [SYSTEM_COMBINATIONS_FOLDER],
       virtualFolders: data.virtualFolders,
       items: data.items,
       mediaState: data.mediaState,
@@ -572,6 +581,69 @@ function createSessionsService({
     return getLocalMediaDir(targetId);
   }
 
+  async function deleteVirtualFolder(sessionId, folderId) {
+    if (!folderId || isSystemProtectedFolderId(folderId)) {
+      return { ok: false, blocked: true, reason: 'system_folder_protected' };
+    }
+    const index = ensureInitialized();
+    const targetId = sessionId || index.activeSessionId;
+    const targetMeta = index.sessions.find((s) => s.id === targetId);
+    if (!targetMeta) return { ok: false };
+    const existing = readSessionFileSync(targetMeta);
+    const toRemove = new Set([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of existing.virtualFolders) {
+        if (f.parentId && toRemove.has(f.parentId) && !toRemove.has(f.id)) {
+          toRemove.add(f.id);
+          added = true;
+        }
+      }
+    }
+    const nextFolders = existing.virtualFolders.filter((f) => !toRemove.has(f.id));
+    if (nextFolders.length === existing.virtualFolders.length) return { ok: false };
+    const nextItems = existing.items.filter((it) => !toRemove.has(it.folderId));
+    await saveFolders(targetId, nextFolders, nextItems);
+    return { ok: true };
+  }
+
+  async function renameVirtualFolder(sessionId, folderId, newName) {
+    if (!folderId || isSystemProtectedFolderId(folderId)) {
+      return { ok: false, blocked: true, reason: 'system_folder_protected' };
+    }
+    const trimmed = typeof newName === 'string' ? newName.trim() : '';
+    if (!trimmed) return { ok: false };
+    const index = ensureInitialized();
+    const targetId = sessionId || index.activeSessionId;
+    const targetMeta = index.sessions.find((s) => s.id === targetId);
+    if (!targetMeta) return { ok: false };
+    const existing = readSessionFileSync(targetMeta);
+    const idx = existing.virtualFolders.findIndex((f) => f.id === folderId);
+    if (idx === -1) return { ok: false };
+    const nextFolders = existing.virtualFolders.slice();
+    nextFolders[idx] = { ...nextFolders[idx], name: trimmed };
+    await saveFolders(targetId, nextFolders, existing.items);
+    return { ok: true, folder: nextFolders[idx] };
+  }
+
+  async function moveVirtualFolder(sessionId, folderId, newParentId = null) {
+    if (!folderId || isSystemProtectedFolderId(folderId) || isSystemProtectedFolderId(newParentId)) {
+      return { ok: false, blocked: true, reason: 'system_folder_protected' };
+    }
+    const index = ensureInitialized();
+    const targetId = sessionId || index.activeSessionId;
+    const targetMeta = index.sessions.find((s) => s.id === targetId);
+    if (!targetMeta) return { ok: false };
+    const existing = readSessionFileSync(targetMeta);
+    const idx = existing.virtualFolders.findIndex((f) => f.id === folderId);
+    if (idx === -1) return { ok: false };
+    const nextFolders = existing.virtualFolders.slice();
+    nextFolders[idx] = { ...nextFolders[idx], parentId: newParentId || null };
+    await saveFolders(targetId, nextFolders, existing.items);
+    return { ok: true, folder: nextFolders[idx] };
+  }
+
   return {
     ensureInitialized,
     list,
@@ -582,6 +654,9 @@ function createSessionsService({
     setColorPalette,
     deleteSession,
     saveFolders,
+    deleteVirtualFolder,
+    renameVirtualFolder,
+    moveVirtualFolder,
     saveMediaState,
     openPhysicalFolder,
     copyFilesToLocalMedia,
@@ -595,6 +670,9 @@ module.exports = {
   DEFAULT_SESSION_NAME,
   DEFAULT_COLOR_PALETTE,
   VALID_COLOR_PALETTES,
+  SYSTEM_COMBINATIONS_FOLDER_ID,
+  SYSTEM_COMBINATIONS_FOLDER,
+  isSystemProtectedFolderId,
   normalizeColorPalette,
   sanitizeVirtualFolders,
   sanitizeSessionItems

@@ -14,6 +14,11 @@ import {
   getThemeById,
   applyTheme
 } from '../config/themes.js';
+import {
+  SYSTEM_COMBINATIONS_FOLDER_ID,
+  SYSTEM_COMBINATIONS_FOLDER,
+  isSystemCombinationsFolder
+} from './combinations-store.js';
 
 const FALLBACK_STORAGE_KEY = 'capyworship_sessions_fallback_v1';
 const DEFAULT_SESSION_ID = 'sess_principal';
@@ -21,7 +26,15 @@ const DEFAULT_SESSION_NAME = 'Sesión Principal';
 const DEFAULT_COLOR_PALETTE = DEFAULT_THEME;
 
 export const SESSION_COLOR_PALETTES = CW_THEMES;
-export { CW_THEMES, DEFAULT_THEME, THEME_STORAGE_KEY, normalizeThemeId };
+export {
+  CW_THEMES,
+  DEFAULT_THEME,
+  THEME_STORAGE_KEY,
+  normalizeThemeId,
+  SYSTEM_COMBINATIONS_FOLDER_ID,
+  SYSTEM_COMBINATIONS_FOLDER,
+  isSystemCombinationsFolder
+};
 
 export function getSessionPalette(paletteId) {
   return getThemeById(paletteId);
@@ -164,7 +177,12 @@ function createLocalStorageFallbackBridge() {
     async saveFolders(sessionId, virtualFolders, items, options = {}) {
       const db = readStore();
       if (!db.byId[sessionId]) return;
-      db.byId[sessionId].virtualFolders = Array.isArray(virtualFolders) ? virtualFolders : [];
+      db.byId[sessionId].virtualFolders = Array.isArray(virtualFolders)
+        ? virtualFolders.filter((f) => f && !isSystemCombinationsFolder(f.id)).map((f) => ({
+            ...f,
+            parentId: isSystemCombinationsFolder(f.parentId) ? null : (f.parentId || null)
+          }))
+        : [];
       db.byId[sessionId].items = Array.isArray(items) ? items : [];
       if (options.markMigrated === true) {
         db.byId[sessionId].migratedFromLegacy = true;
@@ -174,6 +192,24 @@ function createLocalStorageFallbackBridge() {
       const meta = db.index.sessions.find((s) => s.id === sessionId);
       if (meta) meta.updatedAt = now;
       writeStore(db);
+    },
+    async deleteFolder(_sessionId, folderId) {
+      if (isSystemCombinationsFolder(folderId)) {
+        return { ok: false, blocked: true, reason: 'system_folder_protected' };
+      }
+      return { ok: true };
+    },
+    async renameFolder(_sessionId, folderId) {
+      if (isSystemCombinationsFolder(folderId)) {
+        return { ok: false, blocked: true, reason: 'system_folder_protected' };
+      }
+      return { ok: true };
+    },
+    async moveFolder(_sessionId, folderId, newParentId) {
+      if (isSystemCombinationsFolder(folderId) || isSystemCombinationsFolder(newParentId)) {
+        return { ok: false, blocked: true, reason: 'system_folder_protected' };
+      }
+      return { ok: true };
     },
     async saveMediaState(sessionId, mediaState) {
       const db = readStore();
@@ -250,6 +286,14 @@ export class SessionsStore {
 
   getVirtualFolders() {
     return Array.isArray(this.activeSession?.virtualFolders) ? this.activeSession.virtualFolders : [];
+  }
+
+  getSystemFolders() {
+    return [SYSTEM_COMBINATIONS_FOLDER];
+  }
+
+  getAllVirtualFolders() {
+    return [SYSTEM_COMBINATIONS_FOLDER, ...this.getVirtualFolders()];
   }
 
   getItems() {
@@ -477,6 +521,7 @@ export class SessionsStore {
 
   async createVirtualFolder(name, parentId = null) {
     if (!this.activeSession) return null;
+    if (parentId && isSystemCombinationsFolder(parentId)) return null;
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (!trimmed) return null;
     const siblings = this.activeSession.virtualFolders.filter((f) => (f.parentId || null) === (parentId || null));
@@ -492,6 +537,13 @@ export class SessionsStore {
   }
 
   async renameVirtualFolder(folderId, newName) {
+    if (!folderId || isSystemCombinationsFolder(folderId)) {
+      const bridge = this.getBridge();
+      if (typeof bridge.renameFolder === 'function') {
+        await bridge.renameFolder(this.getActiveSessionId(), folderId, newName);
+      }
+      return null;
+    }
     if (!this.activeSession) return null;
     const trimmed = typeof newName === 'string' ? newName.trim() : '';
     if (!trimmed) return null;
@@ -504,8 +556,33 @@ export class SessionsStore {
     return next[idx];
   }
 
+  async moveVirtualFolder(folderId, newParentId = null) {
+    if (!folderId || isSystemCombinationsFolder(folderId) || isSystemCombinationsFolder(newParentId)) {
+      const bridge = this.getBridge();
+      if (typeof bridge.moveFolder === 'function') {
+        await bridge.moveFolder(this.getActiveSessionId(), folderId, newParentId);
+      }
+      return null;
+    }
+    if (!this.activeSession) return null;
+    const idx = this.activeSession.virtualFolders.findIndex((f) => f.id === folderId);
+    if (idx === -1) return null;
+    const next = this.activeSession.virtualFolders.slice();
+    next[idx] = { ...next[idx], parentId: newParentId || null };
+    this.activeSession.virtualFolders = next;
+    await this._persistActiveFolders();
+    return next[idx];
+  }
+
   async deleteVirtualFolder(folderId) {
-    if (!this.activeSession || !folderId) return false;
+    if (!folderId || isSystemCombinationsFolder(folderId)) {
+      const bridge = this.getBridge();
+      if (typeof bridge.deleteFolder === 'function') {
+        await bridge.deleteFolder(this.getActiveSessionId(), folderId);
+      }
+      return false;
+    }
+    if (!this.activeSession) return false;
     const toRemove = new Set([folderId]);
     let added = true;
     while (added) {

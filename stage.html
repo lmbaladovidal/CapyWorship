@@ -160,7 +160,10 @@
 </head>
 <body>
   <div class="stage-top-bar">
-    <div class="stage-clock-box">RELOJ: <span id="clock">00:00:00</span></div>
+    <div style="display: flex; align-items: center; gap: 18px;">
+      <div class="stage-clock-box">RELOJ: <span id="clock">00:00:00</span></div>
+      <div id="stage-combination-badge" style="display: none; font-size: 1rem; font-weight: 700; color: #38bdf8; background: rgba(14, 165, 233, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 999px; padding: 5px 14px; letter-spacing: 0.4px;"></div>
+    </div>
     <div id="timer-container" class="stage-timer-box">10:00</div>
   </div>
 
@@ -192,6 +195,7 @@
     const currentImgEl = document.getElementById('current-slide-img');
     const nextEl = document.getElementById('next-text');
     const nextImgEl = document.getElementById('next-slide-img');
+    const combBadgeEl = document.getElementById('stage-combination-badge');
 
     // Real-time Clock
     setInterval(() => {
@@ -260,6 +264,22 @@
         timerEndsAt: state.timerEndsAt
       };
       renderTimer();
+
+      if (combBadgeEl) {
+        const showComb = Boolean(
+          state.stageMedia &&
+          state.stageMedia.active &&
+          !state.isMediaCleared &&
+          state.stageMedia.combinationName &&
+          state.stageMedia.routing?.stageDisplay !== false
+        );
+        if (showComb) {
+          combBadgeEl.textContent = `FONDO EN VIVO: ${state.stageMedia.combinationName}`;
+          combBadgeEl.style.display = 'inline-flex';
+        } else {
+          combBadgeEl.style.display = 'none';
+        }
+      }
     });
 
     sync.requestState();

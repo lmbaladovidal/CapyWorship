@@ -224,6 +224,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setColorPalette: (sessionId, paletteId) => ipcRenderer.invoke('sessions:setColorPalette', sessionId, paletteId),
     delete: (sessionId) => ipcRenderer.invoke('sessions:delete', sessionId),
     saveFolders: (sessionId, folders, items, options) => ipcRenderer.invoke('sessions:saveFolders', sessionId, folders, items, options),
+    deleteFolder: (sessionId, folderId) => ipcRenderer.invoke('sessions:deleteFolder', sessionId, folderId),
+    renameFolder: (sessionId, folderId, newName) => ipcRenderer.invoke('sessions:renameFolder', sessionId, folderId, newName),
+    moveFolder: (sessionId, folderId, newParentId) => ipcRenderer.invoke('sessions:moveFolder', sessionId, folderId, newParentId),
     saveMediaState: (sessionId, mediaState) => ipcRenderer.invoke('sessions:saveMediaState', sessionId, mediaState),
     openPhysicalFolder: (sessionId) => ipcRenderer.invoke('sessions:openPhysicalFolder', sessionId),
     addLocalFiles: (sessionId, sourcePaths) => ipcRenderer.invoke('sessions:addLocalFiles', sessionId, sourcePaths),
@@ -232,6 +235,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('sessions:localMediaUpdated', handler);
       return () => ipcRenderer.removeListener('sessions:localMediaUpdated', handler);
     }
+  },
+  // Combinaciones Globales (`library/combinations/`)
+  combinations: {
+    list: () => ipcRenderer.invoke('combinations:list'),
+    get: (id) => ipcRenderer.invoke('combinations:get', id),
+    save: (payload) => ipcRenderer.invoke('combinations:save', payload),
+    update: (id, patch) => ipcRenderer.invoke('combinations:update', id, patch),
+    duplicate: (id) => ipcRenderer.invoke('combinations:duplicate', id),
+    delete: (id) => ipcRenderer.invoke('combinations:delete', id),
+    deleteFolder: (folderId) => ipcRenderer.invoke('combinations:deleteFolder', folderId),
+    renameFolder: (folderId, newName) => ipcRenderer.invoke('combinations:renameFolder', folderId, newName),
+    moveFolder: (folderId, newParentId) => ipcRenderer.invoke('combinations:moveFolder', folderId, newParentId)
   },
   // Aviso de nueva versión (GitHub Releases)
   updates: {

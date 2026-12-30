@@ -362,6 +362,11 @@
               <i data-lucide="square"></i>
               <span>Detener</span>
             </button>
+            <button type="button" id="btn-stage-save-combination" class="btn-output btn-stage-save-comb" disabled
+              title="Guardar combinación de video en la carpeta virtual global Combinaciones">
+              <i data-lucide="save"></i>
+              <span>Guardar combinación</span>
+            </button>
             <button type="button" id="btn-stage-send-screens" class="btn-stage-send" disabled
               title="Selecciona al menos 1 video/imagen en Salida 1 y 1 video/imagen en Salida 2 para habilitar">
               <i data-lucide="play"></i>
@@ -2152,6 +2157,50 @@
   </div>
 
   <!-- Modal para Crear Nueva Carpeta Virtual o Vincular Carpeta Física -->
+  <!-- Modal Compacto: Guardar / Editar Combinación de Video Global -->
+  <div id="modal-save-combination" class="modal-overlay">
+    <div class="modal-content" style="max-width: 450px;">
+      <div class="modal-header">
+        <h3 id="modal-save-combination-title" style="display: inline-flex; align-items: center; gap: 7px;">
+          <i data-lucide="layers" class="icon-cyan"></i>
+          <span>Guardar combinación</span>
+        </h3>
+        <button type="button" id="btn-close-save-combination-modal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 11px;">
+        <div id="save-combination-summary" class="save-combination-summary-box">
+          <!-- Resumen dinámico de videos, cola y loop -->
+        </div>
+        <div>
+          <label for="input-combination-name" style="display: block; font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">
+            Nombre <span style="color: #f87171;">*</span>
+          </label>
+          <input type="text" id="input-combination-name" placeholder="Ej: Apertura Domingo, Adoración Fuego..." autocomplete="off"
+            style="width: 100%; padding: 9px 11px; border-radius: 7px; border: 1px solid var(--border-light); background: var(--bg-darkest); color: var(--text-main); font-size: 0.84rem;" />
+          <div id="hint-combination-duplicate" class="save-combination-dup-hint" style="display: none;"></div>
+        </div>
+        <div>
+          <label for="input-combination-description" style="display: block; font-size: 0.78rem; font-weight: 600; color: var(--text-muted); margin-bottom: 5px;">
+            Descripción / Etiqueta <span style="font-weight: 400; color: var(--text-dim);">(opcional)</span>
+          </label>
+          <input type="text" id="input-combination-description" placeholder="Ej: Alabanza rápida, Fondo predicación, Uso general..." autocomplete="off"
+            style="width: 100%; padding: 8px 11px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--bg-darkest); color: var(--text-main); font-size: 0.81rem;" />
+        </div>
+        <div style="font-size: 0.71rem; color: var(--text-dim); display: flex; align-items: center; gap: 6px;">
+          <i data-lucide="globe" class="icon-cyan" style="width: 13px; height: 13px; flex-shrink: 0;"></i>
+          <span>Se guardará en la carpeta global <strong>Combinaciones</strong> (disponible en todas las sesiones y en Shows).</span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-save-combination" class="btn-modal-cancel">Cancelar</button>
+        <button type="button" id="btn-confirm-save-combination" class="btn-modal-save">
+          <i data-lucide="save"></i>
+          <span id="lbl-confirm-save-combination">Guardar combinación</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal Crear / Renombrar Sesión o Carpeta Virtual de Sesión -->
   <div id="modal-session-name" class="modal-overlay">
     <div class="modal-content" style="max-width: 420px;">

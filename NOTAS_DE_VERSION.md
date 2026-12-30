@@ -4,6 +4,30 @@ Todas las novedades, mejoras y correcciones de errores importantes de **CapyWors
 
 ---
 
+## ✨ Versión 3.10.0 (Combinaciones de Video Guardables y Carpeta Virtual Global) — *30 de Diciembre, 2026*
+
+Esta actualización menor (**v3.10.0**) incorpora el guardado persistente de **Combinaciones de Video** en almacenamiento global (`library/combinations/`), una **carpeta virtual global de sistema** común a todas las sesiones y tarjetas compactas con miniatura dividida 50/50 para proyectar en un clic desde la pantalla **Show**.
+
+### 🚀 Novedades Incluidas
+
+#### 🧩 Guardado de Combinaciones de Video (`electron/combinations-service.js`, `src/js/combinations-store.js`, `index.html`, `src/js/app.js`, `src/js/state.js`)
+- **Acción Primaria "Guardar combinación" (`#btn-stage-save-combination`):** Disponible en la barra superior de la sección **Combinación** junto con el modal compacto `#modal-save-combination` (Nombre obligatorio con deduplicación automática y Descripción/Etiqueta opcional).
+- **Almacenamiento Global Desacoplado:** Cada combinación (`VideoCombination`) se guarda en `<userData>/library/combinations/<id>.json` + `index.json`, independiente de `sessions/<session-id>/`, con **Loop siempre activo** (`loop: true`) y confirmación visual inmediata (*"Combinación '[Nombre]' guardada"*).
+
+#### 🗂️ Carpeta Virtual Global de Sistema (`SYSTEM_COMBINATIONS_FOLDER` — `electron/sessions-service.js`, `src/js/sessions-store.js`, `main.js`, `preload.js`)
+- **Visibilidad Cross-Session:** La carpeta fija **Combinaciones** (`id: 'system-combinations'`, `scope: 'global'`, `isSystem: true`, badge `GLOBAL`) aparece automáticamente en todas las sesiones dentro de **Media** y **Sesión** en la pantalla **Show** (sin mezclar videos en la pestaña de textos *Shows*).
+- **Protección de Sistema:** Bloqueada contra eliminación, renombrado o movimiento tanto en la interfaz como en stores y handlers IPC (`combinations:deleteFolder`, `combinations:renameFolder`, `sessions:deleteFolder`, `sessions:renameFolder`), manteniéndose intacta al borrar o cambiar de sesión.
+- **Gestión Individual de Ítems:** Cada combinación guardada puede proyectarse en 1 clic, previsualizarse/cargarse en **Combinación**, duplicarse, renombrarse o eliminarse individualmente.
+
+#### 🖼️ Tarjetas con Miniatura Dividida 50/50 y Control de Integridad (`src/css/style.css`, `src/js/app.js`, `audience.html`, `videowall.html`, `stage.html`)
+- **Preview Mitad y Mitad (`P` / `C`):** Tarjetas compactas y ampliadas con miniatura dividida al 50% entre el recurso **P** (Principal) y **C** (Columnas), mostrando miniaturas reales desde `MediaCache` y el nombre de cada archivo sobre su mitad, además del estado activo **En vivo** al proyectar.
+- **Manejo Seguro de Medios Faltantes:** Si un video referenciado se elimina de `library/media/` o del disco, la UI muestra la alerta controlada **Faltante** sin crashear el proyector.
+
+### 🧪 Verificación
+- Suite ampliada a **144 pruebas automatizadas** (nuevo **Grupo 42**: `COMB-SAVE-01`, `COMB-SESS-02`, `COMB-PROT-03`, `COMB-SHOWS-04` y `COMB-INTEG-05`), **ESLint** sin errores y compilación completa de **Electron** (`CapyWorship Setup 3.10.0.exe` y ejecutable portable) verificada.
+
+---
+
 ## 🛠️ Versión 3.9.1 (Envío Individual por Pantalla en Combinación y Rehidratación de Medios por Sesión) — *24 de Diciembre, 2026*
 
 Esta actualización de parche (**v3.9.1**) incorpora el envío independiente de fondos en **Combinación** (solo Principal o solo Columnas sin cortar la otra pantalla) y corrige la rehidratación de medios guardados al reiniciar la aplicación.

@@ -19,6 +19,12 @@ import { initIcons, iconSvg, getSectionIconSvg, getCategoryIconSvg } from './ico
 import { resolumeClient } from './resolume-client.js';
 import { APP_MODES, normalizeAppMode, getFeatures } from '../config/features.js';
 import { sessionsStore, SESSION_COLOR_PALETTES, getSessionPalette, applySessionColorPalette } from './sessions-store.js';
+import {
+  combinationsStore,
+  SYSTEM_COMBINATIONS_FOLDER,
+  SYSTEM_COMBINATIONS_FOLDER_ID,
+  isSystemCombinationsFolder
+} from './combinations-store.js';
 import { computeVuLevelFromSamples } from './vu-meter.js';
 import { renderQrSvg } from './qr-svg.js';
 import { mountAlertOverlay } from './alert-overlay.js';
@@ -138,6 +144,9 @@ class ProPresenterApp {
     this._isSwitchingSessionMedia = false;
     this._lastSessionMediaFingerprint = '';
     this._sessionMediaSaveTimer = null;
+    this._editingCombinationId = null;
+    this.initCombinationsUI();
+    this._combinationsReadyPromise = this.initCombinationsState();
     this.initSessionsUI();
     this._sessionsReadyPromise = this.initSessionsState();
     this.initRemoteControl();
@@ -1971,6 +1980,12 @@ class ProPresenterApp {
       if (primaryLabel) primaryLabel.textContent = 'Aplicar Plantilla';
       if (secondaryEl) secondaryEl.style.display = 'none';
       if (duplicateEl) duplicateEl.style.display = 'none';
+    } else if (target.type === 'combination') {
+      if (primaryLabel) primaryLabel.textContent = 'Proyectar Combinación';
+      if (secondaryLabel) secondaryLabel.textContent = 'Renombrar / Etiqueta';
+      if (duplicateLabel) duplicateLabel.textContent = 'Duplicar Combinación';
+      if (duplicateEl) duplicateEl.style.display = 'flex';
+      if (deleteLabel) deleteLabel.textContent = `Eliminar "${target.name || 'Combinación'}"`;
     }
 
     const addToSessionEl = document.getElementById('ctx-action-add-to-session');
@@ -2047,6 +2062,8 @@ class ProPresenterApp {
         } else {
           store.setActiveTemplate(target.id);
         }
+      } else if (target.type === 'combination') {
+        this.handleProjectCombination(target.id);
       }
     });
 
@@ -2062,6 +2079,9 @@ class ProPresenterApp {
         document.getElementById('btn-open-media-modal')?.click();
       } else if (target.type === 'slide') {
         this.openEditSlideModal(target);
+      } else if (target.type === 'combination') {
+        const comb = combinationsStore.getById(target.id);
+        if (comb) this.openSaveCombinationModal(comb);
       }
     });
 
@@ -2080,6 +2100,8 @@ class ProPresenterApp {
         }
       } else if (target.type === 'slide') {
         store.duplicateSlide(target.deckId, target.groupIndex, target.slideIndex);
+      } else if (target.type === 'combination') {
+        this.handleDuplicateCombination(target.id);
       }
     });
 
@@ -3400,6 +3422,7 @@ class ProPresenterApp {
     const btnSendSecondary = document.getElementById('btn-stage-send-secondary');
     const btnClearSelection = document.getElementById('btn-stage-clear-selection');
     const btnStopStage = document.getElementById('btn-stage-stop-playback');
+    const btnSaveCombination = document.getElementById('btn-stage-save-combination');
     const btnMainLoop = document.getElementById('btn-stage-main-loop');
     const btnQueueNext = document.getElementById('btn-stage-queue-next');
     const dockMain = document.getElementById('stage-dock-main');
@@ -3549,6 +3572,10 @@ class ProPresenterApp {
 
     btnClearSelection?.addEventListener('click', () => {
       store.clearStageSelections();
+    });
+
+    btnSaveCombination?.addEventListener('click', () => {
+      this.openSaveCombinationModal(null);
     });
 
     btnStopStage?.addEventListener('click', () => {
@@ -4109,6 +4136,7 @@ class ProPresenterApp {
     const btnSendScreens = document.getElementById('btn-stage-send-screens');
     const btnSendMain = document.getElementById('btn-stage-send-main');
     const btnSendSecondary = document.getElementById('btn-stage-send-secondary');
+    const btnSaveCombination = document.getElementById('btn-stage-save-combination');
     const btnStopStage = document.getElementById('btn-stage-stop-playback');
     const btnMainLoop = document.getElementById('btn-stage-main-loop');
     const lblMainLoop = document.getElementById('lbl-stage-main-loop');
@@ -4212,6 +4240,9 @@ class ProPresenterApp {
     }
     if (btnSendSecondary) {
       btnSendSecondary.disabled = !store.canDispatchStageSecondary();
+    }
+    if (btnSaveCombination) {
+      btnSaveCombination.disabled = !store.canSaveCurrentCombination();
     }
 
     if (btnStopStage) {
@@ -5850,6 +5881,9 @@ class ProPresenterApp {
         store.deleteMediaItem(target.id);
         this.contextTarget = null;
       }
+    } else if (target.type === 'combination') {
+      this.handleDeleteCombination(target.id);
+      this.contextTarget = null;
     } else if (target.type === 'bible') {
       if (confirm(`¿Estás seguro de que deseas eliminar la Biblia "${target.name}"?`)) {
         deleteCustomBible(target.id);
@@ -6100,6 +6134,13 @@ class ProPresenterApp {
   renderShowsDock(state, decks) {
     if (!this.showsGridEl) return;
 
+    const badgeCount = document.getElementById('badge-shows-count');
+    const dockInfo = document.getElementById('dock-shows-info');
+    const projectBadge = document.querySelector('.project-count-badge');
+
+    if (badgeCount) badgeCount.textContent = decks.length;
+    if (projectBadge) projectBadge.textContent = decks.length;
+
     const hasSearch = Boolean(this.searchQuery && this.searchQuery.trim().length > 0);
 
     const filteredDecks = decks.filter(deck => {
@@ -6115,12 +6156,6 @@ class ProPresenterApp {
       return matchesSearch && matchesFilter;
     });
 
-    const badgeCount = document.getElementById('badge-shows-count');
-    const dockInfo = document.getElementById('dock-shows-info');
-    const projectBadge = document.querySelector('.project-count-badge');
-
-    if (badgeCount) badgeCount.textContent = decks.length;
-    if (projectBadge) projectBadge.textContent = decks.length;
     if (dockInfo) dockInfo.textContent = `${filteredDecks.length} de ${decks.length} textos`;
 
     const showsCacheKey = JSON.stringify(filteredDecks.map(d => d.id + d.title + d.category + (d.groups?.length || 0) + (d.assignedMedia ? `|${d.assignedMedia.id || d.assignedMedia.url}:${d.assignedMedia.name}` : ''))) + '|' + this.searchQuery + '|' + this.activeFilter;
@@ -6263,10 +6298,11 @@ class ProPresenterApp {
     const defaultFolder = folders[0] || (physicalFolders[0] ? `phys:${physicalFolders[0].path}` : "General");
     const sessionLocalFiles = sessionsStore.getLocalFiles();
     const activeSessionName = sessionsStore.getActiveSessionName();
+    const allCombinations = combinationsStore.getAll();
     if (!this.selectedMediaFolder || this.selectedMediaFolder === 'all') {
       this.selectedMediaFolder = defaultFolder;
-    } else if (this.selectedMediaFolder === 'session-local') {
-      // Carpeta física local_media de la sesión activa: siempre válida
+    } else if (this.selectedMediaFolder === 'session-local' || this.selectedMediaFolder === SYSTEM_COMBINATIONS_FOLDER_ID) {
+      // Carpeta física local_media de la sesión o carpeta virtual global Combinaciones: siempre válidas
     } else if (this.selectedMediaFolder.startsWith('phys:')) {
       const physPath = this.selectedMediaFolder.slice(5);
       if (!physicalFolders.some(pf => pf.path === physPath)) {
@@ -6282,12 +6318,20 @@ class ProPresenterApp {
       return `${pf.path}:${c}${pf.isOffline ? ':off' : ''}`;
     }).join(',');
     const sessionLocalKey = `${sessionsStore.getActiveSessionId()}:${activeSessionName}:${sessionLocalFiles.length}`;
-    const folderCacheKey = JSON.stringify(folders) + '|' + physCountsKey + '|' + allCount + '|' + sessionLocalKey + '|' + this.selectedMediaFolder;
+    const folderCacheKey = JSON.stringify(folders) + '|' + physCountsKey + '|' + allCount + '|' + sessionLocalKey + '|comb:' + allCombinations.length + '|' + this.selectedMediaFolder;
 
     if (this.lastFolderCacheKey !== folderCacheKey) {
       this.lastFolderCacheKey = folderCacheKey;
       const isSessionLocalActive = this.selectedMediaFolder === 'session-local';
+      const isSystemCombActive = this.selectedMediaFolder === SYSTEM_COMBINATIONS_FOLDER_ID;
       this.mediaFoldersListEl.innerHTML = `
+        <div class="folder-item system-folder-item ${isSystemCombActive ? 'active' : ''}" data-folder-name="${SYSTEM_COMBINATIONS_FOLDER_ID}" data-is-system-folder="true" title="Carpeta Virtual Global de Sistema (común a todas las sesiones, no eliminable)">
+          <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg(SYSTEM_COMBINATIONS_FOLDER.icon, { size: 13, className: 'lucide-icon icon-cyan' })} ${this.escapeHtml(SYSTEM_COMBINATIONS_FOLDER.name)}</span>
+          <div style="display: flex; align-items: center; gap: 5px;">
+            <span class="system-global-badge" title="Carpeta global de sistema">GLOBAL</span>
+            <span class="count">${allCombinations.length}</span>
+          </div>
+        </div>
         <div class="folder-item physical-folder ${isSessionLocalActive ? 'active' : ''}" data-folder-name="session-local" title="Carpeta física exclusiva de la sesión activa: ${this.escapeHtml(sessionsStore.getLocalMediaPath())}">
           <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">${iconSvg('folder-open', { size: 13, className: 'lucide-icon icon-green' })} local_media (${this.escapeHtml(activeSessionName)})</span>
           <div style="display: flex; align-items: center; gap: 5px;">
@@ -6373,7 +6417,9 @@ class ProPresenterApp {
     const mediaInfo = document.getElementById('dock-media-info');
     let selectedFolderLabel = 'General';
     if (this.selectedMediaFolder) {
-      if (this.selectedMediaFolder === 'session-local') {
+      if (this.selectedMediaFolder === SYSTEM_COMBINATIONS_FOLDER_ID) {
+        selectedFolderLabel = `${SYSTEM_COMBINATIONS_FOLDER.name} (Global)`;
+      } else if (this.selectedMediaFolder === 'session-local') {
         selectedFolderLabel = `local_media (${activeSessionName})`;
       } else if (this.selectedMediaFolder.startsWith('phys:')) {
         const physPath = this.selectedMediaFolder.slice(5);
@@ -6386,6 +6432,41 @@ class ProPresenterApp {
     if (mediaInfo) {
       mediaInfo.textContent = `Carpeta: ${selectedFolderLabel}`;
     }
+
+    // Carpeta Virtual Global de Sistema "Combinaciones" en Media Dock
+    if (this.selectedMediaFolder === SYSTEM_COMBINATIONS_FOLDER_ID) {
+      this.mediaGridEl.classList.add('combinations-grid-mode');
+      const filteredCombs = this.filterCombinationsByQuery(allCombinations, this.mediaSearchQuery);
+      const liveCombId = (!state.isMediaCleared && state.stageMedia?.active) ? (state.stageMedia.combinationId || '') : '';
+      const deletedSig = store.deletedMediaIds ? Array.from(store.deletedMediaIds).join(',') : '';
+      const combMediaKey = `COMBS_MEDIA|${this.mediaSearchQuery}|${liveCombId}|${deletedSig}|` +
+        filteredCombs.map((c) => `${c.id}:${c.updatedAt}:${c.name}:${c.description || ''}:${c.hasMissingMedia ? 'm' : 'ok'}`).join('|');
+
+      if (this.lastMediaGridCacheKey !== combMediaKey || this.mediaGridEl.childElementCount === 0) {
+        this.lastMediaGridCacheKey = combMediaKey;
+        if (this.mediaIntersectionObserver) {
+          this.mediaIntersectionObserver.disconnect();
+        }
+        if (filteredCombs.length === 0) {
+          this.mediaGridEl.innerHTML = `
+            <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 20px; font-size: 0.78rem;">
+              ${allCombinations.length === 0
+                ? 'No hay combinaciones guardadas aún. Guarda una desde la sección <strong>Combinación</strong>.'
+                : `No hay coincidencias para "${this.escapeHtml(this.mediaSearchQuery)}" en Combinaciones.`}
+            </div>
+          `;
+        } else {
+          this.mediaGridEl.innerHTML = filteredCombs
+            .map((comb) => this.renderCombinationCardHTML(comb, state))
+            .join('');
+          this.bindCombinationCardsEvents(this.mediaGridEl, filteredCombs);
+        }
+      }
+      this.renderMediaQueuePanels(state);
+      return;
+    }
+
+    this.mediaGridEl.classList.remove('combinations-grid-mode');
 
     // 2. Filter media library by selected folder (virtual, physical or session local_media) & search query
     const normMediaQuery = this.normalizeSearchText(this.mediaSearchQuery);
@@ -9256,6 +9337,11 @@ class ProPresenterApp {
       if (this.features.alphaChannel && state.forceTransparentBackground) {
         statusBgLayer.textContent = "ALPHA (RESOLUME)";
         statusBgLayer.style.color = "#34d399";
+      } else if (!state.isMediaCleared && state.stageMedia?.active) {
+        statusBgLayer.textContent = state.stageMedia.combinationName
+          ? `COMBINACIÓN: ${state.stageMedia.combinationName}`
+          : "COMBINACIÓN EN VIVO";
+        statusBgLayer.style.color = "#34d399";
       } else if (state.isMediaCleared || !state.activeVideoUrl) {
         statusBgLayer.textContent = "LIMPIO";
         statusBgLayer.style.color = "var(--text-muted)";
@@ -9792,7 +9878,11 @@ class ProPresenterApp {
 
     // Session Dock Buttons
     document.getElementById('btn-session-add-vfolder')?.addEventListener('click', () => {
-      const parentId = (this.selectedSessionFolder && this.selectedSessionFolder !== '__local_media__')
+      const parentId = (
+        this.selectedSessionFolder &&
+        this.selectedSessionFolder !== '__local_media__' &&
+        !isSystemCombinationsFolder(this.selectedSessionFolder)
+      )
         ? this.selectedSessionFolder
         : null;
       this.openSessionNameModal('create-vfolder', parentId);
@@ -9852,7 +9942,9 @@ class ProPresenterApp {
       } else if (eventType === 'switch') {
         // Recargar ÚNICAMENTE carpetas de medios, distribución de medios, carpetas virtuales y local_media de la sesión
         const vfolders = sessionsStore.getVirtualFolders();
-        this.selectedSessionFolder = vfolders[0]?.id || '__local_media__';
+        if (this.selectedSessionFolder !== SYSTEM_COMBINATIONS_FOLDER_ID) {
+          this.selectedSessionFolder = vfolders[0]?.id || SYSTEM_COMBINATIONS_FOLDER_ID;
+        }
         this.applyActiveSessionMediaToStore();
         this.renderSessionDock();
         this.showToast(`Sesión activa: "${sessionsStore.getActiveSessionName()}"`, 'info');
@@ -9871,6 +9963,603 @@ class ProPresenterApp {
     window.addEventListener('beforeunload', () => {
       this.flushPendingSessionMediaSave();
     });
+  }
+
+  // =========================================================================
+  // COMBINACIONES DE VIDEO GUARDABLES Y CARPETA VIRTUAL GLOBAL (`library/combinations/`)
+  // =========================================================================
+  async initCombinationsState() {
+    try {
+      await combinationsStore.init();
+    } catch (err) {
+      console.warn('[Combinations] Error inicializando combinaciones globales:', err);
+    }
+  }
+
+  initCombinationsUI() {
+    const modal = document.getElementById('modal-save-combination');
+    const nameInput = document.getElementById('input-combination-name');
+    const descInput = document.getElementById('input-combination-description');
+    const dupHint = document.getElementById('hint-combination-duplicate');
+
+    const updateDuplicateHint = () => {
+      if (!dupHint || !nameInput) return;
+      const raw = (nameInput.value || '').trim();
+      if (!raw) {
+        dupHint.style.display = 'none';
+        dupHint.textContent = '';
+        return;
+      }
+      const unique = combinationsStore.previewUniqueName(raw, this._editingCombinationId);
+      if (unique && unique.toLowerCase() !== raw.toLowerCase()) {
+        dupHint.textContent = `Ya existe una combinación con ese nombre; se guardará como "${unique}".`;
+        dupHint.style.display = 'block';
+      } else {
+        dupHint.style.display = 'none';
+        dupHint.textContent = '';
+      }
+    };
+
+    nameInput?.addEventListener('input', updateDuplicateHint);
+    nameInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.confirmSaveCombination();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeSaveCombinationModal();
+      }
+    });
+    descInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.confirmSaveCombination();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeSaveCombinationModal();
+      }
+    });
+
+    document.getElementById('btn-close-save-combination-modal')?.addEventListener('click', () => this.closeSaveCombinationModal());
+    document.getElementById('btn-cancel-save-combination')?.addEventListener('click', () => this.closeSaveCombinationModal());
+    document.getElementById('btn-confirm-save-combination')?.addEventListener('click', () => this.confirmSaveCombination());
+
+    combinationsStore.subscribe(() => {
+      this.lastFolderCacheKey = null;
+      this.lastMediaGridCacheKey = null;
+      this.renderMediaDock(store.state);
+      this.renderSessionDock();
+    });
+
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+  }
+
+  openSaveCombinationModal(existingCombination = null) {
+    const isEditing = Boolean(existingCombination && existingCombination.id);
+    if (!isEditing && !store.canSaveCurrentCombination()) {
+      this.showToast('Selecciona al menos un video o imagen en Principal o Columnas antes de guardar.', 'warn');
+      return;
+    }
+
+    const modal = document.getElementById('modal-save-combination');
+    const titleEl = document.getElementById('modal-save-combination-title');
+    const summaryEl = document.getElementById('save-combination-summary');
+    const nameInput = document.getElementById('input-combination-name');
+    const descInput = document.getElementById('input-combination-description');
+    const dupHint = document.getElementById('hint-combination-duplicate');
+    const confirmLbl = document.getElementById('lbl-confirm-save-combination');
+
+    this._editingCombinationId = isEditing ? existingCombination.id : null;
+
+    if (titleEl) {
+      titleEl.innerHTML = `${iconSvg('layers', { size: 16, className: 'lucide-icon icon-cyan' })} <span>${isEditing ? 'Editar combinación' : 'Guardar combinación'}</span>`;
+    }
+    if (confirmLbl) {
+      confirmLbl.textContent = isEditing ? 'Guardar cambios' : 'Guardar combinación';
+    }
+
+    const draft = isEditing ? existingCombination : store.buildCurrentCombinationPayload();
+    const draftIntegrity = store.inspectCombinationIntegrity(draft);
+    const mainItems = draftIntegrity.items.filter((it) => it.target !== 'secondary');
+    const secItems = draftIntegrity.items.filter((it) => it.target === 'secondary');
+
+    if (summaryEl) {
+      const splitPreviewHTML = this.renderCombinationSplitPreviewHTML(mainItems, secItems, { isModal: true, isLive: false });
+      const queueInfoHTML = mainItems.length > 1
+        ? `<div style="font-size: 0.7rem; color: #fde68a; padding: 2px 4px;"><strong>Cola P (${mainItems.length}):</strong> ${mainItems.map((it, i) => `${i + 1}. ${this.escapeHtml(it.name)}`).join(' ➔ ')}</div>`
+        : '';
+      summaryEl.innerHTML = `
+        ${splitPreviewHTML}
+        ${queueInfoHTML}
+      `;
+      this.ensureCombinationThumbnails(draftIntegrity.items);
+    }
+
+    if (nameInput) nameInput.value = isEditing ? (existingCombination.name || '') : '';
+    if (descInput) descInput.value = isEditing ? (existingCombination.description || '') : '';
+    if (dupHint) {
+      dupHint.style.display = 'none';
+      dupHint.textContent = '';
+    }
+
+    if (modal) {
+      this.closeAllModals();
+      this._editingCombinationId = isEditing ? existingCombination.id : null;
+      modal.classList.add('open');
+      this.ensureModalInteractive(modal, nameInput);
+    }
+  }
+
+  closeSaveCombinationModal() {
+    const modal = document.getElementById('modal-save-combination');
+    modal?.classList.remove('open');
+    this._editingCombinationId = null;
+  }
+
+  async confirmSaveCombination() {
+    const modal = document.getElementById('modal-save-combination');
+    const nameInput = document.getElementById('input-combination-name');
+    const descInput = document.getElementById('input-combination-description');
+    const rawName = (nameInput?.value || '').trim();
+    const rawDesc = (descInput?.value || '').trim();
+
+    if (!rawName) {
+      this.showToast('El nombre de la combinación es obligatorio.', 'warn');
+      this.ensureModalInteractive(modal, nameInput);
+      return;
+    }
+
+    const editingId = this._editingCombinationId;
+    try {
+      if (editingId) {
+        const updated = await combinationsStore.renameCombination(editingId, rawName, rawDesc);
+        this.closeSaveCombinationModal();
+        if (updated) {
+          if (store.isCombinationLive(updated.id) && store.state.stageMedia) {
+            store.state.stageMedia = { ...store.state.stageMedia, combinationName: updated.name };
+            store.notifyLive();
+          }
+          this.showToast(`Combinación '${updated.name}' actualizada`, 'success');
+        }
+        return;
+      }
+
+      const payload = store.buildCurrentCombinationPayload({
+        name: rawName,
+        description: rawDesc
+      });
+      if (!Array.isArray(payload.items) || payload.items.length === 0) {
+        this.showToast('Selecciona al menos un video o imagen antes de guardar la combinación.', 'warn');
+        return;
+      }
+
+      const saved = await combinationsStore.saveCombination(payload);
+      this.closeSaveCombinationModal();
+      if (saved) {
+        this.showToast(`Combinación '${saved.name}' guardada`, 'success');
+      }
+    } catch (err) {
+      console.warn('[Combinations] Error guardando combinación:', err);
+      this.showToast(err?.message || 'No se pudo guardar la combinación.', 'warn');
+    }
+  }
+
+  filterCombinationsByQuery(combinations, rawQuery) {
+    const list = Array.isArray(combinations) ? combinations : [];
+    const norm = this.normalizeSearchText(rawQuery);
+    if (!norm) return list;
+    return list.filter((c) => {
+      if (!c) return false;
+      if (this.normalizeSearchText(c.name || '').includes(norm)) return true;
+      if (this.normalizeSearchText(c.description || '').includes(norm)) return true;
+      return (c.items || []).some((it) => this.normalizeSearchText(it.name || '').includes(norm));
+    });
+  }
+
+  getCombinationItemThumbKey(item) {
+    if (!item) return '';
+    return item.mediaId || item.filePath || item.url || item.id || '';
+  }
+
+  resolveCombinationItemThumbnail(item) {
+    if (!item || item.missing) return '';
+    if (item.thumbnail) return item.thumbnail;
+    const stableKey = item.filePath || item.url || '';
+    const memo = this._cachedThumbMap;
+    if (memo) {
+      const hit = (item.mediaId && memo.get(item.mediaId))
+        || (item.id && memo.get(item.id))
+        || (stableKey && memo.get(stableKey));
+      if (hit) return hit;
+    }
+    if (item.isImage && item.url) {
+      return item.url;
+    }
+    return '';
+  }
+
+  ensureCombinationThumbnails(items = []) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    if (!this._combThumbInFlight) this._combThumbInFlight = new Set();
+
+    const pending = items.filter((item) => {
+      if (!item || item.missing || !item.url) return false;
+      if (this.resolveCombinationItemThumbnail(item)) return false;
+      const key = this.getCombinationItemThumbKey(item);
+      return Boolean(key && !this._combThumbInFlight.has(key));
+    });
+    if (pending.length === 0) return;
+
+    Promise.resolve(this._mediaThumbHydrationPromise).then(() => {
+      pending.forEach(async (item) => {
+        const key = this.getCombinationItemThumbKey(item);
+        if (!key || this._combThumbInFlight.has(key)) return;
+        this._combThumbInFlight.add(key);
+
+        try {
+          const stableKey = item.filePath || item.url || '';
+          const mediaId = item.mediaId || item.id || key;
+          let thumb = this.resolveCombinationItemThumbnail(item);
+          if (!thumb) {
+            thumb = await MediaCache.getThumbnail(mediaId, stableKey);
+          }
+          if (!thumb) {
+            const isImg = this.isStageItemImage(item);
+            const mimeType = isImg ? 'image/png' : (item.type || 'video/mp4');
+            thumb = await MediaCache.enqueueThumbnailGeneration(mediaId, item.url, mimeType);
+            const generic = !thumb && !isImg;
+            if (!thumb) thumb = isImg ? item.url : MediaCache.getFallbackVideoThumb();
+            MediaCache.saveThumbnailForItem({ id: mediaId, filePath: item.filePath, url: item.url }, thumb, { generic });
+          }
+          if (thumb) {
+            if (!this._cachedThumbMap) this._cachedThumbMap = new Map();
+            this._cachedThumbMap.set(key, thumb);
+            if (mediaId) this._cachedThumbMap.set(mediaId, thumb);
+            if (stableKey) this._cachedThumbMap.set(stableKey, thumb);
+            this.patchCombinationSplitThumbInDOM(key, thumb, item.name || '');
+          }
+        } catch (_) {
+        } finally {
+          this._combThumbInFlight.delete(key);
+        }
+      });
+    });
+  }
+
+  patchCombinationSplitThumbInDOM(thumbKey, thumbUrl, altText = '') {
+    if (!thumbKey || !thumbUrl || typeof document === 'undefined') return;
+    document.querySelectorAll('.comb-split-half[data-comb-thumb-key]').forEach((halfEl) => {
+      if (halfEl.getAttribute('data-comb-thumb-key') !== thumbKey) return;
+      let imgEl = halfEl.querySelector('.comb-split-img');
+      if (!imgEl) {
+        imgEl = document.createElement('img');
+        imgEl.className = 'comb-split-img';
+        imgEl.loading = 'lazy';
+        imgEl.alt = altText;
+        halfEl.prepend(imgEl);
+      }
+      if (imgEl.getAttribute('src') !== thumbUrl) {
+        imgEl.src = thumbUrl;
+      }
+      const placeholder = halfEl.querySelector('.comb-split-placeholder');
+      if (placeholder) placeholder.remove();
+    });
+  }
+
+  renderCombinationSplitHalfHTML(item, {
+    sideClass = 'half-left',
+    roleLabel = 'P',
+    roleTitle = 'Principal',
+    roleClass = 'role-main',
+    extraQueueCount = 0,
+    emptyLabel = 'Sin medio'
+  } = {}) {
+    if (!item) {
+      return `
+        <div class="comb-split-half ${sideClass} is-empty">
+          <div class="comb-split-top-badges">
+            <span class="comb-half-role-pill ${roleClass}" title="${this.escapeHtml(roleTitle)}">${this.escapeHtml(roleLabel)}</span>
+          </div>
+          <div class="comb-split-placeholder">
+            ${iconSvg(roleClass === 'role-sec' ? 'film' : 'tv', { size: 18 })}
+            <span>${this.escapeHtml(emptyLabel)}</span>
+          </div>
+          <div class="comb-split-caption">
+            <span class="comb-split-caption-text">${this.escapeHtml(emptyLabel)}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const isMissing = Boolean(item.missing);
+    const thumbSrc = isMissing ? '' : this.resolveCombinationItemThumbnail(item);
+    const thumbKey = !isMissing ? this.getCombinationItemThumbKey(item) : '';
+    const isImg = this.isStageItemImage(item);
+    const queuePill = extraQueueCount > 1
+      ? `<span class="comb-half-queue-pill" title="${extraQueueCount} recursos en cola">${iconSvg('list-ordered', { size: 10 })} ${extraQueueCount}</span>`
+      : '';
+
+    const visualHTML = thumbSrc
+      ? `<img class="comb-split-img" src="${thumbSrc}" alt="${this.escapeHtml(item.name)}" loading="lazy" draggable="false" />`
+      : `<div class="comb-split-placeholder">
+          ${iconSvg(isMissing ? 'alert-triangle' : (isImg ? 'image' : 'film'), { size: 20 })}
+          <span>${isMissing ? 'Archivo faltante' : (isImg ? 'Imagen' : 'Video')}</span>
+        </div>`;
+
+    return `
+      <div class="comb-split-half ${sideClass} ${isMissing ? 'is-missing' : ''}"
+           ${thumbKey ? `data-comb-thumb-key="${this.escapeHtml(thumbKey)}"` : ''}
+           title="${this.escapeHtml(roleTitle)}: ${this.escapeHtml(item.name)}${isMissing ? ' (Faltante)' : ''}">
+        ${visualHTML}
+        <div class="comb-split-top-badges">
+          <span class="comb-half-role-pill ${roleClass}" title="${this.escapeHtml(roleTitle)}">${this.escapeHtml(roleLabel)}</span>
+          ${queuePill}
+        </div>
+        <div class="comb-split-caption">
+          ${iconSvg(isMissing ? 'alert-triangle' : (isImg ? 'image' : 'film'), { size: 11, className: 'lucide-icon' })}
+          <span class="comb-split-caption-text">${this.escapeHtml(item.name)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  renderCombinationSplitPreviewHTML(mainItems = [], secItems = [], { isModal = false, isLive = false } = {}) {
+    const primaryLeftItem = mainItems[0] || null;
+    // Mitad izquierda = Recurso Principal (P); Mitad derecha = Recurso Columnas (C) (o P2 si es cola sin Columnas)
+    const hasSecondary = secItems.length > 0;
+    const useSecondMainOnRight = !hasSecondary && mainItems.length >= 2;
+    const primaryRightItem = hasSecondary
+      ? secItems[0]
+      : (useSecondMainOnRight ? mainItems[1] : null);
+
+    const leftHTML = this.renderCombinationSplitHalfHTML(primaryLeftItem, {
+      sideClass: 'half-left',
+      roleLabel: useSecondMainOnRight ? 'P1' : 'P',
+      roleTitle: 'Principal',
+      roleClass: 'role-main',
+      extraQueueCount: useSecondMainOnRight ? 0 : mainItems.length,
+      emptyLabel: 'Sin medio'
+    });
+
+    const rightHTML = this.renderCombinationSplitHalfHTML(primaryRightItem, {
+      sideClass: 'half-right',
+      roleLabel: useSecondMainOnRight ? 'P2' : 'C',
+      roleTitle: useSecondMainOnRight ? 'Principal (#2 en cola)' : 'Columnas',
+      roleClass: useSecondMainOnRight ? 'role-main' : 'role-sec',
+      extraQueueCount: useSecondMainOnRight && mainItems.length > 2 ? mainItems.length : 0,
+      emptyLabel: 'Sin medio'
+    });
+
+    const centerBadge = isModal
+      ? `<div class="comb-split-center-badge">${iconSvg('layers', { size: 12 })}</div>`
+      : `<div class="comb-split-center-badge" title="${isLive ? 'En reproducción' : 'Clic para proyectar combinación'}">${iconSvg('play', { size: 11 })}</div>`;
+
+    return `
+      <div class="comb-split-preview ${isModal ? 'is-modal-preview' : ''}">
+        ${leftHTML}
+        ${rightHTML}
+        ${centerBadge}
+      </div>
+    `;
+  }
+
+  renderCombinationCardHTML(comb, _state = store.state) {
+    const isLive = store.isCombinationLive(comb.id);
+    const integrity = store.inspectCombinationIntegrity(comb);
+    const mainItems = integrity.items.filter((it) => it.target !== 'secondary');
+    const secItems = integrity.items.filter((it) => it.target === 'secondary');
+
+    const missingNames = integrity.missingItems.map((m) => m.name).join(', ');
+    const missingBadge = integrity.hasMissingMedia
+      ? `<span class="comb-missing-pill" title="Medio faltante en librería: ${this.escapeHtml(missingNames)}">${iconSvg('alert-triangle', { size: 11 })} Faltante</span>`
+      : '';
+    const liveBadge = isLive
+      ? `<span class="comb-live-pill">${iconSvg('play', { size: 9 })} En vivo</span>`
+      : '';
+
+    const splitPreviewHTML = this.renderCombinationSplitPreviewHTML(mainItems, secItems, {
+      isModal: false,
+      isLive
+    });
+
+    const queueDetailText = mainItems.length > 1
+      ? mainItems.map((it, idx) => `${idx + 1}. ${it.name}`).join(' ➔ ')
+      : '';
+
+    return `
+      <div class="combination-card ${isLive ? 'is-live-combination' : ''} ${integrity.hasMissingMedia ? 'has-missing-media' : ''}"
+           data-combination-id="${this.escapeHtml(comb.id)}"
+           title="Clic para proyectar '${this.escapeHtml(comb.name)}' en pantallas configuradas">
+        ${splitPreviewHTML}
+
+        <div class="comb-card-body">
+          <div class="comb-card-main-row">
+            <div class="comb-card-title" title="${this.escapeHtml(comb.name)}">
+              ${iconSvg('layers', { size: 13, className: 'lucide-icon icon-cyan' })}
+              <span>${this.escapeHtml(comb.name)}</span>
+              ${liveBadge}
+              ${missingBadge}
+            </div>
+            <div class="comb-card-actions">
+              <button type="button" class="btn-comb-action" data-comb-action="preview" data-comb-id="${this.escapeHtml(comb.id)}" title="Previsualizar / Cargar en Combinación">
+                ${iconSvg('eye', { size: 11 })}
+              </button>
+              <button type="button" class="btn-comb-action" data-comb-action="duplicate" data-comb-id="${this.escapeHtml(comb.id)}" title="Duplicar combinación">
+                ${iconSvg('copy', { size: 11 })}
+              </button>
+              <button type="button" class="btn-comb-action" data-comb-action="rename" data-comb-id="${this.escapeHtml(comb.id)}" title="Renombrar combinación">
+                ${iconSvg('pencil', { size: 11 })}
+              </button>
+              <button type="button" class="btn-comb-action danger" data-comb-action="delete" data-comb-id="${this.escapeHtml(comb.id)}" title="Eliminar combinación">
+                ${iconSvg('trash-2', { size: 11 })}
+              </button>
+            </div>
+          </div>
+          ${comb.description ? `<div class="comb-card-desc" title="${this.escapeHtml(comb.description)}">${this.escapeHtml(comb.description)}</div>` : ''}
+          ${queueDetailText ? `<div class="comb-card-queue-detail" title="${this.escapeHtml(queueDetailText)}">${iconSvg('list-ordered', { size: 10, className: 'lucide-icon icon-gold' })} ${this.escapeHtml(queueDetailText)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  bindCombinationCardsEvents(containerEl, combinationsList = null) {
+    if (!containerEl) return;
+    const sourceList = Array.isArray(combinationsList) ? combinationsList : combinationsStore.getAll();
+    const itemsToHydrate = [];
+    sourceList.forEach((comb) => {
+      const integrity = store.inspectCombinationIntegrity(comb);
+      integrity.items.forEach((it) => itemsToHydrate.push(it));
+    });
+    if (itemsToHydrate.length > 0) {
+      this.ensureCombinationThumbnails(itemsToHydrate);
+    }
+
+    containerEl.querySelectorAll('.combination-card').forEach((card) => {
+      const combId = card.getAttribute('data-combination-id');
+      if (!combId) return;
+
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-comb-action]')) return;
+        this.handleProjectCombination(combId);
+      });
+
+      card.addEventListener('contextmenu', (e) => {
+        const comb = combinationsStore.getById(combId);
+        if (comb) {
+          this.showContextMenu(e, { type: 'combination', id: comb.id, name: comb.name });
+        }
+      });
+    });
+
+    containerEl.querySelectorAll('[data-comb-action]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const action = btn.getAttribute('data-comb-action');
+        const combId = btn.getAttribute('data-comb-id');
+        if (!combId) return;
+        if (action === 'preview') {
+          this.handlePreviewCombination(combId);
+        } else if (action === 'duplicate') {
+          this.handleDuplicateCombination(combId);
+        } else if (action === 'rename') {
+          const comb = combinationsStore.getById(combId);
+          if (comb) this.openSaveCombinationModal(comb);
+        } else if (action === 'delete') {
+          this.handleDeleteCombination(combId);
+        }
+      });
+    });
+  }
+
+  async handleProjectCombination(combinationId) {
+    if (!combinationId) return;
+    let comb = combinationsStore.getById(combinationId);
+    if (window.electronAPI?.combinations?.get) {
+      try {
+        const fresh = await window.electronAPI.combinations.get(combinationId);
+        if (fresh) {
+          comb = fresh;
+          await combinationsStore.refresh('integrity');
+        }
+      } catch (_) {}
+    }
+    if (!comb) {
+      this.showToast('La combinación seleccionada ya no existe.', 'warn');
+      return;
+    }
+
+    if (window.electronAPI) {
+      if (this.isAudienceOpen && this.selectedAudienceDisplayId && window.electronAPI.openAudienceWindow) {
+        try { await window.electronAPI.openAudienceWindow(this.selectedAudienceDisplayId); } catch (_) {}
+      }
+      if (this.isVideowallOpen && this.selectedVideowallDisplayId && window.electronAPI.openVideowall) {
+        try { await window.electronAPI.openVideowall(this.selectedVideowallDisplayId); } catch (_) {}
+      }
+    }
+
+    const res = store.projectCombination(comb);
+    const missingNames = (res.missingItems || []).map((m) => m.name).join(', ');
+
+    if (!res.ok) {
+      this.showToast(
+        missingNames
+          ? `Medio faltante en '${comb.name}': no se encontró ${missingNames}.`
+          : `No se pudo proyectar la combinación '${comb.name}'.`,
+        'warn'
+      );
+      this.lastMediaGridCacheKey = null;
+      this.renderMediaDock(store.state);
+      this.renderSessionDock();
+      return;
+    }
+
+    this.lastMediaGridCacheKey = null;
+    this.renderMediaDock(store.state);
+    this.renderSessionDock();
+
+    if (res.partial) {
+      this.showToast(`Proyectando '${comb.name}' con alerta: medio faltante (${missingNames}).`, 'warn');
+    } else {
+      this.showToast(`Proyectando combinación '${comb.name}' en vivo.`, 'success');
+    }
+  }
+
+  handlePreviewCombination(combinationId) {
+    const comb = combinationsStore.getById(combinationId);
+    if (!comb) return;
+    const res = store.loadCombinationIntoStage(comb);
+    if (this.features.dualMix) {
+      this.openStageModeView();
+    }
+    if (res.hasMissingMedia) {
+      const missingNames = res.missingItems.map((m) => m.name).join(', ');
+      this.showToast(`Combinación '${comb.name}' cargada con medio faltante: ${missingNames}.`, 'warn');
+    } else {
+      this.showToast(`Combinación '${comb.name}' cargada en vista previa.`, 'info');
+    }
+  }
+
+  async handleDuplicateCombination(combinationId) {
+    try {
+      const copy = await combinationsStore.duplicateCombination(combinationId);
+      if (copy) {
+        this.showToast(`Combinación duplicada como '${copy.name}'.`, 'success');
+      }
+    } catch (err) {
+      console.warn('[Combinations] Error duplicando combinación:', err);
+      this.showToast('No se pudo duplicar la combinación.', 'warn');
+    }
+  }
+
+  async handleDeleteCombination(combinationId) {
+    const comb = combinationsStore.getById(combinationId);
+    if (!comb) return;
+    if (!confirm(`¿Deseas eliminar la combinación "${comb.name}" de la carpeta global Combinaciones?`)) {
+      return;
+    }
+    try {
+      const wasLive = store.isCombinationLive(combinationId);
+      const deleted = await combinationsStore.deleteCombination(combinationId);
+      if (deleted) {
+        if (wasLive && store.state.stageMedia) {
+          store.state.stageMedia = {
+            ...store.state.stageMedia,
+            combinationId: null,
+            combinationName: ''
+          };
+          store.notifyLive();
+        }
+        this.showToast(`Combinación '${comb.name}' eliminada.`, 'info');
+      }
+    } catch (err) {
+      console.warn('[Combinations] Error eliminando combinación:', err);
+      this.showToast('No se pudo eliminar la combinación.', 'warn');
+    }
   }
 
   openSessionNameModal(mode, targetId = null, initialValue = '') {
@@ -10053,6 +10742,17 @@ class ProPresenterApp {
         localFile: file
       };
     }
+    if (ref.type === 'combination') {
+      const comb = combinationsStore.getById(ref.refId);
+      if (!comb) return { title: 'Combinación eliminada', subtitle: ref.refId, badge: 'Combinación', icon: 'layers', missing: true };
+      return {
+        title: comb.name,
+        subtitle: comb.description || 'Combinación global',
+        badge: 'Combinación',
+        icon: 'layers',
+        combination: comb
+      };
+    }
     return null;
   }
 
@@ -10110,14 +10810,16 @@ class ProPresenterApp {
     const vfolders = sessionsStore.getVirtualFolders();
     const items = sessionsStore.getItems();
     const localFiles = sessionsStore.getLocalFiles();
+    const globalCombinations = combinationsStore.getAll();
 
     // Validar carpeta seleccionada
     if (
       this.selectedSessionFolder &&
       this.selectedSessionFolder !== '__local_media__' &&
+      this.selectedSessionFolder !== SYSTEM_COMBINATIONS_FOLDER_ID &&
       !vfolders.some((f) => f.id === this.selectedSessionFolder)
     ) {
-      this.selectedSessionFolder = vfolders[0]?.id || null;
+      this.selectedSessionFolder = vfolders[0]?.id || SYSTEM_COMBINATIONS_FOLDER_ID;
     }
 
     // Construir árbol jerárquico (parentId)
@@ -10143,10 +10845,21 @@ class ProPresenterApp {
     walk('__root__', 0);
 
     const rootItemsCount = items.filter((it) => !it.folderId).length;
+    const isSystemCombSelected = this.selectedSessionFolder === SYSTEM_COMBINATIONS_FOLDER_ID;
     const isRootSelected = this.selectedSessionFolder === null;
     const isLocalSelected = this.selectedSessionFolder === '__local_media__';
 
     treeEl.innerHTML = `
+      <div class="folder-item system-folder-item ${isSystemCombSelected ? 'active' : ''}" data-session-folder-id="${SYSTEM_COMBINATIONS_FOLDER_ID}" data-is-system-folder="true" title="Carpeta virtual fija de sistema (común a todas las sesiones; no se puede eliminar, renombrar ni mover)">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+          ${iconSvg(SYSTEM_COMBINATIONS_FOLDER.icon, { size: 13, className: 'lucide-icon icon-cyan' })} ${this.escapeHtml(SYSTEM_COMBINATIONS_FOLDER.name)}
+        </span>
+        <div style="display: flex; align-items: center; gap: 5px;">
+          <span class="system-global-badge" title="Carpeta global de sistema">GLOBAL</span>
+          <span class="count">${globalCombinations.length}</span>
+        </div>
+      </div>
+      <div class="session-dropdown-divider" style="margin: 4px;"></div>
       <div class="folder-item ${isRootSelected ? 'active' : ''}" data-session-folder-id="__root__" title="Elementos en la raíz de la sesión">
         <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
           ${iconSvg('layers', { size: 13, className: 'lucide-icon icon-cyan' })} Raíz de Sesión
@@ -10192,7 +10905,7 @@ class ProPresenterApp {
         this.renderSessionDock();
       });
 
-      if (folderKey !== '__local_media__') {
+      if (folderKey !== '__local_media__' && folderKey !== SYSTEM_COMBINATIONS_FOLDER_ID) {
         const dropFolderId = folderKey === '__root__' ? null : folderKey;
         el.addEventListener('dragover', (e) => {
           if (e.dataTransfer?.types?.includes('application/x-capyworship-session-ref')) {
@@ -10239,6 +10952,33 @@ class ProPresenterApp {
         }
       });
     });
+
+    // Render Right Grid: System Global Folder "Combinaciones" (RF-02)
+    if (isSystemCombSelected) {
+      gridEl.classList.add('combinations-grid-mode');
+      if (folderLblEl) folderLblEl.textContent = `Carpeta global de sistema: ${SYSTEM_COMBINATIONS_FOLDER.name} (${globalCombinations.length})`;
+      if (addLocalBtn) addLocalBtn.style.display = 'none';
+      gridEl.ondragover = null;
+      gridEl.ondragleave = null;
+      gridEl.ondrop = null;
+
+      if (globalCombinations.length === 0) {
+        gridEl.innerHTML = `
+          <div style="grid-column: 1/-1; text-align: center; color: var(--text-dim); padding: 28px 16px; font-size: 0.78rem;">
+            La carpeta global <strong>Combinaciones</strong> aún no tiene elementos guardados.<br />
+            Construye una combinación en la pestaña superior <strong>Combinación</strong> y pulsa <strong>"Guardar combinación"</strong>.
+          </div>
+        `;
+      } else {
+        gridEl.innerHTML = globalCombinations
+          .map((comb) => this.renderCombinationCardHTML(comb, store.state))
+          .join('');
+        this.bindCombinationCardsEvents(gridEl, globalCombinations);
+      }
+      return;
+    }
+
+    gridEl.classList.remove('combinations-grid-mode');
 
     // Render Right Grid (either local_media or selected virtual folder)
     if (isLocalSelected) {
@@ -10350,6 +11090,8 @@ class ProPresenterApp {
           store.setActiveVideo(resolved.media.url, resolved.media.name, resolved.media.type || '');
         } else if (resolved.localFile) {
           store.setActiveVideo(resolved.localFile.url, resolved.localFile.name, resolved.localFile.type || '');
+        } else if (resolved.combination) {
+          this.handleProjectCombination(resolved.combination.id);
         }
       });
     });

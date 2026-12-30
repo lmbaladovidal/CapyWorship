@@ -596,6 +596,7 @@ export class Store {
     };
 
     this.listeners = [];
+    this.deletedMediaIds = new Set();
 
     // Normalizar tipo de imagen/video y restaurar URLs de archivo local o blobs persistentes desde IndexedDB en un solo lote
     const allMediaCollections = [
@@ -2172,14 +2173,14 @@ export class Store {
 
   // Virtual Media Folders & Items Management
   addMediaFolder(folderName) {
-    const trimmed = folderName.trim();
-    if (!trimmed || this.state.mediaFolders.includes(trimmed)) return;
+    const trimmed = typeof folderName === 'string' ? folderName.trim() : '';
+    if (!trimmed || trimmed === 'system-combinations' || this.state.mediaFolders.includes(trimmed)) return;
     this.state.mediaFolders.push(trimmed);
     this.notify();
   }
 
   deleteMediaFolder(folderName) {
-    if (!folderName) return;
+    if (!folderName || folderName === 'system-combinations') return false;
     this.state.mediaFolders = this.state.mediaFolders.filter(f => f !== folderName);
     const removedIds = new Set();
     const removedUrls = new Set();
@@ -2388,6 +2389,7 @@ export class Store {
       thumbnail: thumbnail || ""
     };
     this.state.mediaLibrary.unshift(newItem);
+    if (this.deletedMediaIds) this.deletedMediaIds.delete(newItem.id);
     this.notify();
     return newItem;
   }
@@ -2413,6 +2415,7 @@ export class Store {
         folder: targetFolder || "General",
         thumbnail: item.thumbnail || ""
       };
+      if (this.deletedMediaIds) this.deletedMediaIds.delete(newItem.id);
       this.state.mediaLibrary.unshift(newItem);
       added.push(newItem);
     });
@@ -2475,6 +2478,9 @@ export class Store {
 
   deleteMediaItem(itemId) {
     const target = this.state.mediaLibrary.find(m => m.id === itemId);
+    if (itemId && this.deletedMediaIds) {
+      this.deletedMediaIds.add(itemId);
+    }
     if (!target) return;
 
     if (target.url && target.url.startsWith('blob:')) {
@@ -3338,6 +3344,8 @@ export class Store {
     this.state.stageMedia = {
       ...this.state.stageMedia,
       active: false,
+      combinationId: null,
+      combinationName: '',
       mainVideo: null,
       secondaryVideo: null
     };
@@ -3350,6 +3358,8 @@ export class Store {
       this.state.stageMedia = {
         ...this.state.stageMedia,
         active: false,
+        combinationId: null,
+        combinationName: '',
         mainVideo: null,
         secondaryVideo: null
       };
@@ -3359,6 +3369,416 @@ export class Store {
         this.notify();
       }
     }
+  }
+
+  // =========================================================================
+  // COMBINACIONES DE VIDEO GUARDABLES (`VideoCombination` -> Proyección / Stage)
+  // =========================================================================
+
+  canSaveCurrentCombination() {
+    if (this.canDispatchStageMain() || this.canDispatchStageSecondary()) {
+      return true;
+    }
+    const liveStage = this.state.stageMedia;
+    return Boolean(
+      liveStage &&
+      liveStage.active &&
+      liveStage.source !== 'slide' &&
+      (liveStage.mainVideo?.src || liveStage.secondaryVideo?.src)
+    );
+  }
+
+  buildCurrentCombinationPayload({ name = '', description = '' } = {}) {
+    const mainPool = this.getCombinedStagePool('main');
+    const secPool = this.getCombinedStagePool('secondary');
+    const items = [];
+
+    const queueIds = (Array.isArray(this.state.stageMainQueue) ? this.state.stageMainQueue : [])
+      .filter((id) => mainPool.some((m) => m.id === id));
+
+    if (queueIds.length > 0) {
+      queueIds.forEach((mediaId, idx) => {
+        const found = mainPool.find((m) => m.id === mediaId);
+        if (!found) return;
+        const isImg = isMediaItemImage(found);
+        items.push({
+          id: `citem_main_${idx}_${found.id}`,
+          mediaId: found.id,
+          target: 'main',
+          layer: idx,
+          order: idx,
+          name: found.name || `Video Principal #${idx + 1}`,
+          url: found.url || '',
+          filePath: found.filePath || '',
+          type: isImg ? ((found.type && found.type.startsWith('image/')) ? found.type : 'image/png') : (found.type || 'video/mp4'),
+          isImage: isImg,
+          loop: queueIds.length <= 1,
+          opacity: 1
+        });
+      });
+    } else if (this.state.stageMainSelectedId) {
+      const foundMain = mainPool.find((m) => m.id === this.state.stageMainSelectedId);
+      if (foundMain) {
+        const isImg = isMediaItemImage(foundMain);
+        items.push({
+          id: `citem_main_0_${foundMain.id}`,
+          mediaId: foundMain.id,
+          target: 'main',
+          layer: 0,
+          order: 0,
+          name: foundMain.name || 'Video Principal',
+          url: foundMain.url || '',
+          filePath: foundMain.filePath || '',
+          type: isImg ? ((foundMain.type && foundMain.type.startsWith('image/')) ? foundMain.type : 'image/png') : (foundMain.type || 'video/mp4'),
+          isImage: isImg,
+          loop: true,
+          opacity: 1
+        });
+      }
+    } else if (this.state.stageMedia?.active && this.state.stageMedia.mainVideo?.src) {
+      const mv = this.state.stageMedia.mainVideo;
+      const matched = mainPool.find((m) => (mv.id && m.id === mv.id) || m.url === mv.src);
+      items.push({
+        id: `citem_main_0_${mv.id || 'live'}`,
+        mediaId: matched?.id || mv.id || 'live-main',
+        target: 'main',
+        layer: 0,
+        order: 0,
+        name: mv.name || matched?.name || 'Video Principal',
+        url: mv.src,
+        filePath: matched?.filePath || '',
+        type: mv.type || (mv.isImage ? 'image/png' : 'video/mp4'),
+        isImage: Boolean(mv.isImage),
+        loop: true,
+        opacity: Number.isFinite(Number(mv.opacity)) ? Number(mv.opacity) : 1
+      });
+    }
+
+    if (this.state.stageSecondarySelectedId) {
+      const foundSec = secPool.find((m) => m.id === this.state.stageSecondarySelectedId);
+      if (foundSec) {
+        const isImg = isMediaItemImage(foundSec);
+        items.push({
+          id: `citem_sec_0_${foundSec.id}`,
+          mediaId: foundSec.id,
+          target: 'secondary',
+          layer: 0,
+          order: 0,
+          name: foundSec.name || 'Video Columnas',
+          url: foundSec.url || '',
+          filePath: foundSec.filePath || '',
+          type: isImg ? ((foundSec.type && foundSec.type.startsWith('image/')) ? foundSec.type : 'image/png') : (foundSec.type || 'video/mp4'),
+          isImage: isImg,
+          loop: true,
+          opacity: 1
+        });
+      }
+    } else if (this.state.stageMedia?.active && this.state.stageMedia.secondaryVideo?.src) {
+      const sv = this.state.stageMedia.secondaryVideo;
+      const matched = secPool.find((m) => (sv.id && m.id === sv.id) || m.url === sv.src);
+      items.push({
+        id: `citem_sec_0_${sv.id || 'live'}`,
+        mediaId: matched?.id || sv.id || 'live-secondary',
+        target: 'secondary',
+        layer: 0,
+        order: 0,
+        name: sv.name || matched?.name || 'Video Columnas',
+        url: sv.src,
+        filePath: matched?.filePath || '',
+        type: sv.type || (sv.isImage ? 'image/png' : 'video/mp4'),
+        isImage: Boolean(sv.isImage),
+        loop: sv.loop !== false,
+        opacity: Number.isFinite(Number(sv.opacity)) ? Number(sv.opacity) : 1
+      });
+    }
+
+    const hasMain = items.some((it) => it.target !== 'secondary');
+    const hasSec = items.some((it) => it.target === 'secondary');
+
+    return {
+      name: typeof name === 'string' ? name.trim() : '',
+      description: typeof description === 'string' ? description.trim() : '',
+      folderId: 'system-combinations',
+      items,
+      playbackSettings: {
+        loop: true,
+        syncStart: true,
+        transition: this.state.mediaTransition === 'cut' ? 'cut' : 'fade',
+        fadeDuration: Number(this.state.fadeDuration) || 250,
+        opacity: 1,
+        routing: {
+          audience: hasMain,
+          videowall: hasSec,
+          stageDisplay: true
+        }
+      }
+    };
+  }
+
+  isCombinationItemMissing(item) {
+    if (!item || typeof item !== 'object') return true;
+    if (item.missing === true) return true;
+    if (item.mediaId && this.deletedMediaIds && this.deletedMediaIds.has(item.mediaId)) {
+      return true;
+    }
+    const libMatch = (this.state.mediaLibrary || []).find(
+      (m) => (item.mediaId && m.id === item.mediaId) || (item.url && m.url === item.url)
+    );
+    if (libMatch && libMatch.isOffline) return true;
+    const effectiveUrl = libMatch?.url || item.url || '';
+    if (!effectiveUrl) return true;
+    return false;
+  }
+
+  inspectCombinationIntegrity(combination) {
+    const rawItems = Array.isArray(combination?.items) ? combination.items : [];
+    const resolvedItems = rawItems.map((item, idx) => {
+      const target = item.target === 'secondary' ? 'secondary' : 'main';
+      const libMatch = (this.state.mediaLibrary || []).find(
+        (m) => (item.mediaId && m.id === item.mediaId) || (item.url && m.url === item.url)
+      );
+      const missing = this.isCombinationItemMissing(item);
+      const url = libMatch?.url || item.url || '';
+      const filePath = libMatch?.filePath || item.filePath || '';
+      const name = libMatch?.name || item.name || `Medio ${idx + 1}`;
+      const type = libMatch?.type || item.type || (item.isImage ? 'image/png' : 'video/mp4');
+      const isImage = isMediaItemImage({ name, url, filePath, type, isImage: item.isImage }, type);
+
+      return {
+        ...item,
+        id: item.mediaId || item.id || `comb-media-${idx}`,
+        mediaId: item.mediaId || item.id || `comb-media-${idx}`,
+        target,
+        order: Number.isFinite(Number(item.order)) ? Number(item.order) : idx,
+        layer: Number.isFinite(Number(item.layer)) ? Number(item.layer) : idx,
+        name,
+        url,
+        filePath,
+        type: isImage ? (type.startsWith('image/') ? type : 'image/png') : (type || 'video/mp4'),
+        isImage,
+        thumbnail: libMatch?.thumbnail || item.thumbnail || '',
+        missing
+      };
+    });
+
+    const validMainItems = resolvedItems
+      .filter((it) => it.target !== 'secondary' && !it.missing)
+      .sort((a, b) => (a.order - b.order) || (a.layer - b.layer));
+    const validSecondaryItems = resolvedItems
+      .filter((it) => it.target === 'secondary' && !it.missing)
+      .sort((a, b) => (a.order - b.order) || (a.layer - b.layer));
+    const missingItems = resolvedItems
+      .filter((it) => it.missing)
+      .map((it) => ({ id: it.id, mediaId: it.mediaId, name: it.name, target: it.target }));
+
+    return {
+      items: resolvedItems,
+      validMainItems,
+      validSecondaryItems,
+      missingItems,
+      hasMissingMedia: missingItems.length > 0,
+      isPlayable: validMainItems.length > 0 || validSecondaryItems.length > 0
+    };
+  }
+
+  _hydrateCombinationItemsToStagePools(validMainItems, validSecondaryItems) {
+    if (!Array.isArray(this.state.stageMainLibrary)) this.state.stageMainLibrary = [];
+    if (!Array.isArray(this.state.stageSecondaryLibrary)) this.state.stageSecondaryLibrary = [];
+
+    const upsertIntoPool = (poolList, item) => {
+      const existing = poolList.find((m) => m && m.id === item.mediaId);
+      if (existing) {
+        existing.name = item.name;
+        existing.url = item.url;
+        if (item.filePath) existing.filePath = item.filePath;
+        existing.type = item.type;
+        existing.isImage = Boolean(item.isImage);
+        if (item.thumbnail && !existing.thumbnail) existing.thumbnail = item.thumbnail;
+        return;
+      }
+      poolList.push({
+        id: item.mediaId,
+        name: item.name,
+        url: item.url,
+        filePath: item.filePath || '',
+        type: item.type,
+        isImage: Boolean(item.isImage),
+        thumbnail: item.thumbnail || ''
+      });
+    };
+
+    validMainItems.forEach((it) => upsertIntoPool(this.state.stageMainLibrary, it));
+    validSecondaryItems.forEach((it) => upsertIntoPool(this.state.stageSecondaryLibrary, it));
+  }
+
+  loadCombinationIntoStage(combination) {
+    if (!combination || typeof combination !== 'object') {
+      return { ok: false, reason: 'invalid_combination', missingItems: [] };
+    }
+    const integrity = this.inspectCombinationIntegrity(combination);
+    this._hydrateCombinationItemsToStagePools(integrity.validMainItems, integrity.validSecondaryItems);
+
+    this.state.stageMainLoop = true;
+    setStorageItem('propresenter_stage_main_loop', 'true');
+
+    if (integrity.validMainItems.length > 1) {
+      this.state.stageMainQueue = integrity.validMainItems.map((it) => it.mediaId);
+      this.state.stageMainSelectedId = null;
+    } else if (integrity.validMainItems.length === 1) {
+      this.state.stageMainQueue = [];
+      this.state.stageMainSelectedId = integrity.validMainItems[0].mediaId;
+    } else {
+      this.state.stageMainQueue = [];
+      this.state.stageMainSelectedId = null;
+    }
+
+    this.state.stageSecondarySelectedId = integrity.validSecondaryItems[0]?.mediaId || null;
+    this.state.stageActiveQueueIndex = -1;
+    this.state.stageQueueFinished = false;
+    this.notify();
+
+    return {
+      ok: integrity.isPlayable,
+      hasMissingMedia: integrity.hasMissingMedia,
+      missingItems: integrity.missingItems
+    };
+  }
+
+  projectCombination(combination) {
+    if (!combination || typeof combination !== 'object') {
+      return { ok: false, reason: 'invalid_combination', hasMissingMedia: false, missingItems: [] };
+    }
+
+    const integrity = this.inspectCombinationIntegrity(combination);
+    if (!integrity.isPlayable) {
+      return {
+        ok: false,
+        reason: 'missing_media',
+        hasMissingMedia: true,
+        missingItems: integrity.missingItems
+      };
+    }
+
+    this._hydrateCombinationItemsToStagePools(integrity.validMainItems, integrity.validSecondaryItems);
+
+    const ps = combination.playbackSettings && typeof combination.playbackSettings === 'object'
+      ? combination.playbackSettings
+      : {};
+    const routing = ps.routing && typeof ps.routing === 'object' ? ps.routing : {};
+    const loopEnabled = true;
+
+    this.state.stageMainLoop = true;
+    setStorageItem('propresenter_stage_main_loop', 'true');
+
+    if (ps.transition === 'cut' || ps.transition === 'fade') {
+      this.state.mediaTransition = ps.transition;
+    }
+    if (Number.isFinite(Number(ps.fadeDuration)) && Number(ps.fadeDuration) > 0) {
+      this.state.fadeDuration = Math.round(Number(ps.fadeDuration));
+    }
+
+    const routeAudience = routing.audience !== false && integrity.validMainItems.length > 0;
+    const routeVideowall = routing.videowall !== false && integrity.validSecondaryItems.length > 0;
+    const routeStageDisplay = routing.stageDisplay !== false;
+
+    let firstMain = null;
+    if (routeAudience) {
+      firstMain = integrity.validMainItems[0];
+      if (integrity.validMainItems.length > 1) {
+        this.state.stageMainQueue = integrity.validMainItems.map((it) => it.mediaId);
+        this.state.stageMainSelectedId = null;
+        this.state.stageActiveQueueIndex = 0;
+      } else {
+        this.state.stageMainQueue = [];
+        this.state.stageMainSelectedId = firstMain.mediaId;
+        this.state.stageActiveQueueIndex = -1;
+      }
+    } else {
+      this.state.stageMainQueue = [];
+      this.state.stageMainSelectedId = null;
+      this.state.stageActiveQueueIndex = -1;
+    }
+
+    const firstSec = routeVideowall ? integrity.validSecondaryItems[0] : null;
+    this.state.stageSecondarySelectedId = firstSec ? firstSec.mediaId : null;
+
+    if (!firstMain && !firstSec) {
+      return {
+        ok: false,
+        reason: 'no_routed_outputs',
+        hasMissingMedia: integrity.hasMissingMedia,
+        missingItems: integrity.missingItems
+      };
+    }
+
+    const now = Date.now();
+    this.state.stageQueueFinished = false;
+    this._resetGlobalMediaForStageDispatch();
+
+    const isSingleMainLoop = Boolean(loopEnabled && integrity.validMainItems.length <= 1);
+    const baseOpacity = Number.isFinite(Number(ps.opacity)) ? Math.max(0, Math.min(1, Number(ps.opacity))) : 1;
+
+    const mainPayload = firstMain
+      ? {
+          ...this._buildStageVideoPayload(firstMain, isSingleMainLoop),
+          opacity: Number.isFinite(Number(firstMain.opacity))
+            ? Math.max(0, Math.min(1, Number(firstMain.opacity)))
+            : baseOpacity,
+          blendMode: firstMain.blendMode || 'normal'
+        }
+      : null;
+
+    const secondaryPayload = firstSec
+      ? {
+          ...this._buildStageVideoPayload(firstSec, firstSec.loop !== false),
+          opacity: Number.isFinite(Number(firstSec.opacity))
+            ? Math.max(0, Math.min(1, Number(firstSec.opacity)))
+            : baseOpacity,
+          blendMode: firstSec.blendMode || 'normal'
+        }
+      : null;
+
+    this.state.stageMedia = {
+      active: true,
+      source: 'combination',
+      combinationId: combination.id,
+      combinationName: combination.name || 'Combinación',
+      syncTimestamp: now,
+      playInstanceId: now,
+      secondaryPlayInstanceId: now,
+      mainLoop: loopEnabled,
+      mainEnded: false,
+      queueIndex: integrity.validMainItems.length > 1 ? 0 : -1,
+      queueTotal: integrity.validMainItems.length > 1 ? integrity.validMainItems.length : 0,
+      opacity: baseOpacity,
+      transition: this.state.mediaTransition,
+      routing: {
+        audience: Boolean(mainPayload),
+        videowall: Boolean(secondaryPayload),
+        stageDisplay: routeStageDisplay
+      },
+      mainVideo: mainPayload,
+      secondaryVideo: secondaryPayload
+    };
+
+    this.notify();
+    return {
+      ok: true,
+      partial: integrity.hasMissingMedia,
+      hasMissingMedia: integrity.hasMissingMedia,
+      missingItems: integrity.missingItems,
+      stageMedia: this.state.stageMedia
+    };
+  }
+
+  isCombinationLive(combinationId) {
+    if (!combinationId) return false;
+    return Boolean(
+      this.state.stageMedia &&
+      this.state.stageMedia.active &&
+      !this.state.isMediaCleared &&
+      this.state.stageMedia.combinationId === combinationId
+    );
   }
 }
 

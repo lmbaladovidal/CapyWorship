@@ -197,8 +197,13 @@
         cancelPendingVideoPause();
         ambientEl.style.opacity = '0';
 
-        const secVideo = stageMedia.secondaryVideo;
+        const secVideo = stageMedia.routing?.videowall === false ? null : stageMedia.secondaryVideo;
         const secSrc = (secVideo && typeof secVideo.src === 'string') ? secVideo.src : "";
+        const secTargetOpacity = String(
+          Number.isFinite(Number(secVideo?.opacity))
+            ? Math.max(0, Math.min(1, Number(secVideo.opacity)))
+            : 1
+        );
         const secLoop = secVideo?.loop !== false;
         const secIsImage = Boolean(
           secVideo?.isImage ||
@@ -223,7 +228,7 @@
               stageImgEl.src = secSrc;
             }
             stageImgEl.style.display = 'block';
-            stageImgEl.style.opacity = '1';
+            stageImgEl.style.opacity = secTargetOpacity;
           }
           videoEl.style.opacity = '0';
           scheduleVideoPauseAfterFade();
@@ -246,7 +251,7 @@
             videoEl.loop = secLoop;
             videoEl.muted = true;
             videoEl.playbackRate = playbackRate;
-            videoEl.style.opacity = '1';
+            videoEl.style.opacity = secTargetOpacity;
 
             if (state.isMediaPaused) {
               videoEl.pause();
@@ -262,7 +267,7 @@
           } else {
             currentStageSyncTimestamp = incomingSecPlayId;
             currentStageSecondarySrc = secSrc;
-            videoEl.style.opacity = '1';
+            videoEl.style.opacity = secTargetOpacity;
             if (state.isMediaPaused) {
               if (!videoEl.paused) videoEl.pause();
             } else if (videoEl.paused) {

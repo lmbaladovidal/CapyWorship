@@ -441,9 +441,16 @@
         bgVideoA.loop = shouldLoopStageMain;
         bgVideoB.loop = shouldLoopStageMain;
 
-        const mainSrc = stageMedia.mainVideo && typeof stageMedia.mainVideo.src === 'string'
-          ? stageMedia.mainVideo.src
-          : "";
+        const mainSrc = (stageMedia.routing?.audience === false)
+          ? ""
+          : (stageMedia.mainVideo && typeof stageMedia.mainVideo.src === 'string'
+              ? stageMedia.mainVideo.src
+              : "");
+        const mainTargetOpacity = String(
+          Number.isFinite(Number(stageMedia.mainVideo?.opacity))
+            ? Math.max(0, Math.min(1, Number(stageMedia.mainVideo.opacity)))
+            : 1
+        );
         const mainIsImage = Boolean(
           stageMedia.mainVideo?.isImage ||
           (stageMedia.mainVideo?.type && stageMedia.mainVideo.type.startsWith('image/')) ||
@@ -503,9 +510,9 @@
             incomingMedia.video.style.display = 'none';
             incomingMedia.img.src = mainSrc;
             incomingMedia.img.style.display = 'block';
-            incomingMedia.img.style.transition = 'none';
+            incomingMedia.img.style.transition = state.mediaTransition === 'cut' ? 'none' : `opacity ${dur}ms ease-in-out`;
             void incomingMedia.img.offsetWidth;
-            incomingMedia.img.style.opacity = '1';
+            incomingMedia.img.style.opacity = mainTargetOpacity;
           } else {
             incomingMedia.img.style.opacity = '0';
             incomingMedia.img.style.display = 'none';
@@ -516,9 +523,9 @@
             incomingVideo.volume = audioVolume;
             incomingVideo.playbackRate = playbackRate;
             incomingVideo.style.display = 'block';
-            incomingVideo.style.transition = 'none';
+            incomingVideo.style.transition = state.mediaTransition === 'cut' ? 'none' : `opacity ${dur}ms ease-in-out`;
             void incomingVideo.offsetWidth;
-            incomingVideo.style.opacity = '1';
+            incomingVideo.style.opacity = mainTargetOpacity;
 
             if (state.isMediaPaused) {
               incomingVideo.pause();
@@ -539,10 +546,10 @@
           const currentActive = activeMediaLayer === 'A' ? { video: bgVideoA, img: bgImgA } : { video: bgVideoB, img: bgImgB };
           if (mainIsImage) {
             currentActive.img.style.display = 'block';
-            currentActive.img.style.opacity = '1';
+            currentActive.img.style.opacity = mainTargetOpacity;
           } else {
             currentActive.video.style.display = 'block';
-            currentActive.video.style.opacity = '1';
+            currentActive.video.style.opacity = mainTargetOpacity;
           }
         }
 

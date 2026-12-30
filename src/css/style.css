@@ -9197,3 +9197,445 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
   opacity: 0.42;
   cursor: not-allowed;
 }
+
+/* ==========================================================================
+   COMBINACIONES DE VIDEO GUARDABLES Y CARPETA VIRTUAL GLOBAL DE SISTEMA
+   ========================================================================== */
+.btn-stage-save-comb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(37, 99, 235, 0.28));
+  color: #f0f9ff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+}
+
+.btn-stage-save-comb:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.44), rgba(37, 99, 235, 0.42));
+  border-color: rgba(56, 189, 248, 0.9);
+}
+
+.btn-stage-save-comb:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.system-folder-item {
+  border-left: 2px solid var(--accent-cyan);
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.system-folder-item.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-left-color: #38bdf8;
+}
+
+.system-global-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  white-space: nowrap;
+}
+
+.save-combination-summary-box {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 9px;
+  padding: 8px;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.save-combination-dup-hint {
+  margin-top: 5px;
+  font-size: 0.71rem;
+  color: #fbbf24;
+  line-height: 1.35;
+}
+
+/* Grilla ampliada cuando se visualiza la carpeta global Combinaciones (en Media o Sesión de la pantalla Show) */
+.media-dock-grid.combinations-grid-mode,
+.session-items-grid.combinations-grid-mode {
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
+  grid-auto-rows: auto !important;
+  gap: 10px;
+  align-items: start;
+  align-content: start;
+}
+
+.combination-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 9px;
+  background: linear-gradient(165deg, rgba(15, 23, 42, 0.96), rgba(24, 35, 54, 0.92));
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+.combination-card:hover {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44);
+  transform: translateY(-2px);
+}
+
+.combination-card.is-live-combination {
+  border-color: #10b981;
+  box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.6), 0 8px 22px rgba(16, 185, 129, 0.24);
+  background: linear-gradient(165deg, rgba(6, 78, 59, 0.42), rgba(15, 23, 42, 0.96));
+}
+
+.combination-card.has-missing-media {
+  border-color: rgba(245, 158, 11, 0.75);
+}
+
+/* Miniatura dividida 50% Recurso 1 (Izquierda) / 50% Recurso 2 (Derecha) */
+.comb-split-preview {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  height: 124px;
+  background: #050811;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.comb-split-preview.is-modal-preview {
+  height: 112px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.comb-split-half {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #17253d 0%, #090e1a 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comb-split-half.half-left {
+  border-right: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.comb-split-half.half-right {
+  border-left: 1px solid rgba(0, 0, 0, 0.65);
+}
+
+.comb-split-half.is-empty {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(15, 23, 42, 0.9),
+    rgba(15, 23, 42, 0.9) 8px,
+    rgba(30, 41, 59, 0.55) 8px,
+    rgba(30, 41, 59, 0.55) 16px
+  );
+}
+
+.comb-split-half.is-missing {
+  background: radial-gradient(circle at 50% 45%, rgba(120, 53, 15, 0.55), rgba(24, 15, 15, 0.95));
+}
+
+.comb-split-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.22s ease;
+}
+
+.combination-card:hover .comb-split-img {
+  transform: scale(1.03);
+}
+
+.comb-split-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: rgba(148, 163, 184, 0.62);
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 0 8px;
+  z-index: 1;
+}
+
+.comb-split-half.is-missing .comb-split-placeholder {
+  color: #fcd34d;
+}
+
+.comb-split-top-badges {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  right: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.comb-half-role-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+
+.comb-half-role-pill.role-main {
+  background: rgba(8, 47, 73, 0.88);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+}
+
+.comb-half-role-pill.role-sec {
+  background: rgba(6, 78, 59, 0.88);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+}
+
+.comb-half-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  background: rgba(120, 53, 15, 0.9);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.comb-split-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 12px 6px 4px 6px;
+  background: linear-gradient(to top, rgba(2, 6, 23, 0.94) 0%, rgba(2, 6, 23, 0.68) 60%, transparent 100%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.comb-split-caption-text {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.comb-split-half.is-empty .comb-split-caption-text {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.comb-split-half.is-missing .comb-split-caption-text {
+  color: #fca5a5;
+  text-decoration: line-through;
+}
+
+.comb-split-center-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.combination-card:hover .comb-split-center-badge {
+  background: rgba(14, 165, 233, 0.95);
+  border-color: #bae6fd;
+  color: #ffffff;
+  transform: translate(-50%, -50%) scale(1.1);
+}
+
+.combination-card.is-live-combination .comb-split-center-badge {
+  background: rgba(16, 185, 129, 0.95);
+  border-color: #a7f3d0;
+  color: #ffffff;
+}
+
+/* Cuerpo inferior compacto de información y controles de la tarjeta */
+.comb-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px 6px 8px;
+}
+
+.comb-card-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.comb-card-title {
+  min-width: 0;
+  flex: 1;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.comb-card-title > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comb-card-desc {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comb-card-queue-detail {
+  font-size: 0.66rem;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+  padding: 2px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comb-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.6);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.comb-missing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.58);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.comb-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.btn-comb-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 23px;
+  width: 24px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.btn-comb-action:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+
+.btn-comb-action.danger:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #fecaca;
+}
