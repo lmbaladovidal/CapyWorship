@@ -1,120 +1,140 @@
 # 🦫 CapyWorship — MULTIMEDIOS • Tech for the Kingdom
 
-> **Aplicación de escritorio nativa (`v3.1.0`) para transmisión en vivo, proyección en pantalla principal (Audiencia), segunda salida nativa para Videowall / Columnas (Solo Videos + Modos Ambientales), módulo de Combinación Dual y monitor de escenario (Stage Display) con gestor de escrituras, calendario de eventos e integración OBS / Resolume Arena.**
+> **Aplicación de escritorio nativa (`v3.10.0`) para transmisión en vivo, proyección multipantalla (Audiencia + Videowall/Columnas + Monitor de Escenario), Control Remoto en Red Local con PIN/QR, Sesiones por Operador, Combinaciones de Video Guardables, Avisos Rápidos, Búsqueda Global `Ctrl+K` e integración OBS / Resolume Arena.**
 
-![Version 3.1.0](https://img.shields.io/badge/Version-3.1.0-FF7A00.svg)
+![Version 3.10.0](https://img.shields.io/badge/Version-3.10.0-FF7A00.svg)
 ![License MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Electron](https://img.shields.io/badge/Electron-43.4.1-47848F?logo=electron&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-5.4.21-646CFF?logo=vite&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-5.x-646CFF?logo=vite&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen)
 
 ---
 
 ## 🌟 Descripción General
 
-**CapyWorship** es una estación de control multimedia para iglesias, conferencias, transmisiones en vivo y eventos escénicos. Diseñada como una **aplicación de escritorio nativa (.exe / instalador)** basada en **Electron y Vite**, ofrece rendimiento ultrarrápido, gestión multipantalla (**Pantalla de Audiencia + Salida Nativa para Videowall + Monitor de Escenario para predicadores y músicos**), integración HTTP/SSE con canal Alpha para **OBS / Spout / Resolume Arena**, transiciones fluidas en tiempo real (Cut / Fade configurable), gestor de eventos con **Calendario** e importador inteligente de Escrituras.
+**CapyWorship** es una estación de control multimedia de código abierto pensada para iglesias, congresos, transmisiones en vivo y eventos escénicos. Construida con **Electron y Vite**, ofrece operación fluida en cabina con múltiples salidas sincronizadas en tiempo real, control remoto desde celulares en red local, gestión bíblica inteligente y soporte nativo para **OBS / Spout / Resolume Arena**.
 
 ---
 
 ## 🚀 Características Principales
 
-- 🖥️ **Control Multipantalla Nativo (3 Salidas Independientes):**
-  - **Ventana de Audiencia (`audience.html`):** Salida principal a pantalla completa para proyectores, pantallas principales o Browser Source con canal Alpha en OBS (`http://127.0.0.1:3456/audience.html?transparent=1`).
-  - **Salida Nativa para Videowall (`videowall.html`):** Segunda salida a pantalla completa en un monitor independiente que reproduce **únicamente los videos/fondos activos** (sin letras, versículos ni overlays y con audio silenciado), incluyendo selector de comportamiento ante imágenes/anuncios (**Mantener último video**, **Color ambiental Blur** o **Negro Fade out**).
-  - **Monitor de Escenario / Stage Display (`stage.html`):** Vista dedicada para predicadores y músicos con reloj digital, temporizadores regresivos, diapositiva actual y vista previa de la siguiente filmina.
+### 🖥️ Proyección Multipantalla y Red Local
+- **Pantalla de Audiencia (`audience.html`):** Salida principal a pantalla completa para proyectores, pantallas LED o Browser Source con canal Alpha en OBS (`http://127.0.0.1:3456/audience.html?transparent=1`), además de proyección directa por **Red Local (LAN)** y descubrimiento **mDNS** (`capyworship.local`).
+- **Salida Nativa para Videowall / Columnas (`videowall.html`):** Segunda salida independiente para fondos de video sin letras ni overlays, con modos configurables ante imágenes/anuncios (**Mantener último video**, **Color ambiental Blur** o **Negro Fade out**).
+- **Monitor de Escenario / Stage Display (`stage.html`):** Vista de alto contraste para predicadores y músicos con reloj, temporizadores regresivos, diapositiva actual y vista previa de la siguiente filmina.
 
-- ⚡ **Motor de Transiciones en Vivo:**
-  - Control independiente para **Texto** y **FONDOS de Video / Imagen** (`Cut` instantáneo o `Fade` suave).
-  - Deslizador de tiempo de transición ajustable en tiempo real de **100ms a 1000ms**.
+### 🧩 Módulo de Combinación Dual y Combinaciones Guardables *(v3.5.0 – v3.10.0)*
+- **Combinación de Fondos Principal + Columnas:** Dispara videos/imágenes sincronizados en ambas pantallas o envía **individualmente solo Principal o solo Columnas** sin cortar ni reiniciar la otra salida.
+- **Combinaciones Guardables + Carpeta Virtual Global:** Guarda combinaciones recurrentes en almacenamiento global (`library/combinations/`), accesibles desde cualquier sesión en la carpeta de sistema **Combinaciones** con **tarjetas divididas 50/50 (`P` / `C`)** listas para proyectar en 1 clic.
+- **Doble Fondo en Filminas y Drag & Drop sobre Shows:** Arrastra medios directamente sobre un show o sobre una filmina individual (incluyendo modo izquierdo Principal + derecho Columnas).
 
-- 📅 **Calendario & Gestor de Eventos Integrado:**
-  - Pestaña de **Calendar** en el dock inferior para agendar servicios, ensayos de alabanza, reuniones de jóvenes y conferencias.
-  - Asignación de fecha, hora, categoría y notas con **proyección directa de anuncios en vivo** a la pantalla de Audiencia.
+### 📱 Control Remoto en Red Local con PIN, QR y Preview PPT/PDF *(v3.7.0 – v3.8.1)*
+- **Acceso desde cualquier celular o tablet (`/remote`):** Emparejamiento instantáneo mediante código **QR offline** (priorizando IP directa de LAN + respaldo mDNS) protegido por **PIN** y límite de intentos.
+- **Sincronización WebSocket en tiempo real:** Avance de diapositivas, cambio de shows, limpieza por capas y **vista previa de diapositivas PPT/PDF** en vivo (`EN PANTALLA` y `SIGUIENTE`).
+- **Reglas Automáticas de Firewall en Windows (`v3.7.1`):** El instalador NSIS configura automáticamente las reglas entrantes para `TCP 3456` (LAN/Remoto) y `UDP 5353` (mDNS), y las limpia al desinstalar.
 
-- 📖 **Navegador Bíblico Avanzado y Carga Dinámica:**
-  - Búsqueda en árbol inteligente con **autocompletado instantáneo con tecla `Tab ↹`**.
-  - **Importador de Biblias en tiempo real:** Carga cualquier versión de la Biblia pasándole una **URL directa** o un archivo `.json` local.
-  - **Manejo inteligente de versículos extensos:** Algoritmo automático de división en varias filminas sin cortar palabras.
-  - **Configuración de visualización:** Ajuste de renglones máximos por filmina (*1, 2, 3 o Sin Límite*), tipografías personalizadas e inclusión de cita bíblica al pie (*Libro Cap:Versículo*).
+### 🗂️ Sesiones por Operador, 12 Temas y Agilidad en Cabina *(v3.6.0 – v3.9.0)*
+- **Sesiones Aisladas (Workspaces):** Cada operador o ministerio puede mantener sus carpetas virtuales y medios locales aislados compartiendo la biblioteca global de canciones y plantillas.
+- **12 Temas Visuales ("Las 12 Tribus"):** Personalización visual independiente por sesión y conmutador de **Modo Lite / Pro**.
+- **Búsqueda Rápida Global (`Ctrl + K` / `Cmd + K`):** Busca en milisegundos citas bíblicas (`jn 3 16`, `1 cor 13:4-7`), títulos o frases internas de letras, medios de sesión y plantillas.
+- **Avisos / Alertas Rápidas sobre la Proyección:** Capa independiente (`z-index: 90`) para mensajes urgentes (Kids, estacionamiento, avisos) sin interrumpir el video ni las letras.
+- **Reordenamiento Drag & Drop en Projects** y **Aviso Discreto de Nueva Versión** conectado a GitHub Releases.
 
-- 🎵 **Librería de Canciones con Buscador Web:**
-  - Cuadrícula de diapositivas fluida horizontalmente con etiquetas de sección (*Estrofa 1, Coro, Puente*).
-  - Búsqueda de canciones en la web por nombre o autor con importador en 1 clic.
-  - Menú contextual con botón derecho y atajo de teclado **`Supr` / `Delete`** para eliminar elementos.
-
-- 📐 **Diseño de Interfaz Simplificado y Pro (Dark Theme):**
-  - Dock inferior optimizado con pestañas esenciales (**Shows, Media, Templates, Scripture, Calendar**).
-  - **Panel inferior con altura por defecto del 30% de la pantalla (`30vh`)**, redimensionable verticalmente mediante arrastre.
-
----
-
-## 📚 Documentación y Manuales
-
-- 📖 **[Manual de Usuario Completo](./MANUAL_DE_USUARIO.md):** Guía práctica para operadores que explica paso a paso la carga de canciones, uso de etiquetas musicales (`[Coro]`, `[Estrofa]`), cambio y asignación de plantillas con 1 clic, cola de videos y atajos de teclado.
-- 📝 **[Notas de Versión](./NOTAS_DE_VERSION.md):** Historial detallado de lanzamientos y novedades.
-- 🧪 **[Guía de Pruebas de Humo](./SMOKE_TEST.md):** Suite de verificación y pruebas automatizadas.
+### 📖 Biblia, Canciones, Plantillas y Presentaciones
+- **Navegador Bíblico Avanzado:** Autocompletado con `Tab`, catálogo online e importación de archivos `.json`, división automática de versículos largos y plantillas independientes para Escrituras.
+- **Librería de Canciones + Carga Masiva:** Búsqueda online, importación masiva de canciones, etiquetas de sección (`[Coro]`, `[Estrofa]`, `[Puente]`) y editor en pantalla completa.
+- **Importación de PowerPoint / PDF** y **Calendario de Eventos** con proyección directa de anuncios.
+- **Motor de Transiciones y Audio:** Transiciones `Cut` / `Fade` (100ms–1000ms) independientes para texto y media, velocidad de reproducción (`0.25x`–`2x`), cola de videos y vúmetro RMS en vivo.
 
 ---
 
-## ⌨️ Atajos de Teclado
+## ⬇️ Descarga e Instalación (Usuarios Finales)
+
+No necesitas conocimientos de programación ni instalar Node.js:
+
+1. Ingresa a la pestaña **[Releases](https://github.com/lmbaladovidal/CapyWorship/releases)** del repositorio.
+2. Descarga el instalador correspondiente a tu sistema operativo:
+   - **Windows:** `CapyWorship-Setup-<version>.exe` (instalador con reglas de Firewall incluidas) o versión portable `.exe`.
+   - **macOS:** `CapyWorship-<version>.dmg`
+   - **Linux:** `CapyWorship-<version>.AppImage`
+3. Consulta el **[Manual de Usuario](./docs/MANUAL_DE_USUARIO.md)** (también disponible en cada Release).
+
+---
+
+## 📚 Documentación
+
+| Documento | Descripción |
+| :--- | :--- |
+| 📖 **[Manual de Usuario](./docs/MANUAL_DE_USUARIO.md)** | Guía práctica paso a paso para operadores de cabina, sesiones, control remoto y atajos. |
+| 📝 **[Changelog Oficial](./CHANGELOG.md)** | Historial completo y actualizado de versiones y novedades (`v3.10.0`). |
+| 📋 **[Requerimientos Funcionales](./docs/REQUERIMIENTOS_FUNCIONALES.md)** | Especificación funcional del sistema. |
+| 🧪 **[Guía de Pruebas de Humo](./docs/SMOKE_TEST.md)** | Cobertura de la suite automatizada (144+ pruebas). |
+| ⚙️ **[Configuración de Ejemplo](./appsettings.example.json)** | Plantilla documentada de puertos, red local y Resolume. |
+
+---
+
+## ⌨️ Atajos de Teclado Principales
 
 | Tecla / Combinación | Acción |
 | :--- | :--- |
-| **`F2`** | Limpiar Texto (Clear Text) |
-| **`F3`** | Limpiar Fondo Multimedia (Clear Media) |
-| **`F4`** | Limpiar Overlays (Clear Overlays) |
+| **`Ctrl + K`** / **`Cmd + K`** | Abrir Búsqueda Rápida Global (Biblia, Canciones, Medios, Plantillas) |
 | **`Espacio`** / **`Flecha Derecha`** | Siguiente Diapositiva |
 | **`Flecha Izquierda`** | Diapositiva Anterior |
-| **`Supr`** / **`Delete`** | Eliminar elemento seleccionado (Canción, Fondo o Biblia) |
-| **`Tab ↹`** | Autocompletar sugerencia de libro en buscador bíblico |
-| **`Escape`** | Limpiar Todo (Clear All) |
+| **`F2`** | Limpiar Texto (`Clear Text`) |
+| **`F3`** | Limpiar Fondo Multimedia (`Clear Media`) |
+| **`F4`** | Limpiar Overlays (`Clear Overlays`) |
+| **`Escape`** | Limpiar Todo / Blackout (`Clear All`) |
+| **`Tab ↹`** | Autocompletar libro en el buscador bíblico |
+| **`Supr` / `Delete`** | Eliminar elemento seleccionado |
 
 ---
 
-## 💻 Requisitos e Instalación
+## 💻 Desarrollo Local
 
 ### Prerrequisitos
-- **Node.js**: v18.0.0 o superior ([Descargar Node.js](https://nodejs.org/))
-- **npm**: v9.0.0 o superior (incluido con Node.js)
+- **Node.js** `v20+` (recomendado LTS) y **npm** `v10+`.
 
-### Pasos de Instalación para Desarrollo
+### Instalación y Comandos
 
-1. **Clonar el repositorio:**
-   ```bash
-   git clone https://github.com/lmbaladovidal/CapyWorship.git
-   cd CapyWorship
-   ```
+```bash
+# 1. Clonar el repositorio
+git clone https://github.com/lmbaladovidal/CapyWorship.git
+cd CapyWorship
 
-2. **Instalar dependencias:**
-   ```bash
-   npm install
-   ```
+# 2. Instalar dependencias
+npm install
 
-3. **Ejecutar en modo desarrollo:**
-   ```bash
-   npm run dev
-   ```
+# 3. (Opcional) Personalizar configuración local sin tocar appsettings.json
+cp appsettings.example.json appsettings.local.json
 
-4. **Lanzar con Electron nativo:**
-   ```bash
-   npm run electron:start
-   ```
+# 4. Ejecutar en modo desarrollo (Vite) o con Electron nativo
+npm run dev
+npm run electron:start
 
----
+# 5. Ejecutar suite de calidad (ESLint + Smoke Tests + Typecheck)
+npm test
+npm run typecheck
+```
 
-## 📦 Compilación y Generación del Ejecutable (.exe)
+### Compilación de Instaladores
 
-Para generar la aplicación ejecutable nativa para Windows (`.exe`):
+```bash
+# Compilar instalador del sistema operativo actual (electron-builder)
+npm run electron:build
 
-1. **Compilar paquete de producción:**
-   ```bash
-   npm run package:exe
-   ```
-2. El archivo ejecutable nativo quedará disponible en la carpeta:
-   `release-builds/CapyWorship-win32-x64/CapyWorship.exe`
+# Compilar por plataforma específica
+npm run dist:win
+npm run dist:mac
+npm run dist:linux
+
+# Extraer notas de la última versión desde CHANGELOG.md
+npm run release:notes
+```
+
+> Los artefactos compilados se generan en `dist-electron/` (excluido de Git). Las publicaciones oficiales se automatizan mediante GitHub Actions al crear un tag `v*.*.*`.
 
 ---
 
 ## 📜 Licencia
 
-Este proyecto está bajo la Licencia **MIT**. Consulta el archivo `LICENSE` para obtener más detalles.
+Este proyecto está bajo la Licencia **MIT**. Consulta el archivo [LICENSE](./LICENSE) para obtener más detalles.

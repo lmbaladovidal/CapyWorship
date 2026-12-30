@@ -135,6 +135,41 @@ function loadAppSettings(baseDir, extraPaths = []) {
     }
   }
 
+  const localOverrides = Array.from(
+    new Set(
+      [
+        baseDir ? path.join(baseDir, 'appsettings.local.json') : null,
+        path.join(process.cwd(), 'appsettings.local.json')
+      ].filter(Boolean)
+    )
+  );
+
+  for (const overridePath of localOverrides) {
+    try {
+      if (fs.existsSync(overridePath)) {
+        const raw = fs.readFileSync(overridePath, 'utf8');
+        const overrideData = JSON.parse(raw);
+        if (overrideData && typeof overrideData === 'object') {
+          parsed = {
+            ...parsed,
+            ...overrideData,
+            AudienceServer: {
+              ...(parsed.AudienceServer || {}),
+              ...(overrideData.AudienceServer || {})
+            },
+            resolume: {
+              ...(parsed.resolume || {}),
+              ...(overrideData.resolume || {})
+            }
+          };
+          break;
+        }
+      }
+    } catch (err) {
+      console.warn(`[AudienceServer] No se pudo leer ${overridePath}:`, err.message);
+    }
+  }
+
   return {
     ...parsed,
     AudienceServer: {

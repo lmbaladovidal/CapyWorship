@@ -1,0 +1,132 @@
+name: Release Multiplataforma
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-docs:
+    name: Verificar Tests y Generar Documentación
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint and smoke tests
+        run: npm test
+
+      - name: Run TypeScript contract check
+        run: npm run typecheck
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            node scripts/generate-release-notes.mjs "$TAG_VERSION" --out release-notes.md || node scripts/generate-release-notes.mjs --out release-notes.md
+          else
+            node scripts/generate-release-notes.mjs --out release-notes.md
+          fi
+
+      - name: Generate MANUAL_DE_USUARIO.pdf from docs/MANUAL_DE_USUARIO.md
+        run: |
+          mkdir -p release-docs
+          cp docs/MANUAL_DE_USUARIO.md release-docs/MANUAL_DE_USUARIO.md
+          npx --yes md-to-pdf docs/MANUAL_DE_USUARIO.md --launch-options '{"args":["--no-sandbox","--disable-setuid-sandbox"]}' || true
+          if [ -f docs/MANUAL_DE_USUARIO.pdf ]; then
+            mv docs/MANUAL_DE_USUARIO.pdf release-docs/MANUAL_DE_USUARIO.pdf
+          fi
+
+      - name: Upload release notes and manual
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-docs
+          path: |
+            release-notes.md
+            release-docs/*
+
+  build:
+    name: Build ${{ matrix.os_label }}
+    needs: verify-and-docs
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os_label: Windows
+            build_cmd: npm run dist:win
+          - os: macos-latest
+            os_label: macOS
+            build_cmd: npm run dist:mac
+          - os: ubuntu-latest
+            os_label: Linux
+            build_cmd: npm run dist:linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Electron installers
+        run: ${{ matrix.build_cmd }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload platform installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os_label }}
+          path: |
+            dist-electron/*.exe
+            dist-electron/*.dmg
+            dist-electron/*.zip
+            dist-electron/*.AppImage
+            dist-electron/latest*.yml
+          if-no-files-found: warn
+
+  publish-release:
+    name: Publicar GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect release files
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.zip" -o -name "*.AppImage" -o -name "*.pdf" -o -name "MANUAL_DE_USUARIO.md" -o -name "latest*.yml" \) -exec cp {} release-assets/ \;
+          ls -la release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CapyWorship ${{ github.ref_name }}
+          body_path: artifacts/release-docs/release-notes.md
+          draft: false
+          prerelease: false
+          files: release-assets/*

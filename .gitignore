@@ -7,6 +7,15 @@ dist/
 dist-electron/
 release-builds/
 *.exe
+*.dmg
+*.AppImage
+*.deb
+
+# Local config overrides & secrets
+.env
+.env.*
+!.env.example
+appsettings.local.json
 
 # Logs
 npm-debug.log*
@@ -19,3 +28,4 @@ yarn-error.log*
 .idea/
 .DS_Store
 Thumbs.db
+

@@ -18,11 +18,16 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "test": "npm run lint && node tests/smoke-test.mjs",
     "preview": "vite preview",
     "electron:dev": "vite",
     "electron:start": "npm run build && electron .",
     "electron:build": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "release:notes": "node scripts/generate-release-notes.mjs",
     "package:exe": "npm run build && electron-packager . \"CapyWorship\" --platform=win32 --arch=x64 --out=release-builds --overwrite"
   },
   "build": {
@@ -47,6 +52,21 @@
         "portable"
       ]
     },
+    "mac": {
+      "icon": "Branding/icon.png",
+      "category": "public.app-category.utilities",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "linux": {
+      "icon": "Branding/icon.png",
+      "category": "AudioVideo",
+      "target": [
+        "AppImage"
+      ]
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": true,
@@ -68,10 +88,12 @@
     "electron-packager": "^17.1.2",
     "eslint": "^9.39.5",
     "globals": "^15.15.0",
+    "typescript": "^7.1.2",
     "vite": "^5.0.0"
   },
   "dependencies": {
     "lucide": "^1.72.0",
-    "pdfjs-dist": "^5.7.284"
+    "pdfjs-dist": "^5.7.284",
+    "zod": "^4.6.7"
   }
 }
