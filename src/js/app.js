@@ -10832,4 +10832,1274 @@ class ProPresenterApp {
     });
     byParent.forEach((list) => list.sort((a, b) => (a.order || 0) - (b.order || 0)));
 
-... [truncated for diff preview]
+    const flatTree = [];
+    const visited = new Set();
+    const walk = (parentKey, depth) => {
+      const children = byParent.get(parentKey) || [];
+      children.forEach((folder) => {
+        if (visited.has(folder.id)) return;
+        visited.add(folder.id);
+        flatTree.push({ folder, depth });
+        walk(folder.id, depth + 1);
+      });
+    };
+    walk('__root__', 0);
+
+    const rootItemsCount = items.filter((it) => !it.folderId).length;
+    const isSystemCombSelected = this.selectedSessionFolder === SYSTEM_COMBINATIONS_FOLDER_ID;
+    const isRootSelected = this.selectedSessionFolder === null;
+    const isLocalSelected = this.selectedSessionFolder === '__local_media__';
+
+    treeEl.innerHTML = `
+      <div class="folder-item system-folder-item ${isSystemCombSelected ? 'active' : ''}" data-session-folder-id="${SYSTEM_COMBINATIONS_FOLDER_ID}" data-is-system-folder="true" title="Carpeta virtual fija de sistema (común a todas las sesiones; no se puede eliminar, renombrar ni mover)">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+          ${iconSvg(SYSTEM_COMBINATIONS_FOLDER.icon, { size: 13, className: 'lucide-icon icon-cyan' })} ${this.escapeHtml(SYSTEM_COMBINATIONS_FOLDER.name)}
+        </span>
+        <div style="display: flex; align-items: center; gap: 5px;">
+          <span class="system-global-badge" title="Carpeta global de sistema">GLOBAL</span>
+          <span class="count">${globalCombinations.length}</span>
+        </div>
+      </div>
+      <div class="session-dropdown-divider" style="margin: 4px;"></div>
+      <div class="folder-item ${isRootSelected ? 'active' : ''}" data-session-folder-id="__root__" title="Elementos en la raíz de la sesión">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+          ${iconSvg('layers', { size: 13, className: 'lucide-icon icon-cyan' })} Raíz de Sesión
+        </span>
+        <span class="count">${rootItemsCount}</span>
+      </div>
+      ${flatTree.map(({ folder, depth }) => {
+        const count = items.filter((it) => it.folderId === folder.id).length;
+        const isActive = this.selectedSessionFolder === folder.id;
+        const indentPx = depth * 14;
+        return `
+          <div class="folder-item ${isActive ? 'active' : ''}" data-session-folder-id="${this.escapeHtml(folder.id)}" style="padding-left: ${10 + indentPx}px;" title="Carpeta virtual: ${this.escapeHtml(folder.name)}">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+              ${iconSvg('folder', { size: 13, className: 'lucide-icon icon-cyan' })} ${this.escapeHtml(folder.name)}
+            </span>
+            <div class="session-vfolder-actions">
+              <span class="count">${count}</span>
+              <button type="button" class="session-vfolder-action-btn btn-vfolder-add-child" data-vfolder-id="${this.escapeHtml(folder.id)}" title="Crear subcarpeta">${iconSvg('plus', { size: 11 })}</button>
+              <button type="button" class="session-vfolder-action-btn btn-vfolder-rename" data-vfolder-id="${this.escapeHtml(folder.id)}" data-vfolder-name="${this.escapeHtml(folder.name)}" title="Renombrar carpeta">${iconSvg('pencil', { size: 11 })}</button>
+              <button type="button" class="session-vfolder-action-btn danger btn-vfolder-delete" data-vfolder-id="${this.escapeHtml(folder.id)}" data-vfolder-name="${this.escapeHtml(folder.name)}" title="Eliminar carpeta virtual">${iconSvg('trash-2', { size: 11 })}</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+      <div class="session-dropdown-divider" style="margin: 6px 4px;"></div>
+      <div class="folder-item physical-folder ${isLocalSelected ? 'active' : ''}" data-session-folder-id="__local_media__" title="Carpeta física exclusiva de esta sesión: ${this.escapeHtml(sessionsStore.getLocalMediaPath())}">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+          ${iconSvg('hard-drive', { size: 13, className: 'lucide-icon icon-green' })} local_media
+        </span>
+        <div style="display: flex; align-items: center; gap: 5px;">
+          <span class="phys-live-badge" title="Sincronizada en tiempo real con disco">LIVE</span>
+          <span class="count">${localFiles.length}</span>
+        </div>
+      </div>
+    `;
+
+    // Click & Drag-and-Drop listeners on tree folders
+    treeEl.querySelectorAll('.folder-item').forEach((el) => {
+      const folderKey = el.getAttribute('data-session-folder-id');
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.session-vfolder-action-btn')) return;
+        this.selectedSessionFolder = folderKey === '__root__' ? null : folderKey;
+        this.renderSessionDock();
+      });
+
+      if (folderKey !== '__local_media__' && folderKey !== SYSTEM_COMBINATIONS_FOLDER_ID) {
+        const dropFolderId = folderKey === '__root__' ? null : folderKey;
+        el.addEventListener('dragover', (e) => {
+          if (e.dataTransfer?.types?.includes('application/x-capyworship-session-ref')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            el.classList.add('session-vfolder-drop-over');
+          }
+        });
+        el.addEventListener('dragleave', () => el.classList.remove('session-vfolder-drop-over'));
+        el.addEventListener('drop', (e) => {
+          el.classList.remove('session-vfolder-drop-over');
+          const raw = e.dataTransfer?.getData('application/x-capyworship-session-ref');
+          if (!raw) return;
+          e.preventDefault();
+          try {
+            this.handleSessionRefDrop(JSON.parse(raw), dropFolderId);
+          } catch (_) {}
+        });
+      }
+    });
+
+    treeEl.querySelectorAll('.btn-vfolder-add-child').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openSessionNameModal('create-vfolder', btn.getAttribute('data-vfolder-id'));
+      });
+    });
+
+    treeEl.querySelectorAll('.btn-vfolder-rename').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openSessionNameModal('rename-vfolder', btn.getAttribute('data-vfolder-id'), btn.getAttribute('data-vfolder-name'));
+      });
+    });
+
+    treeEl.querySelectorAll('.btn-vfolder-delete').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-vfolder-id');
+        const name = btn.getAttribute('data-vfolder-name');
+        if (confirm(`¿Eliminar la carpeta virtual "${name}" de esta sesión? (Los recursos globales no se eliminarán).`)) {
+          if (this.selectedSessionFolder === id) this.selectedSessionFolder = null;
+          await sessionsStore.deleteVirtualFolder(id);
+        }
+      });
+    });
+
+    // Render Right Grid: System Global Folder "Combinaciones" (RF-02)
+    if (isSystemCombSelected) {
+      gridEl.classList.add('combinations-grid-mode');
+      if (folderLblEl) folderLblEl.textContent = `Carpeta global de sistema: ${SYSTEM_COMBINATIONS_FOLDER.name} (${globalCombinations.length})`;
+      if (addLocalBtn) addLocalBtn.style.display = 'none';
+      gridEl.ondragover = null;
+      gridEl.ondragleave = null;
+      gridEl.ondrop = null;
+
+      if (globalCombinations.length === 0) {
+        gridEl.innerHTML = `
+          <div style="grid-column: 1/-1; text-align: center; color: var(--text-dim); padding: 28px 16px; font-size: 0.78rem;">
+            La carpeta global <strong>Combinaciones</strong> aún no tiene elementos guardados.<br />
+            Construye una combinación en la pestaña superior <strong>Combinación</strong> y pulsa <strong>"Guardar combinación"</strong>.
+          </div>
+        `;
+      } else {
+        gridEl.innerHTML = globalCombinations
+          .map((comb) => this.renderCombinationCardHTML(comb, store.state))
+          .join('');
+        this.bindCombinationCardsEvents(gridEl, globalCombinations);
+      }
+      return;
+    }
+
+    gridEl.classList.remove('combinations-grid-mode');
+
+    // Render Right Grid (either local_media or selected virtual folder)
+    if (isLocalSelected) {
+      if (folderLblEl) folderLblEl.textContent = `Carpeta física: local_media/ (${localFiles.length})`;
+      if (addLocalBtn) addLocalBtn.style.display = 'inline-flex';
+      if (localFiles.length === 0) {
+        gridEl.innerHTML = `
+          <div style="grid-column: 1/-1; text-align: center; color: var(--text-dim); padding: 28px 16px; font-size: 0.78rem;">
+            No hay archivos en <code>local_media/</code> de esta sesión.<br />
+            Usa <strong>Agregar a local_media</strong> o copia archivos directamente en la carpeta física de la sesión.
+          </div>
+        `;
+      } else {
+        gridEl.innerHTML = localFiles.map((file, idx) => {
+          const isImg = Boolean(file.type && file.type.startsWith('image/'));
+          return `
+            <div class="session-ref-card" data-local-file-idx="${idx}" title="Clic para proyectar este archivo exclusivo de la sesión">
+              <div class="session-ref-card-top">
+                <span class="session-ref-type-badge type-local">${iconSvg(isImg ? 'image' : 'film', { size: 11 })} ${isImg ? 'Imagen' : 'Video'} Local</span>
+              </div>
+              <div class="session-ref-title" title="${this.escapeHtml(file.name)}">${this.escapeHtml(file.name)}</div>
+              <div class="session-ref-subtitle">local_media/</div>
+            </div>
+          `;
+        }).join('');
+
+        gridEl.querySelectorAll('.session-ref-card').forEach((card) => {
+          card.addEventListener('click', () => {
+            const idx = Number(card.getAttribute('data-local-file-idx'));
+            const file = localFiles[idx];
+            if (file && file.url) {
+              store.setActiveVideo(file.url, file.name, file.type || '');
+            }
+          });
+        });
+      }
+      return;
+    }
+
+    if (addLocalBtn) addLocalBtn.style.display = 'none';
+    const selectedFolderObj = vfolders.find((f) => f.id === this.selectedSessionFolder);
+    if (folderLblEl) {
+      folderLblEl.textContent = selectedFolderObj
+        ? `Carpeta virtual: ${selectedFolderObj.name}`
+        : 'Raíz de Sesión';
+    }
+
+    const folderItems = items
+      .filter((it) => (it.folderId || null) === (this.selectedSessionFolder || null))
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+    // Allow dropping directly onto the grid to add to current virtual folder
+    gridEl.ondragover = (e) => {
+      if (e.dataTransfer?.types?.includes('application/x-capyworship-session-ref')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        gridEl.classList.add('session-grid-drop-over');
+      }
+    };
+    gridEl.ondragleave = () => gridEl.classList.remove('session-grid-drop-over');
+    gridEl.ondrop = (e) => {
+      gridEl.classList.remove('session-grid-drop-over');
+      const raw = e.dataTransfer?.getData('application/x-capyworship-session-ref');
+      if (!raw) return;
+      e.preventDefault();
+      try {
+        this.handleSessionRefDrop(JSON.parse(raw), this.selectedSessionFolder || null);
+      } catch (_) {}
+    };
+
+    if (folderItems.length === 0) {
+      gridEl.innerHTML = `
+        <div style="grid-column: 1/-1; text-align: center; color: var(--text-dim); padding: 28px 16px; font-size: 0.78rem;">
+          Esta carpeta virtual está vacía.<br />
+          Arrastra canciones, shows, plantillas o medios globales aquí, o usa clic derecho → <strong>"Agregar a la sesión actual"</strong>.
+        </div>
+      `;
+      return;
+    }
+
+    gridEl.innerHTML = folderItems.map((ref) => {
+      const resolved = this.resolveSessionItem(ref);
+      if (!resolved) return '';
+      return `
+        <div class="session-ref-card" data-session-ref-id="${this.escapeHtml(ref.id)}" title="Clic para activar / proyectar">
+          <div class="session-ref-card-top">
+            <span class="session-ref-type-badge ${resolved.isLocal ? 'type-local' : ''}">${iconSvg(resolved.icon, { size: 11 })} ${this.escapeHtml(resolved.badge)}</span>
+            <button type="button" class="btn-remove-session-ref" data-remove-ref-id="${this.escapeHtml(ref.id)}" title="Quitar acceso directo de esta sesión (no borra el original)">${iconSvg('x', { size: 12 })}</button>
+          </div>
+          <div class="session-ref-title" title="${this.escapeHtml(resolved.title)}">${this.escapeHtml(resolved.title)}</div>
+          <div class="session-ref-subtitle">${this.escapeHtml(resolved.subtitle)}</div>
+        </div>
+      `;
+    }).join('');
+
+    gridEl.querySelectorAll('.session-ref-card').forEach((card) => {
+      const refId = card.getAttribute('data-session-ref-id');
+      const refObj = folderItems.find((it) => it.id === refId);
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-remove-session-ref')) return;
+        const resolved = this.resolveSessionItem(refObj);
+        if (!resolved || resolved.missing) return;
+        if (resolved.deck) {
+          store.setActiveDeck(resolved.deck.id);
+        } else if (resolved.template) {
+          if (resolved.isScripture) store.setActiveScriptureTemplate(resolved.template.id);
+          else store.setActiveTemplate(resolved.template.id);
+        } else if (resolved.media) {
+          store.setActiveVideo(resolved.media.url, resolved.media.name, resolved.media.type || '');
+        } else if (resolved.localFile) {
+          store.setActiveVideo(resolved.localFile.url, resolved.localFile.name, resolved.localFile.type || '');
+        } else if (resolved.combination) {
+          this.handleProjectCombination(resolved.combination.id);
+        }
+      });
+    });
+
+    gridEl.querySelectorAll('.btn-remove-session-ref').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-remove-ref-id');
+        if (id) {
+          await sessionsStore.removeItemRef(id);
+        }
+      });
+    });
+  }
+
+  // =========================================================================
+  // CONTROL REMOTO EN RED LOCAL (QR + PIN + WEBSOCKET COMMANDS)
+  // =========================================================================
+  initRemoteControl() {
+    this._lastRemoteCatalogSig = '';
+
+    document.getElementById('btn-quick-remote')?.addEventListener('click', () => {
+      document.getElementById('btn-quick-settings')?.click();
+      setTimeout(() => {
+        document.getElementById('settings-remote-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    });
+
+    document.getElementById('btn-remote-regenerate-pin')?.addEventListener('click', async () => {
+      if (!window.electronAPI?.remoteControl?.regeneratePin) return;
+      try {
+        const res = await window.electronAPI.remoteControl.regeneratePin();
+        if (res) {
+          this.updateRemoteStatusBadges(res.pin, res.clientCount);
+          this.showToast(`Nuevo PIN remoto generado: ${res.pin}. Clientes desconectados.`, 'success');
+        }
+      } catch (err) {
+        this.showToast('No se pudo regenerar el PIN.', 'warn');
+      }
+    });
+
+    document.getElementById('btn-remote-save-pin')?.addEventListener('click', async () => {
+      const input = document.getElementById('input-remote-custom-pin');
+      const cleaned = (input?.value || '').replace(/\D/g, '');
+      if (cleaned.length !== 4) {
+        this.showToast('El PIN debe tener exactamente 4 dígitos numéricos.', 'warn');
+        return;
+      }
+      if (!window.electronAPI?.remoteControl?.setPin) return;
+      try {
+        const res = await window.electronAPI.remoteControl.setPin(cleaned);
+        if (res) {
+          if (input) input.value = '';
+          this.updateRemoteStatusBadges(res.pin, res.clientCount);
+          this.showToast(`PIN remoto actualizado a ${res.pin}.`, 'success');
+        }
+      } catch (err) {
+        this.showToast(err?.message || 'No se pudo fijar el PIN.', 'warn');
+      }
+    });
+
+    document.getElementById('btn-remote-disconnect-all')?.addEventListener('click', async () => {
+      if (!window.electronAPI?.remoteControl?.disconnectAll) return;
+      try {
+        const res = await window.electronAPI.remoteControl.disconnectAll();
+        this.updateRemoteStatusBadges(null, res?.clientCount || 0);
+        this.showToast('Todos los clientes remotos fueron desconectados.', 'info');
+      } catch (_) {}
+    });
+
+    document.getElementById('btn-copy-remote-url')?.addEventListener('click', async () => {
+      const urlVal = document.getElementById('input-remote-url')?.value || '';
+      if (!urlVal) return;
+      try {
+        await navigator.clipboard.writeText(urlVal);
+        this.showToast('Enlace de Control Remoto copiado.', 'success');
+      } catch (_) {}
+    });
+
+    if (window.electronAPI?.remoteControl?.onCommand) {
+      window.electronAPI.remoteControl.onCommand((cmd) => {
+        this.handleRemoteCommand(cmd);
+      });
+    }
+
+    if (window.electronAPI?.remoteControl?.onStatusChanged) {
+      window.electronAPI.remoteControl.onStatusChanged((status) => {
+        if (status) {
+          this.updateRemoteStatusBadges(status.pin, status.clientCount);
+        }
+      });
+    }
+
+    if (window.electronAPI?.remoteControl?.getInfo) {
+      window.electronAPI.remoteControl.getInfo().then((info) => {
+        if (info) {
+          this.updateRemoteStatusBadges(info.pin, info.clientCount);
+        }
+      }).catch(() => {});
+    }
+
+    this.syncRemoteControlCatalog();
+  }
+
+  handleRemoteCommand(cmd) {
+    if (!cmd || typeof cmd !== 'object') return;
+    const action = cmd.action;
+    if (action === 'nextSlide') {
+      store.nextSlide();
+    } else if (action === 'prevSlide') {
+      store.prevSlide();
+    } else if (action === 'clearText') {
+      store.clearText();
+    } else if (action === 'blackout') {
+      store.clearAll();
+    } else if (action === 'selectDeck' && cmd.deckId) {
+      const targetDeck = store.decks.find((d) => d.id === cmd.deckId);
+      if (targetDeck) {
+        store.setActiveDeck(targetDeck.id);
+        if (Array.isArray(targetDeck.groups) && targetDeck.groups[0]?.slides?.length > 0) {
+          store.setLiveSlide(0, 0);
+        }
+      }
+    }
+  }
+
+  syncRemoteControlCatalog() {
+    if (!window.electronAPI?.remoteControl?.syncCatalog) return;
+    const projectDecks = Array.isArray(store.projectDecks) ? store.projectDecks : [];
+    const items = projectDecks.map((d) => {
+      const slideCount = Array.isArray(d.groups)
+        ? d.groups.reduce((acc, g) => acc + (Array.isArray(g.slides) ? g.slides.length : 0), 0)
+        : 0;
+      return {
+        id: d.id,
+        title: d.title || 'Sin título',
+        category: d.category || d.type || 'Show',
+        type: d.type || 'show',
+        slideCount
+      };
+    });
+    const sessionName = sessionsStore.getActiveSessionName();
+    const activeDeckId = store.activeDeckId || null;
+    const sig = `${sessionName}|${activeDeckId}|${items.map((i) => `${i.id}:${i.title}:${i.slideCount}`).join(',')}`;
+    if (sig === this._lastRemoteCatalogSig) return;
+    this._lastRemoteCatalogSig = sig;
+    window.electronAPI.remoteControl.syncCatalog({
+      sessionName,
+      activeDeckId,
+      items
+    });
+  }
+
+  updateRemoteStatusBadges(pin, clientCount) {
+    const pinEl = document.getElementById('remote-pin-display');
+    const badgeEl = document.getElementById('badge-remote-clients');
+    const topBtn = document.getElementById('btn-quick-remote');
+    if (pinEl && pin) pinEl.textContent = pin;
+    if (typeof clientCount === 'number') {
+      if (badgeEl) {
+        badgeEl.textContent = `${clientCount} ${clientCount === 1 ? 'conectado' : 'conectados'}`;
+      }
+      if (topBtn) {
+        topBtn.classList.toggle('has-clients', clientCount > 0);
+        topBtn.title = clientCount > 0
+          ? `Control Remoto (${clientCount} ${clientCount === 1 ? 'dispositivo conectado' : 'dispositivos conectados'})`
+          : 'Control Remoto en Red Local (QR y PIN para celular / tablet)';
+      }
+      this.syncTopbarToolsIndicator();
+    }
+  }
+
+  renderRemoteControlSettings(serverInfo) {
+    const section = document.getElementById('settings-remote-section');
+    const qrBox = document.getElementById('remote-qr-container');
+    const urlInput = document.getElementById('input-remote-url');
+    const copyBtn = document.getElementById('btn-copy-remote-url');
+    const fallbackHint = document.getElementById('remote-fallback-ip-hint');
+    if (!section) return;
+
+    if (!this.features.httpServer) {
+      section.style.display = 'none';
+      return;
+    }
+
+    section.style.display = 'flex';
+    const remote = serverInfo?.remote;
+    if (!serverInfo || !serverInfo.running || !remote) {
+      this.updateRemoteStatusBadges('----', 0);
+      if (urlInput) urlInput.value = '';
+      if (copyBtn) copyBtn.disabled = true;
+      if (fallbackHint) {
+        fallbackHint.textContent = 'Servidor LAN no disponible en esta vista. Abrí CapyWorship desde Electron en Modo Pro.';
+      }
+      if (qrBox) {
+        qrBox.innerHTML = '<span style="font-size: 0.7rem; color: #334155; text-align: center; padding: 8px;">Servidor remoto inactivo</span>';
+      }
+      return;
+    }
+
+    this.updateRemoteStatusBadges(remote.pin, remote.clientCount);
+
+    // Priorizar IP directa para el QR (funciona en 100% de celulares/routers incluso si bloquean multicast mDNS o usan DNS Privado)
+    const primaryUrl = remote.remoteLanUrl || remote.remoteMdnsUrl || remote.remoteLocalUrl || '';
+    if (urlInput) urlInput.value = primaryUrl;
+    if (copyBtn) copyBtn.disabled = !primaryUrl;
+    if (fallbackHint) {
+      fallbackHint.textContent = remote.remoteLanUrl && remote.remoteMdnsUrl
+        ? `Alternativa DNS Local (mDNS): ${remote.remoteMdnsUrl}`
+        : '';
+    }
+    if (qrBox && primaryUrl) {
+      try {
+        qrBox.innerHTML = renderQrSvg(primaryUrl, { sizePx: 140, margin: 2 });
+      } catch (_) {
+        qrBox.textContent = primaryUrl;
+      }
+    }
+  }
+
+  // =========================================================================
+  // AVISOS / ALERTAS RÁPIDAS SOBRE LA PROYECCIÓN (CAPA INDEPENDIENTE)
+  // =========================================================================
+  initQuickAlertsUI() {
+    const monitorScreen = document.getElementById('operator-monitor-screen');
+    this._operatorAlertOverlay = monitorScreen
+      ? mountAlertOverlay(monitorScreen, { scale: 0.34, isVideowall: false })
+      : null;
+
+    this._selectedAlertDuration = Number(store.state.alertConfig?.defaultDuration ?? 20);
+    this._selectedAlertLabel = '';
+
+    const modal = document.getElementById('modal-quick-alert');
+    const textInput = document.getElementById('input-quick-alert-text');
+    const posSelect = document.getElementById('select-alert-position');
+    const fontRange = document.getElementById('input-alert-font-size');
+    const fontVal = document.getElementById('val-alert-font-size');
+    const opacityRange = document.getElementById('input-alert-opacity');
+    const opacityVal = document.getElementById('val-alert-opacity');
+    const checkVideowall = document.getElementById('check-alert-videowall');
+
+    const syncStyleInputs = () => {
+      const cfg = store.state.alertConfig || {};
+      if (posSelect) posSelect.value = cfg.position || 'bottom-right';
+      if (fontRange) fontRange.value = String(cfg.fontSize || 28);
+      if (fontVal) fontVal.textContent = `${cfg.fontSize || 28}px`;
+      const pct = Math.round((cfg.opacity ?? 0.92) * 100);
+      if (opacityRange) opacityRange.value = String(pct);
+      if (opacityVal) opacityVal.textContent = `${pct}%`;
+      if (checkVideowall) checkVideowall.checked = cfg.showOnVideowall !== false;
+      this._selectedAlertDuration = Number(cfg.defaultDuration ?? 20);
+      document.querySelectorAll('.alert-dur-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.getAttribute('data-dur')) === this._selectedAlertDuration);
+      });
+    };
+
+    const closeModal = () => modal?.classList.remove('open');
+
+    document.getElementById('btn-quick-alert')?.addEventListener('click', () => {
+      syncStyleInputs();
+      this.updateQuickAlertsUI(store.state);
+      modal?.classList.add('open');
+      this.ensureModalInteractive(modal, textInput);
+    });
+
+    document.getElementById('btn-close-quick-alert')?.addEventListener('click', closeModal);
+    document.getElementById('btn-cancel-quick-alert')?.addEventListener('click', closeModal);
+
+    document.querySelectorAll('.alert-dur-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dur = Number(btn.getAttribute('data-dur')) || 0;
+        this._selectedAlertDuration = dur;
+        document.querySelectorAll('.alert-dur-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        store.updateAlertConfig({ defaultDuration: dur });
+      });
+    });
+
+    posSelect?.addEventListener('change', () => {
+      store.updateAlertConfig({ position: posSelect.value });
+    });
+    fontRange?.addEventListener('input', () => {
+      const v = parseInt(fontRange.value, 10) || 28;
+      if (fontVal) fontVal.textContent = `${v}px`;
+      store.updateAlertConfig({ fontSize: v });
+    });
+    opacityRange?.addEventListener('input', () => {
+      const pct = parseInt(opacityRange.value, 10) || 92;
+      if (opacityVal) opacityVal.textContent = `${pct}%`;
+      store.updateAlertConfig({ opacity: pct / 100 });
+    });
+    checkVideowall?.addEventListener('change', () => {
+      store.updateAlertConfig({ showOnVideowall: checkVideowall.checked });
+    });
+
+    const sendAlert = () => {
+      const text = (textInput?.value || '').trim();
+      if (!text) {
+        this.showToast('Escribe el texto del aviso para mostrar en pantalla.', 'warn');
+        this.ensureModalInteractive(modal, textInput);
+        return;
+      }
+      store.triggerAlert(text, {
+        label: this._selectedAlertLabel || '',
+        durationSec: this._selectedAlertDuration
+      });
+      this._selectedAlertLabel = '';
+      if (textInput) textInput.value = '';
+      this.showToast(
+        this._selectedAlertDuration > 0
+          ? `Aviso proyectado (${this._selectedAlertDuration}s).`
+          : 'Aviso proyectado en modo Manual.',
+        'success'
+      );
+    };
+
+    document.getElementById('btn-send-quick-alert')?.addEventListener('click', sendAlert);
+    textInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendAlert();
+    });
+
+    const handleClearAlert = () => {
+      if (store.clearAlert()) {
+        this.showToast('Aviso retirado de pantalla.', 'info');
+      }
+    };
+    document.getElementById('btn-clear-alert-inline')?.addEventListener('click', handleClearAlert);
+    document.getElementById('btn-clear-alert-modal')?.addEventListener('click', handleClearAlert);
+
+    // Actualizar cuenta regresiva del aviso activo en cabina cada 500ms
+    setInterval(() => {
+      if (store.state.activeAlert) {
+        this.updateQuickAlertsUI(store.state);
+      }
+    }, 500);
+
+    this.updateQuickAlertsUI(store.state);
+  }
+
+  updateQuickAlertsUI(state = store.state) {
+    const alertObj = state?.activeAlert || null;
+    if (this._operatorAlertOverlay) {
+      this._operatorAlertOverlay.update(alertObj);
+    }
+
+    const topBtn = document.getElementById('btn-quick-alert');
+    const liveStrip = document.getElementById('quick-alert-live-strip');
+    const activeTextEl = document.getElementById('lbl-quick-alert-active-text');
+    const countdownEl = document.getElementById('lbl-quick-alert-countdown');
+    const clearModalBtn = document.getElementById('btn-clear-alert-modal');
+
+    if (topBtn) {
+      topBtn.classList.toggle('has-active-alert', Boolean(alertObj));
+    }
+    this.syncTopbarToolsIndicator();
+    if (clearModalBtn) {
+      clearModalBtn.disabled = !alertObj;
+    }
+    if (liveStrip) {
+      liveStrip.style.display = alertObj ? 'flex' : 'none';
+    }
+    if (alertObj) {
+      if (activeTextEl) activeTextEl.textContent = alertObj.text;
+      if (countdownEl) {
+        if (alertObj.expiresAt) {
+          const rem = Math.max(0, Math.ceil((alertObj.expiresAt - Date.now()) / 1000));
+          countdownEl.textContent = `${rem}s restantes`;
+        } else {
+          countdownEl.textContent = 'Manual';
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // BÚSQUEDA RÁPIDA GLOBAL (CTRL + K / CMD + K)
+  // =========================================================================
+  initCommandPalette() {
+    this._cmdPalettePrevFocus = null;
+    this._cmdPaletteFlatItems = [];
+    this._cmdPaletteSelectedIdx = 0;
+
+    const modal = document.getElementById('modal-command-palette');
+    const input = document.getElementById('input-command-palette');
+    if (!modal || !input) return;
+
+    const debouncedSearch = debounce((val) => {
+      this.renderCommandPaletteResults(val);
+    }, 70);
+
+    input.addEventListener('input', () => {
+      debouncedSearch(input.value);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeCommandPalette();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (this._cmdPaletteFlatItems.length > 0) {
+          this._cmdPaletteSelectedIdx = (this._cmdPaletteSelectedIdx + 1) % this._cmdPaletteFlatItems.length;
+          this.highlightCommandPaletteSelection();
+        }
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (this._cmdPaletteFlatItems.length > 0) {
+          this._cmdPaletteSelectedIdx = (this._cmdPaletteSelectedIdx - 1 + this._cmdPaletteFlatItems.length) % this._cmdPaletteFlatItems.length;
+          this.highlightCommandPaletteSelection();
+        }
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const item = this._cmdPaletteFlatItems[this._cmdPaletteSelectedIdx];
+        if (item) {
+          this.executeCommandPaletteItem(item, { projectLive: e.shiftKey });
+        }
+      }
+    });
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        this.closeCommandPalette();
+      }
+    });
+  }
+
+  openCommandPalette() {
+    const modal = document.getElementById('modal-command-palette');
+    const input = document.getElementById('input-command-palette');
+    if (!modal || !input) return;
+
+    this._cmdPalettePrevFocus = document.activeElement;
+    input.value = '';
+    this._cmdPaletteSelectedIdx = 0;
+    modal.classList.add('open');
+    this.renderCommandPaletteResults('');
+    this.ensureModalInteractive(modal, input);
+  }
+
+  closeCommandPalette() {
+    const modal = document.getElementById('modal-command-palette');
+    if (modal) modal.classList.remove('open');
+    const prev = this._cmdPalettePrevFocus;
+    this._cmdPalettePrevFocus = null;
+    if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+      setTimeout(() => {
+        try { prev.focus(); } catch (_) {}
+      }, 10);
+    }
+  }
+
+  renderCommandPaletteResults(rawQuery) {
+    const container = document.getElementById('command-palette-results');
+    if (!container) return;
+
+    const groups = searchCommandPalette(rawQuery, {
+      decks: store.decks || [],
+      projectDeckIds: store.projectDeckIds || [],
+      mediaLibrary: store.state.mediaLibrary || [],
+      sessionLocalFiles: sessionsStore.getLocalFiles() || [],
+      templates: store.templates || [],
+      scriptureTemplates: store.scriptureTemplates || [],
+      bibleBooks: BIBLE_BOOKS,
+      activeBibleVersion: this.selectedBibleVersion || 'RVR1960',
+      getChapterVerses
+    });
+
+    const flat = [];
+    if (groups.length === 0) {
+      this._cmdPaletteFlatItems = [];
+      this._cmdPaletteSelectedIdx = 0;
+      container.innerHTML = `<div class="cmd-empty">Sin resultados para "${this.escapeHtml(rawQuery)}".</div>`;
+      return;
+    }
+
+    const iconByCat = {
+      bible: 'book-open',
+      song: 'music',
+      media: 'film',
+      template: 'palette'
+    };
+
+    let html = '';
+    for (const group of groups) {
+      html += `<div class="cmd-group-title">${this.escapeHtml(group.label)}</div>`;
+      for (const item of group.items) {
+        const idx = flat.length;
+        flat.push(item);
+        const iconName = iconByCat[item.category] || 'search';
+        html += `
+          <button type="button" class="cmd-item ${idx === 0 ? 'selected' : ''}" data-cmd-idx="${idx}">
+            <div class="cmd-item-main">
+              ${iconSvg(iconName, { size: 15, className: 'lucide-icon icon-cyan' })}
+              <div class="cmd-item-text">
+                <span class="cmd-item-title">${this.escapeHtml(item.title)}</span>
+                ${item.subtitle ? `<span class="cmd-item-sub">${this.escapeHtml(item.subtitle)}</span>` : ''}
+              </div>
+            </div>
+            <div class="cmd-item-right">
+              <span class="cmd-item-badge">${this.escapeHtml(item.badge || '')}</span>
+            </div>
+          </button>
+        `;
+      }
+    }
+
+    this._cmdPaletteFlatItems = flat;
+    this._cmdPaletteSelectedIdx = 0;
+    container.innerHTML = html;
+
+    container.querySelectorAll('.cmd-item').forEach((btn) => {
+      const idx = Number(btn.getAttribute('data-cmd-idx'));
+      btn.addEventListener('mouseenter', () => {
+        this._cmdPaletteSelectedIdx = idx;
+        this.highlightCommandPaletteSelection(false);
+      });
+      btn.addEventListener('click', (e) => {
+        const item = this._cmdPaletteFlatItems[idx];
+        if (item) {
+          this.executeCommandPaletteItem(item, { projectLive: e.shiftKey });
+        }
+      });
+    });
+  }
+
+  highlightCommandPaletteSelection(scroll = true) {
+    const container = document.getElementById('command-palette-results');
+    if (!container) return;
+    container.querySelectorAll('.cmd-item').forEach((el) => {
+      const isSelected = Number(el.getAttribute('data-cmd-idx')) === this._cmdPaletteSelectedIdx;
+      el.classList.toggle('selected', isSelected);
+      if (isSelected && scroll) {
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  executeCommandPaletteItem(item, { projectLive = false } = {}) {
+    if (!item) return;
+    this.closeCommandPalette();
+
+    if (item.category === 'bible' && item.citation) {
+      const { book, chapter, verseStart, verseEnd, refLabel } = item.citation;
+      const version = this.selectedBibleVersion || 'RVR1960';
+      this.selectedBibleBook = book.id;
+      this.selectedBibleChapter = chapter;
+      const verses = getChapterVerses(version, book.id, chapter) || [];
+      const slice = verses.slice(verseStart - 1, verseEnd);
+      const vText = slice.length > 0
+        ? slice.map((v, idx) => (slice.length > 1 ? `${verseStart + idx}. ${v}` : v)).join('\n')
+        : (item.verseText || '');
+      this.activeVerseData = {
+        bookId: book.id,
+        bookName: book.name,
+        chapter,
+        verse: verseStart,
+        vText,
+        fullTitle: `${refLabel} (${version})`
+      };
+      document.querySelector('.res-tab[data-res="scripture"]')?.click();
+      this.renderScripture3ColView?.();
+      if (projectLive && vText) {
+        this.projectActiveVerse();
+        this.showToast(`Versículo proyectado: ${refLabel}`, 'success');
+      } else {
+        this.showToast(`Cita cargada en Escrituras: ${refLabel}`, 'info');
+      }
+      return;
+    }
+
+    if (item.category === 'song' && item.deckId) {
+      store.setActiveDeck(item.deckId);
+      if (projectLive) {
+        store.setLiveSlide(0, 0);
+        this.showToast(`Proyectando "${item.title}"`, 'success');
+      } else {
+        this.showToast(`"${item.title}" cargado en cabina`, 'info');
+      }
+      return;
+    }
+
+    if (item.category === 'media' && item.media) {
+      if (projectLive) {
+        store.setActiveVideo(item.media.url, item.media.name, item.media.type || '');
+        this.showToast(`Proyectando fondo "${item.media.name}"`, 'success');
+      } else {
+        this.selectedMediaFolder = item.media.isLocal ? 'session-local' : (item.media.folder || 'General');
+        document.querySelector('.res-tab[data-res="media"]')?.click();
+        this.renderMediaDock(store.state);
+        this.showToast(`Medio ubicado en "${item.media.folder}"`, 'info');
+      }
+      return;
+    }
+
+    if (item.category === 'template' && item.templateId) {
+      this.templateScope = item.isScripture ? 'scripture' : 'songs';
+      if (projectLive) {
+        if (item.isScripture) store.setActiveScriptureTemplate(item.templateId);
+        else store.setActiveTemplate(item.templateId);
+        this.showToast(`Plantilla "${item.title}" aplicada en vivo`, 'success');
+      } else {
+        document.querySelector('.res-tab[data-res="templates"]')?.click();
+        if (item.isScripture) store.setActiveScriptureTemplate(item.templateId);
+        else store.setActiveTemplate(item.templateId);
+        this.showToast(`Plantilla "${item.title}" seleccionada`, 'info');
+      }
+    }
+  }
+
+  initTopbarDropdowns() {
+    const dropdowns = [
+      {
+        container: document.getElementById('monitors-dropdown-container'),
+        btn: document.getElementById('btn-monitors-dropdown'),
+        panel: document.getElementById('monitors-dropdown-panel')
+      },
+      {
+        container: document.getElementById('topbar-tools-container'),
+        btn: document.getElementById('btn-topbar-tools-menu'),
+        panel: document.getElementById('topbar-tools-dropdown')
+      }
+    ].filter((d) => d.container && d.btn && d.panel);
+
+    if (dropdowns.length === 0) return;
+
+    const closeAll = (exceptContainer = null) => {
+      dropdowns.forEach(({ container, btn }) => {
+        if (container !== exceptContainer) {
+          container.classList.remove('open');
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    };
+
+    dropdowns.forEach(({ container, btn, panel }) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !container.classList.contains('open');
+        closeAll(willOpen ? container : null);
+        // Cerrar también el selector de sesiones si estuviera abierto
+        document.getElementById('session-selector-container')?.classList.remove('open');
+        container.classList.toggle('open', willOpen);
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+
+      panel.addEventListener('click', (e) => {
+        // Si el usuario clickea una acción del menú (.topbar-menu-item), cerrar el menú tras ejecutarla
+        if (e.target.closest('.topbar-menu-item')) {
+          closeAll();
+          return;
+        }
+        // Evitar que clicks en <select>/<label> dentro del panel cierren el dropdown
+        e.stopPropagation();
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      const clickedInside = dropdowns.some(({ container }) => container.contains(e.target));
+      if (!clickedInside) closeAll();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAll();
+    });
+
+    this.syncTopbarToolsIndicator();
+  }
+
+  syncTopbarToolsIndicator() {
+    const toolsBtn = document.getElementById('btn-topbar-tools-menu');
+    if (!toolsBtn) return;
+    const hasAlert = document.getElementById('btn-quick-alert')?.classList.contains('has-active-alert') || false;
+    const hasRemoteClients = document.getElementById('btn-quick-remote')?.classList.contains('has-clients') || false;
+    const hasAlpha = document.getElementById('btn-toggle-alpha-bg')?.classList.contains('active') || false;
+    toolsBtn.classList.toggle('has-indicator', hasAlert || hasRemoteClients || hasAlpha);
+  }
+
+  initUpdateCheckerUI() {
+    const updatesApi = window.electronAPI?.updates;
+    if (!updatesApi) return;
+
+    const badgeBtn = document.getElementById('btn-update-available-badge');
+    const badgeLabel = document.getElementById('lbl-update-badge-version');
+    const banner = document.getElementById('update-available-banner');
+    const heading = document.getElementById('update-banner-heading');
+    const sub = document.getElementById('update-banner-sub');
+    const btnDownload = document.getElementById('btn-update-download');
+    const btnInstallNow = document.getElementById('btn-update-install-now');
+    const lblInstallNow = document.getElementById('lbl-update-install-now');
+    const progressWrap = document.getElementById('update-banner-progress-wrap');
+    const progressBar = document.getElementById('update-banner-progress-bar');
+    const progressLabel = document.getElementById('update-banner-progress-label');
+    const btnSkip = document.getElementById('btn-update-skip');
+    const btnClose = document.getElementById('btn-update-banner-close');
+    const btnSettingsCheck = document.getElementById('btn-settings-check-updates');
+
+    this._availableUpdate = null;
+    this._autoUpdateState = { supported: false, status: 'unsupported', percent: 0 };
+
+    const applyAutoUpdateState = (autoState) => {
+      if (!autoState || typeof autoState !== 'object') return;
+      this._autoUpdateState = autoState;
+      const supported = Boolean(autoState.supported);
+
+      if (btnInstallNow) {
+        btnInstallNow.style.display = supported ? 'inline-flex' : 'none';
+      }
+      if (btnDownload) {
+        btnDownload.classList.toggle('btn-primary', !supported);
+        btnDownload.classList.toggle('btn-output', supported);
+        const span = btnDownload.querySelector('span');
+        if (span) span.textContent = supported ? 'Ver novedades' : 'Ver novedades / Descargar';
+      }
+
+      if (autoState.status === 'checking') {
+        if (btnInstallNow) btnInstallNow.disabled = true;
+        if (lblInstallNow) lblInstallNow.textContent = 'Verificando paquete...';
+        if (progressWrap) progressWrap.style.display = 'none';
+      } else if (autoState.status === 'downloading') {
+        const pct = Math.max(0, Math.min(100, Number(autoState.percent) || 0));
+        if (btnInstallNow) btnInstallNow.disabled = true;
+        if (lblInstallNow) lblInstallNow.textContent = `Descargando (${pct}%)`;
+        if (progressWrap) progressWrap.style.display = 'flex';
+        if (progressBar) progressBar.style.width = `${pct}%`;
+        if (progressLabel) progressLabel.textContent = `${pct}%`;
+        if (sub) sub.textContent = 'Descargando actualización en segundo plano sin interrumpir la proyección...';
+      } else if (autoState.status === 'downloaded') {
+        if (btnInstallNow) btnInstallNow.disabled = false;
+        if (lblInstallNow) lblInstallNow.textContent = 'Reiniciar e instalar';
+        if (progressWrap) progressWrap.style.display = 'flex';
+        if (progressBar) progressBar.style.width = '100%';
+        if (progressLabel) progressLabel.textContent = '100%';
+        if (sub) sub.textContent = 'Actualización descargada y lista. Se instalará solo cuando pulses "Reiniciar e instalar".';
+        if (banner) banner.style.display = 'flex';
+      } else if (autoState.status === 'error') {
+        if (btnInstallNow) btnInstallNow.disabled = false;
+        if (lblInstallNow) lblInstallNow.textContent = 'Reintentar descarga';
+        if (progressWrap) progressWrap.style.display = 'none';
+        if (sub && autoState.error) {
+          sub.textContent = `No se pudo completar la descarga automática (${autoState.error}). Podés descargarla desde GitHub.`;
+        }
+      } else {
+        if (btnInstallNow) btnInstallNow.disabled = false;
+        if (lblInstallNow) lblInstallNow.textContent = 'Descargar e instalar';
+        if (progressWrap) progressWrap.style.display = 'none';
+      }
+    };
+
+    const renderUpdateNotice = (info, { showBanner = true } = {}) => {
+      if (!info || !info.version) {
+        this._availableUpdate = null;
+        if (badgeBtn) badgeBtn.style.display = 'none';
+        if (banner) banner.style.display = 'none';
+        return;
+      }
+      this._availableUpdate = info;
+      const versionLabel = `v${info.version}`;
+      if (badgeLabel) badgeLabel.textContent = versionLabel;
+      if (badgeBtn) {
+        badgeBtn.style.display = '';
+        badgeBtn.title = `Nueva versión ${versionLabel} disponible`;
+      }
+      if (heading) heading.textContent = `Nueva versión ${versionLabel} disponible`;
+      if (sub && this._autoUpdateState.status !== 'downloading' && this._autoUpdateState.status !== 'downloaded') {
+        sub.textContent = info.currentVersion
+          ? `Versión actual: v${info.currentVersion}. Podés actualizar en 1 clic o ver las novedades cuando termines.`
+          : 'Hay una nueva versión publicada en GitHub Releases.';
+      }
+      applyAutoUpdateState(this._autoUpdateState);
+      if (banner && showBanner) {
+        banner.style.display = 'flex';
+      }
+    };
+
+    badgeBtn?.addEventListener('click', () => {
+      if (!this._availableUpdate || !banner) return;
+      banner.style.display = banner.style.display === 'none' ? 'flex' : 'none';
+    });
+
+    btnClose?.addEventListener('click', () => {
+      if (banner) banner.style.display = 'none';
+    });
+
+    btnInstallNow?.addEventListener('click', async () => {
+      if (this._autoUpdateState?.status === 'downloaded') {
+        const res = await updatesApi.quitAndInstall();
+        if (!res?.ok) {
+          this.showToast(res?.reason || res?.error || 'No se pudo iniciar la instalación.', 'error');
+        }
+        return;
+      }
+      if (typeof updatesApi.downloadNow !== 'function') return;
+      const res = await updatesApi.downloadNow();
+      if (!res?.ok && res?.fallbackToBrowser) {
+        const targetUrl = this._availableUpdate?.htmlUrl || this._availableUpdate?.downloadUrl;
+        this.showToast(res.reason || 'Abriendo GitHub Releases para descargar el instalador.', 'info');
+        if (targetUrl) updatesApi.openUrl(targetUrl).catch(() => {});
+      }
+    });
+
+    btnDownload?.addEventListener('click', () => {
+      const targetUrl = this._availableUpdate?.htmlUrl || this._availableUpdate?.downloadUrl;
+      if (targetUrl) {
+        updatesApi.openUrl(targetUrl).catch(() => {});
+      }
+    });
+
+    btnSettingsCheck?.addEventListener('click', async () => {
+      if (typeof updatesApi.checkNow !== 'function') return;
+      btnSettingsCheck.disabled = true;
+      try {
+        const res = await updatesApi.checkNow();
+        if (res?.update) {
+          renderUpdateNotice(res.update, { showBanner: true });
+          this.showToast(`Nueva versión v${res.update.version} disponible.`, 'success');
+        } else {
+          this.showToast('Ya tienes la última versión de CapyWorship.', 'info');
+        }
+      } catch (_) {
+        this.showToast('No se pudo consultar GitHub Releases en este momento.', 'error');
+      } finally {
+        btnSettingsCheck.disabled = false;
+      }
+    });
+
+    btnSkip?.addEventListener('click', async () => {
+      const ver = this._availableUpdate?.version;
+      if (!ver) return;
+      try {
+        await updatesApi.skipVersion(ver);
+      } catch (_) {}
+      renderUpdateNotice(null);
+      this.showToast(`Aviso omitido para la versión v${ver}.`, 'info');
+    });
+
+    if (typeof updatesApi.onAutoState === 'function') {
+      updatesApi.onAutoState((autoState) => {
+        applyAutoUpdateState(autoState);
+      });
+    }
+
+    if (typeof updatesApi.getAutoState === 'function') {
+      updatesApi.getAutoState().then((autoState) => {
+        applyAutoUpdateState(autoState);
+      }).catch(() => {});
+    }
+
+    if (typeof updatesApi.onAvailable === 'function') {
+      updatesApi.onAvailable((info) => {
+        renderUpdateNotice(info, { showBanner: true });
+      });
+    }
+
+    if (typeof updatesApi.getAvailable === 'function') {
+      updatesApi.getAvailable().then((info) => {
+        if (info) renderUpdateNotice(info, { showBanner: true });
+      }).catch(() => {});
+    }
+  }
+
+  initBackupRestoreUI() {
+    const backupApi = window.electronAPI?.backup;
+    const section = document.getElementById('settings-backup-section');
+    if (!backupApi) {
+      if (section) section.style.display = 'none';
+      return;
+    }
+
+    const chkIncludeBibles = document.getElementById('chk-backup-include-bibles');
+    const btnExport = document.getElementById('btn-backup-export');
+    const btnRestore = document.getElementById('btn-backup-restore');
+    const previewBox = document.getElementById('backup-restore-preview');
+    const previewDetails = document.getElementById('backup-preview-details');
+    const btnConfirmRestore = document.getElementById('btn-backup-confirm-restore');
+    const btnCancelRestore = document.getElementById('btn-backup-cancel-restore');
+    const statusMsg = document.getElementById('backup-status-msg');
+
+    let pendingRestorePath = null;
+
+    const showStatus = (msg, isError = false) => {
+      if (!statusMsg) return;
+      statusMsg.textContent = msg;
+      statusMsg.style.color = isError ? '#f87171' : '#34d399';
+      statusMsg.style.display = msg ? 'block' : 'none';
+    };
+
+    const collectLocalStorageSnapshot = () => {
+      const snapshot = {};
+      try {
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const key = window.localStorage.key(i);
+          if (key && (key.startsWith('propresenter_') || key.startsWith('freepresenter_') || key.startsWith('capyworship_'))) {
+            snapshot[key] = window.localStorage.getItem(key);
+          }
+        }
+      } catch (_) {}
+      return snapshot;
+    };
+
+    btnExport?.addEventListener('click', async () => {
+      btnExport.disabled = true;
+      showStatus('');
+      try {
+        const res = await backupApi.exportBackup({
+          storageSnapshot: collectLocalStorageSnapshot(),
+          includeBibles: chkIncludeBibles ? Boolean(chkIncludeBibles.checked) : true
+        });
+        if (res?.canceled) return;
+        if (!res?.ok) {
+          const errMsg = res?.error || 'No se pudo exportar el respaldo.';
+          showStatus(errMsg, true);
+          this.showToast(errMsg, 'error');
+          return;
+        }
+        const s = res.summary || {};
+        const sizeKb = Math.max(1, Math.round((res.sizeBytes || 0) / 1024));
+        const msg = `Respaldo guardado (${sizeKb} KB): ${s.decksCount || 0} canciones/shows, ${s.templatesCount || 0} plantillas, ${s.sessionsCount || 0} sesiones, ${s.combinationsCount || 0} combinaciones.`;
+        showStatus(msg, false);
+        this.showToast('Respaldo .capybackup exportado con éxito.', 'success');
+      } catch (err) {
+        showStatus(err?.message || 'Error exportando respaldo.', true);
+      } finally {
+        btnExport.disabled = false;
+      }
+    });
+
+    btnRestore?.addEventListener('click', async () => {
+      btnRestore.disabled = true;
+      showStatus('');
+      try {
+        const info = await backupApi.selectAndInspect();
+        if (info?.canceled) return;
+        if (!info?.ok) {
+          const errMsg = info?.error || 'El archivo seleccionado no es un respaldo válido.';
+          showStatus(errMsg, true);
+          this.showToast(errMsg, 'error');
+          return;
+        }
+        pendingRestorePath = info.filePath;
+        const s = info.summary || {};
+        const dateStr = info.createdAt ? new Date(info.createdAt).toLocaleString() : 'Desconocida';
+        if (previewDetails) {
+          previewDetails.innerHTML =
+            `<strong>Respaldo listo para restaurar</strong> (CapyWorship v${info.appVersion || '?'})<br>` +
+            `Fecha: ${dateStr}<br>` +
+            `Contenido: <strong>${s.decksCount || 0}</strong> canciones/shows · <strong>${s.templatesCount || 0}</strong> plantillas · ` +
+            `<strong>${s.biblesCount || 0}</strong> biblias · <strong>${s.sessionsCount || 0}</strong> sesiones · <strong>${s.combinationsCount || 0}</strong> combinaciones.`;
+        }
+        if (previewBox) previewBox.style.display = 'block';
+      } catch (err) {
+        showStatus(err?.message || 'Error leyendo respaldo.', true);
+      } finally {
+        btnRestore.disabled = false;
+      }
+    });
+
+    btnCancelRestore?.addEventListener('click', () => {
+      pendingRestorePath = null;
+      if (previewBox) previewBox.style.display = 'none';
+    });
+
+    btnConfirmRestore?.addEventListener('click', async () => {
+      if (!pendingRestorePath) return;
+      btnConfirmRestore.disabled = true;
+      try {
+        const res = await backupApi.restoreBackup(pendingRestorePath);
+        if (!res?.ok) {
+          const errMsg = res?.error || 'No se pudo restaurar el respaldo.';
+          showStatus(errMsg, true);
+          this.showToast(errMsg, 'error');
+          return;
+        }
+        try {
+          const keysToRemove = [];
+          for (let i = 0; i < window.localStorage.length; i += 1) {
+            const key = window.localStorage.key(i);
+            if (key && (key.startsWith('propresenter_') || key.startsWith('freepresenter_') || key.startsWith('capyworship_'))) {
+              keysToRemove.push(key);
+            }
+          }
+          keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+          if (res.restoredStorage && typeof res.restoredStorage === 'object') {
+            for (const [k, v] of Object.entries(res.restoredStorage)) {
+              if (typeof v === 'string') window.localStorage.setItem(k, v);
+            }
+          }
+          if (typeof res.restoredBibles === 'string') {
+            window.localStorage.setItem('propresenter_custom_bibles', res.restoredBibles);
+          }
+        } catch (_) {}
+
+        this.showToast('Respaldo restaurado. Reiniciando CapyWorship...', 'success');
+        await backupApi.relaunchApp();
+      } catch (err) {
+        showStatus(err?.message || 'Error restaurando respaldo.', true);
+      } finally {
+        btnConfirmRestore.disabled = false;
+      }
+    });
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  new ProPresenterApp();
+});
