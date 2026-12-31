@@ -2,6 +2,8 @@
  * ProPresenter AI Studio - Multi-Display Sync Engine via BroadcastChannel
  */
 
+import { validateProjectionPayload, validateBroadcastMessage } from '../contracts/runtime-schemas.js';
+
 const CHANNEL_NAME = "propresenter_studio_sync_v1";
 
 export class BroadcastSync {
@@ -21,11 +23,15 @@ export class BroadcastSync {
     this._sendSeq = 0;
     this._seenSenderId = null;
     this._seenSeq = 0;
-    this.stats = { delivered: 0, duplicatesDropped: 0 };
+    this.stats = { delivered: 0, duplicatesDropped: 0, validationWarnings: 0 };
 
     if (this.channel) {
       this.channel.onmessage = (event) => {
         if (!event.data) return;
+        const msgCheck = validateBroadcastMessage(event.data);
+        if (!msgCheck.success) {
+          this.stats.validationWarnings++;
+        }
         if (event.data.type === "STATE_UPDATE") {
           this._dispatchState(event.data.payload);
         } else if (event.data.type === "REQUEST_STATE" && this.isOperator && this.stateProvider) {
@@ -84,6 +90,15 @@ export class BroadcastSync {
    * Los mensajes sin secuencia (emisores antiguos, SSE sin metadatos) se entregan siempre.
    */
   _dispatchState(state) {
+    if (state && typeof state === "object") {
+      const check = validateProjectionPayload(state);
+      if (!check.success) {
+        this.stats.validationWarnings++;
+        if (this.stats.validationWarnings <= 5) {
+          console.warn("[BroadcastSync] Payload fuera de contrato Zod:", check.error?.issues?.[0]?.message || "formato inesperado");
+        }
+      }
+    }
     if (state && typeof state === "object" && typeof state.__seq === "number" && state.__sid) {
       if (state.__sid === this._seenSenderId) {
         if (state.__seq <= this._seenSeq) {

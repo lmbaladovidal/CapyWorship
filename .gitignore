@@ -23,6 +23,10 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 
+# Playwright E2E reports
+playwright-report/
+test-results/
+
 # Editor & System Files
 .vscode/
 .idea/

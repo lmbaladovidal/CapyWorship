@@ -2692,198 +2692,257 @@
     </div>
   </div>
 
-  <!-- Modal de Ajustes (Perfil Lite / Pro y Exposición en Red Local) -->
+  <!-- Modal de Ajustes (General/Acerca de, Control Remoto y Red, Idioma y Respaldo) -->
   <div id="modal-obs-resolume-settings" class="modal-overlay">
-    <div class="modal-card" style="max-width: 560px;">
+    <div class="modal-card" style="max-width: 600px;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 8px;">
           <i data-lucide="settings" class="icon-cyan" style="width: 18px; height: 18px;"></i>
-          <h3 style="margin: 0; font-size: 0.95rem;">Ajustes de CapyWorship</h3>
+          <h3 style="margin: 0; font-size: 0.95rem;" data-i18n="settings.title">Ajustes de CapyWorship</h3>
         </div>
         <button id="btn-close-obs-settings" class="modal-close-btn">&times;</button>
       </div>
+
+      <!-- Barra de pestañas de Ajustes -->
+      <div class="settings-tabs-bar" role="tablist" aria-label="Secciones de Ajustes">
+        <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true" data-settings-tab="general">
+          <i data-lucide="info" style="width: 14px; height: 14px;"></i>
+          <span data-i18n="settings.tabGeneral">General y Acerca de</span>
+        </button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="remote">
+          <i data-lucide="radio" style="width: 14px; height: 14px;"></i>
+          <span data-i18n="settings.tabRemote">Control Remoto y Red</span>
+        </button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="data">
+          <i data-lucide="hard-drive" style="width: 14px; height: 14px;"></i>
+          <span data-i18n="settings.tabData">Idioma y Respaldo</span>
+        </button>
+      </div>
+
       <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
-        <!-- Selector de Perfil: Modo Lite vs Modo Pro -->
-        <div id="settings-app-mode-section" class="settings-mode-section">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-            <strong style="font-size: 0.82rem; color: #f8fafc;">Perfil de Operación</strong>
-            <span id="badge-settings-current-mode" class="badge mode-badge-pill">Modo Pro</span>
-          </div>
-          <p style="font-size: 0.74rem; color: var(--text-muted); margin: 0 0 10px 0; line-height: 1.4;">
-            Tus canciones, biblias, medios y plantillas son 100% compatibles entre ambos modos. Cambiar de perfil
-            reinicia la aplicación para liberar o iniciar servicios del sistema limpiamente.
-          </p>
-          <div class="mode-selector-grid">
-            <button type="button" id="btn-select-mode-lite" class="mode-option-card" data-target-mode="lite">
-              <div class="mode-option-top">
-                <span class="mode-option-title"><i data-lucide="monitor" style="width: 15px; height: 15px;"></i> Modo
-                  Lite</span>
-                <span class="mode-option-tag mode-tag-lite">1 pantalla</span>
-              </div>
-              <p class="mode-option-desc">Letras, Biblias, Fondos y Plantillas. Interfaz simple y liviana sin servidor
-                HTTP ni ventanas secundarias.</p>
-            </button>
-            <button type="button" id="btn-select-mode-pro" class="mode-option-card" data-target-mode="pro">
-              <div class="mode-option-top">
-                <span class="mode-option-title"><i data-lucide="sparkles" style="width: 15px; height: 15px;"></i> Modo
-                  Pro</span>
-                <span class="mode-option-tag mode-tag-pro">Avanzado</span>
-              </div>
-              <p class="mode-option-desc">Multipantalla, Videowall, Stage Display, Combinación Dual, Calendario,
-                transiciones avanzadas y Red Local / OBS.</p>
-            </button>
-          </div>
-        </div>
-
-        <!-- Exposición en Red Local (Solo activo en Modo Pro) -->
-        <div id="settings-lan-section"
-          style="background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; align-items: center; justify-content: space-between;">
-            <strong style="font-size: 0.8rem; color: #f8fafc;">Pantalla de Audiencia Normal en Red Local (LAN)</strong>
-            <span id="badge-lan-audience-status" class="badge"
-              style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; font-size: 0.68rem;">Verificando...</span>
-          </div>
-
-          <!-- 1. URL Fija por DNS Local (mDNS) -->
-          <div id="lan-audience-mdns-row">
-            <label id="lbl-lan-mdns-hint"
-              style="font-size: 0.74rem; color: #34d399; font-weight: 600; display: block; margin-bottom: 4px;">
-              Enlace Fijo (DNS Local — no cambia aunque cambie la IP):
-            </label>
-            <div style="display: flex; gap: 6px;">
-              <input type="text" id="input-lan-mdns-url" readonly value=""
-                placeholder="http://capyworship.local:3456/audience.html"
-                style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid rgba(16, 185, 129, 0.45); color: #34d399; padding: 6px 8px; border-radius: 6px;" />
-              <button type="button" id="btn-copy-lan-mdns-url" class="btn-output" style="white-space: nowrap;"><i
-                  data-lucide="copy"></i> <span>Copiar</span></button>
-            </div>
-          </div>
-
-          <!-- 2. URL por IP Dinámica (respaldo) -->
-          <div>
-            <label id="lbl-lan-audience-hint"
-              style="font-size: 0.74rem; color: var(--text-muted); display: block; margin-bottom: 4px;">
-              Enlace por IP Dinámica actual (respaldo para Smart TVs o Android antiguos):
-            </label>
-            <div style="display: flex; gap: 6px;">
-              <input type="text" id="input-lan-audience-url" readonly value=""
-                placeholder="Detectando dirección de red local..."
-                style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #93c5fd; padding: 6px 8px; border-radius: 6px;" />
-              <button type="button" id="btn-copy-lan-audience-url" class="btn-output" style="white-space: nowrap;"><i
-                  data-lucide="copy"></i> <span>Copiar IP</span></button>
-            </div>
-          </div>
-
-          <div id="lan-audience-extra-urls"
-            style="display: none; font-size: 0.72rem; color: var(--text-muted);"></div>
-        </div>
-
-        <!-- Control Remoto en Red Local (Celular / Tablet — QR + PIN) -->
-        <div id="settings-remote-section" class="settings-remote-card">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-            <strong style="font-size: 0.8rem; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
-              <i data-lucide="radio" class="icon-cyan"></i>
-              <span>Control Remoto en Red Local (Celular / Tablet)</span>
-            </strong>
-            <span id="badge-remote-clients" class="badge remote-clients-badge">0 conectados</span>
-          </div>
-
-          <div class="remote-settings-grid">
-            <div id="remote-qr-container" class="remote-qr-box" title="Escanea con tu celular en la misma red Wi-Fi">
-              <span style="font-size: 0.7rem; color: var(--text-dim);">Generando QR...</span>
-            </div>
-            <div class="remote-settings-details">
-              <div class="remote-pin-row">
-                <div>
-                  <div style="font-size: 0.68rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700;">PIN de acceso (4 dígitos)</div>
-                  <div id="remote-pin-display" class="remote-pin-value">----</div>
+        <!-- PESTAÑA 1: General y Acerca de (About + Perfil Lite/Pro) -->
+        <div id="settings-tab-general" class="settings-tab-panel active" data-settings-panel="general">
+          <!-- Tarjeta Acerca de (About) -->
+          <div id="settings-about-section" class="settings-about-card">
+            <div class="settings-about-head">
+              <img src="./icon.png" alt="CapyWorship" class="settings-about-logo" />
+              <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <strong style="font-size: 0.96rem; color: #f8fafc;">CapyWorship</strong>
+                  <span id="settings-about-version" class="badge" style="background: rgba(255, 122, 0, 0.18); color: #ffae42; font-size: 0.68rem;">v4.1.0</span>
+                  <span class="badge" style="background: rgba(56, 189, 248, 0.14); color: #38bdf8; font-size: 0.66rem;">MIT Open Source</span>
                 </div>
-                <div style="display: flex; gap: 5px; flex-wrap: wrap;">
-                  <button type="button" id="btn-remote-regenerate-pin" class="btn-output" title="Generar nuevo PIN y desconectar clientes actuales">
-                    <i data-lucide="refresh-cw"></i>
-                    <span>Regenerar PIN</span>
-                  </button>
-                  <button type="button" id="btn-remote-disconnect-all" class="btn-output btn-remote-danger" title="Desconectar todos los celulares conectados">
-                    <i data-lucide="x-circle"></i>
-                    <span>Desconectar todos</span>
-                  </button>
-                </div>
+                <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 2px;">MULTIMEDIOS • Tech for the Kingdom</div>
               </div>
-
-              <div style="display: flex; gap: 6px; align-items: center;">
-                <input type="text" id="input-remote-custom-pin" maxlength="4" inputmode="numeric" placeholder="PIN personalizado (4 dígitos)"
-                  style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: var(--text-main); padding: 5px 8px; border-radius: 6px;" />
-                <button type="button" id="btn-remote-save-pin" class="btn-output" style="white-space: nowrap;">
-                  <i data-lucide="check"></i>
-                  <span>Fijar PIN</span>
-                </button>
-              </div>
-
-              <div style="display: flex; gap: 6px; align-items: center;">
-                <input type="text" id="input-remote-url" readonly value="" placeholder="http://capyworship.local:3456/remote"
-                  style="flex: 1; font-family: monospace; font-size: 0.74rem; background: var(--bg-darkest); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 5px 8px; border-radius: 6px;" />
-                <button type="button" id="btn-copy-remote-url" class="btn-output" style="white-space: nowrap;">
-                  <i data-lucide="copy"></i>
-                  <span>Copiar</span>
-                </button>
-              </div>
-              <div id="remote-fallback-ip-hint" style="font-size: 0.68rem; color: var(--text-dim);"></div>
-            </div>
-          </div>
-        </div>
-
-        <div id="settings-lan-lite-note"
-          style="display: none; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px 12px; font-size: 0.74rem; color: #a7f3d0; line-height: 1.4;">
-          <i data-lucide="info" style="width: 14px; height: 14px; vertical-align: middle; margin-right: 4px;"></i>
-          El servidor HTTP/SSE local (puerto 3456) permanece apagado en <strong>Modo Lite</strong> para reducir consumo
-          de recursos y evitar avisos de firewall.
-        </div>
-
-        <!-- Respaldo y Migración en 1 Clic (.capybackup) + Actualizaciones -->
-        <div id="settings-backup-section" class="settings-backup-card">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-            <strong style="font-size: 0.8rem; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
-              <i data-lucide="hard-drive" class="icon-gold"></i>
-              <span>Respaldo y Migración en 1 Clic (.capybackup)</span>
-            </strong>
-            <button type="button" id="btn-settings-check-updates" class="btn-output" style="font-size: 0.7rem; padding: 4px 8px;" title="Comprobar si existe una nueva versión en GitHub Releases">
-              <i data-lucide="refresh-cw"></i>
-              <span>Buscar actualizaciones</span>
-            </button>
-          </div>
-          <p style="font-size: 0.72rem; color: var(--text-muted); margin: 0; line-height: 1.38;">
-            Exporta canciones, plantillas, sesiones, combinaciones guardadas y ajustes en un solo archivo para respaldar o migrar de PC. Antes de restaurar se crea automáticamente un respaldo preventivo.
-          </p>
-          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.73rem; color: var(--text-main); cursor: pointer;">
-            <input type="checkbox" id="chk-backup-include-bibles" checked />
-            <span>Incluir Biblias descargadas en el respaldo</span>
-          </label>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" id="btn-backup-export" class="btn-primary" style="flex: 1; min-width: 170px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.76rem; padding: 7px 12px;">
-              <i data-lucide="download"></i>
-              <span>Exportar respaldo</span>
-            </button>
-            <button type="button" id="btn-backup-restore" class="btn-output" style="flex: 1; min-width: 170px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.76rem; padding: 7px 12px;">
-              <i data-lucide="upload"></i>
-              <span>Restaurar respaldo...</span>
-            </button>
-          </div>
-          <div id="backup-restore-preview" class="backup-preview-box" style="display: none;">
-            <div id="backup-preview-details" style="font-size: 0.73rem; color: var(--text-main); line-height: 1.45;"></div>
-            <div style="display: flex; gap: 8px; margin-top: 8px;">
-              <button type="button" id="btn-backup-confirm-restore" class="btn-primary" style="flex: 1; font-size: 0.74rem; padding: 6px 10px;">
-                Confirmar y reiniciar CapyWorship
+              <button type="button" id="btn-settings-check-updates" class="btn-output" style="font-size: 0.72rem; padding: 5px 10px; white-space: nowrap;" title="Comprobar si existe una nueva versión en GitHub Releases">
+                <i data-lucide="refresh-cw"></i>
+                <span data-i18n="settings.checkUpdates">Buscar actualizaciones</span>
               </button>
-              <button type="button" id="btn-backup-cancel-restore" class="btn-output" style="font-size: 0.74rem; padding: 6px 10px;">
-                Cancelar
+            </div>
+            <p style="font-size: 0.73rem; color: var(--text-muted); margin: 0; line-height: 1.45;" data-i18n="settings.aboutDesc">
+              Estación de control multimedia multipantalla para iglesias, congresos y transmisiones en vivo (Audiencia, Videowall/Columnas, Control Remoto LAN, Biblia, Combinaciones y OBS/Resolume).
+            </p>
+          </div>
+
+          <!-- Selector de Perfil: Modo Lite vs Modo Pro -->
+          <div id="settings-app-mode-section" class="settings-mode-section">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+              <strong style="font-size: 0.82rem; color: #f8fafc;" data-i18n="settings.profileTitle">Perfil de Operación</strong>
+              <span id="badge-settings-current-mode" class="badge mode-badge-pill">Modo Pro</span>
+            </div>
+            <p style="font-size: 0.74rem; color: var(--text-muted); margin: 0 0 10px 0; line-height: 1.4;">
+              Tus canciones, biblias, medios y plantillas son 100% compatibles entre ambos modos. Cambiar de perfil
+              reinicia la aplicación para liberar o iniciar servicios del sistema limpiamente.
+            </p>
+            <div class="mode-selector-grid">
+              <button type="button" id="btn-select-mode-lite" class="mode-option-card" data-target-mode="lite">
+                <div class="mode-option-top">
+                  <span class="mode-option-title"><i data-lucide="monitor" style="width: 15px; height: 15px;"></i> Modo
+                    Lite</span>
+                  <span class="mode-option-tag mode-tag-lite">1 pantalla</span>
+                </div>
+                <p class="mode-option-desc">Letras, Biblias, Fondos y Plantillas. Interfaz simple y liviana sin servidor
+                  HTTP ni ventanas secundarias.</p>
+              </button>
+              <button type="button" id="btn-select-mode-pro" class="mode-option-card" data-target-mode="pro">
+                <div class="mode-option-top">
+                  <span class="mode-option-title"><i data-lucide="sparkles" style="width: 15px; height: 15px;"></i> Modo
+                    Pro</span>
+                  <span class="mode-option-tag mode-tag-pro">Avanzado</span>
+                </div>
+                <p class="mode-option-desc">Multipantalla, Videowall, Stage Display, Combinación Dual, Calendario,
+                  transiciones avanzadas y Red Local / OBS.</p>
               </button>
             </div>
           </div>
-          <div id="backup-status-msg" style="display: none; font-size: 0.72rem; color: #34d399;"></div>
+        </div>
+
+        <!-- PESTAÑA 2: Control Remoto y Visualización Remota (LAN + QR/PIN) -->
+        <div id="settings-tab-remote" class="settings-tab-panel" data-settings-panel="remote" style="display: none;">
+          <!-- Exposición en Red Local (Solo activo en Modo Pro) -->
+          <div id="settings-lan-section"
+            style="background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <strong style="font-size: 0.8rem; color: #f8fafc;">Pantalla de Audiencia Normal en Red Local (LAN)</strong>
+              <span id="badge-lan-audience-status" class="badge"
+                style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; font-size: 0.68rem;">Verificando...</span>
+            </div>
+
+            <!-- 1. URL Fija por DNS Local (mDNS) -->
+            <div id="lan-audience-mdns-row">
+              <label id="lbl-lan-mdns-hint"
+                style="font-size: 0.74rem; color: #34d399; font-weight: 600; display: block; margin-bottom: 4px;">
+                Enlace Fijo (DNS Local — no cambia aunque cambie la IP):
+              </label>
+              <div style="display: flex; gap: 6px;">
+                <input type="text" id="input-lan-mdns-url" readonly value=""
+                  placeholder="http://capyworship.local:3456/audience.html"
+                  style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid rgba(16, 185, 129, 0.45); color: #34d399; padding: 6px 8px; border-radius: 6px;" />
+                <button type="button" id="btn-copy-lan-mdns-url" class="btn-output" style="white-space: nowrap;"><i
+                    data-lucide="copy"></i> <span>Copiar</span></button>
+              </div>
+            </div>
+
+            <!-- 2. URL por IP Dinámica (respaldo) -->
+            <div>
+              <label id="lbl-lan-audience-hint"
+                style="font-size: 0.74rem; color: var(--text-muted); display: block; margin-bottom: 4px;">
+                Enlace por IP Dinámica actual (respaldo para Smart TVs o Android antiguos):
+              </label>
+              <div style="display: flex; gap: 6px;">
+                <input type="text" id="input-lan-audience-url" readonly value=""
+                  placeholder="Detectando dirección de red local..."
+                  style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: #93c5fd; padding: 6px 8px; border-radius: 6px;" />
+                <button type="button" id="btn-copy-lan-audience-url" class="btn-output" style="white-space: nowrap;"><i
+                    data-lucide="copy"></i> <span>Copiar IP</span></button>
+              </div>
+            </div>
+
+            <div id="lan-audience-extra-urls"
+              style="display: none; font-size: 0.72rem; color: var(--text-muted);"></div>
+          </div>
+
+          <!-- Control Remoto en Red Local (Celular / Tablet — QR + PIN) -->
+          <div id="settings-remote-section" class="settings-remote-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+              <strong style="font-size: 0.8rem; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
+                <i data-lucide="radio" class="icon-cyan"></i>
+                <span>Control Remoto en Red Local (Celular / Tablet)</span>
+              </strong>
+              <span id="badge-remote-clients" class="badge remote-clients-badge">0 conectados</span>
+            </div>
+
+            <div class="remote-settings-grid">
+              <div id="remote-qr-container" class="remote-qr-box" title="Escanea con tu celular en la misma red Wi-Fi">
+                <span style="font-size: 0.7rem; color: var(--text-dim);">Generando QR...</span>
+              </div>
+              <div class="remote-settings-details">
+                <div class="remote-pin-row">
+                  <div>
+                    <div style="font-size: 0.68rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700;">PIN de acceso (4 dígitos)</div>
+                    <div id="remote-pin-display" class="remote-pin-value">----</div>
+                  </div>
+                  <div style="display: flex; gap: 5px; flex-wrap: wrap;">
+                    <button type="button" id="btn-remote-regenerate-pin" class="btn-output" title="Generar nuevo PIN y desconectar clientes actuales">
+                      <i data-lucide="refresh-cw"></i>
+                      <span>Regenerar PIN</span>
+                    </button>
+                    <button type="button" id="btn-remote-disconnect-all" class="btn-output btn-remote-danger" title="Desconectar todos los celulares conectados">
+                      <i data-lucide="x-circle"></i>
+                      <span>Desconectar todos</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div style="display: flex; gap: 6px; align-items: center;">
+                  <input type="text" id="input-remote-custom-pin" maxlength="4" inputmode="numeric" placeholder="PIN personalizado (4 dígitos)"
+                    style="flex: 1; font-family: monospace; font-size: 0.76rem; background: var(--bg-darkest); border: 1px solid var(--border-color); color: var(--text-main); padding: 5px 8px; border-radius: 6px;" />
+                  <button type="button" id="btn-remote-save-pin" class="btn-output" style="white-space: nowrap;">
+                    <i data-lucide="check"></i>
+                    <span>Fijar PIN</span>
+                  </button>
+                </div>
+
+                <div style="display: flex; gap: 6px; align-items: center;">
+                  <input type="text" id="input-remote-url" readonly value="" placeholder="http://capyworship.local:3456/remote"
+                    style="flex: 1; font-family: monospace; font-size: 0.74rem; background: var(--bg-darkest); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 5px 8px; border-radius: 6px;" />
+                  <button type="button" id="btn-copy-remote-url" class="btn-output" style="white-space: nowrap;">
+                    <i data-lucide="copy"></i>
+                    <span>Copiar</span>
+                  </button>
+                </div>
+                <div id="remote-fallback-ip-hint" style="font-size: 0.68rem; color: var(--text-dim);"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="settings-lan-lite-note"
+            style="display: none; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px 12px; font-size: 0.74rem; color: #a7f3d0; line-height: 1.4;">
+            <i data-lucide="info" style="width: 14px; height: 14px; vertical-align: middle; margin-right: 4px;"></i>
+            El servidor HTTP/SSE local (puerto 3456) permanece apagado en <strong>Modo Lite</strong> para reducir consumo
+            de recursos y evitar avisos de firewall.
+          </div>
+        </div>
+
+        <!-- PESTAÑA 3: Idioma y Respaldo / Importación -->
+        <div id="settings-tab-data" class="settings-tab-panel" data-settings-panel="data" style="display: none;">
+          <!-- Selector de Idioma (i18n: ES / EN / PT) -->
+          <div id="settings-language-section"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px;">
+            <div>
+              <strong style="font-size: 0.82rem; color: #f8fafc; display: block;" data-i18n="settings.languageTitle">Idioma de la Interfaz</strong>
+              <span style="font-size: 0.72rem; color: var(--text-muted);" data-i18n="settings.languageDesc">Cambia el idioma de los controles principales de la cabina en tiempo real.</span>
+            </div>
+            <select id="select-app-locale"
+              style="background: var(--bg-darkest); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+              <option value="es">Español (ES)</option>
+              <option value="en">English (EN)</option>
+              <option value="pt">Português (PT)</option>
+            </select>
+          </div>
+
+          <!-- Respaldo y Migración en 1 Clic (.capybackup) -->
+          <div id="settings-backup-section" class="settings-backup-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+              <strong style="font-size: 0.82rem; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
+                <i data-lucide="hard-drive" class="icon-gold"></i>
+                <span data-i18n="settings.backupTitle">Respaldo y Migración en 1 Clic (.capybackup)</span>
+              </strong>
+            </div>
+            <p style="font-size: 0.72rem; color: var(--text-muted); margin: 0; line-height: 1.4;" data-i18n="settings.backupDesc">
+              Exporta canciones, plantillas, sesiones, combinaciones guardadas y ajustes en un solo archivo para respaldar o migrar de PC. Antes de restaurar se crea automáticamente un respaldo preventivo.
+            </p>
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.73rem; color: var(--text-main); cursor: pointer;">
+              <input type="checkbox" id="chk-backup-include-bibles" checked />
+              <span data-i18n="settings.backupIncludeBibles">Incluir Biblias descargadas en el respaldo</span>
+            </label>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-backup-export" class="btn-primary" style="flex: 1; min-width: 170px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.76rem; padding: 8px 12px;">
+                <i data-lucide="download"></i>
+                <span data-i18n="settings.backupExport">Exportar respaldo</span>
+              </button>
+              <button type="button" id="btn-backup-restore" class="btn-output" style="flex: 1; min-width: 170px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.76rem; padding: 8px 12px;">
+                <i data-lucide="upload"></i>
+                <span data-i18n="settings.backupRestore">Restaurar respaldo...</span>
+              </button>
+            </div>
+            <div id="backup-restore-preview" class="backup-preview-box" style="display: none;">
+              <div id="backup-preview-details" style="font-size: 0.73rem; color: var(--text-main); line-height: 1.45;"></div>
+              <div style="display: flex; gap: 8px; margin-top: 8px;">
+                <button type="button" id="btn-backup-confirm-restore" class="btn-primary" style="flex: 1; font-size: 0.74rem; padding: 6px 10px;" data-i18n="settings.backupConfirm">
+                  Confirmar y reiniciar CapyWorship
+                </button>
+                <button type="button" id="btn-backup-cancel-restore" class="btn-output" style="font-size: 0.74rem; padding: 6px 10px;" data-i18n="settings.cancel">
+                  Cancelar
+                </button>
+              </div>
+            </div>
+            <div id="backup-status-msg" style="display: none; font-size: 0.72rem; color: #34d399;"></div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" id="btn-cancel-obs-settings" class="btn-modal-cancel">Cerrar</button>
+        <button type="button" id="btn-cancel-obs-settings" class="btn-modal-cancel" data-i18n="settings.close">Cerrar</button>
       </div>
     </div>
   </div>

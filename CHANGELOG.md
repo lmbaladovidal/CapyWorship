@@ -4,6 +4,31 @@ Fuente oficial de historial de versiones, novedades, mejoras y correcciones de *
 
 ---
 
+## ✨ Versión 4.2.0 (Modularización UI, Zod Runtime, Playwright E2E, i18n ES/EN/PT, Capturas y Ajustes por Pestañas) — *31 de Diciembre, 2026*
+
+Esta actualización menor (**v4.2.0**) completa las **Fases 2 y 3 del Roadmap** junto con un rediseño de UX del modal de Ajustes en 3 pestañas limpias.
+
+### 🚀 Novedades Incluidas
+
+#### 🎛️ UX de Ajustes por Pestañas y Sección Acerca de (`index.html`, `src/css/style.css`, `src/js/ui/settings-tabs-ui.js`)
+- **General y Acerca de:** Tarjeta *About* con isotipo, versión dinámica, licencia MIT, botón **Buscar actualizaciones** y selector de **Perfil de Operación (Modo Lite / Modo Pro)**.
+- **Control Remoto y Red:** Agrupa **Audiencia Normal en Red Local (LAN)** y **Control Remoto (QR + PIN)**; al abrir desde *Menú → Control Remoto* navega directo a esta pestaña.
+- **Idioma y Respaldo:** Reúne el selector de idioma (**ES / EN / PT**) y **Respaldo y Migración en 1 Clic (`.capybackup`)**.
+
+#### 🌍 Internacionalización (`src/i18n/`) y Galería Visual en README (`docs/screenshots/`)
+- **Multi-idioma en tiempo real (`ES / EN / PT`):** Motor liviano `src/i18n/index.js` con diccionarios `es.json`, `en.json` y `pt.json`, persistencia local y fallback seguro a español.
+- **Capturas automatizadas (`scripts/capture-screenshots.mjs`):** Capturas reales de cabina principal, búsqueda global `Ctrl+K` y Control Remoto móvil integradas en `README.md`.
+
+#### 🏗️ Modularización UI, Code-Splitting, Zod en Tiempo Real y Playwright E2E
+- **Code-Splitting en Vite (`vite.config.js`) + Módulos UI (`src/js/ui/`):** Extracción de `update-checker-ui.js`, `backup-restore-ui.js` y `settings-tabs-ui.js` más `manualChunks`, reduciendo el bundle principal de `554 kB` a **`393 kB`** (sin warnings de >500 kB).
+- **Validación Zod en Tiempo de Ejecución (`electron/contracts/runtime-schemas.js`, `src/contracts/runtime-schemas.js`):** Validación `safeParse` en `RemoteControlManager`, `loadAppSettings` y `BroadcastSync` sin interrumpir jamás la proyección en vivo.
+- **Suite E2E Real con Playwright (`playwright.config.mjs`, `tests/e2e/projection.spec.mjs`, `.github/workflows/ci.yml`):** Pruebas reales en Chromium para arranque de cabina, `Ctrl+K`, sincronización multipantalla (`index.html` → `audience.html` + `videowall.html`), `F2` Clear Text, `Escape` Blackout y vista móvil `remote.html`.
+
+### 🧪 Verificación
+- Suite ampliada a **151 pruebas de humo** (**Grupos 44 y 45**: `ZOD-RT-01`, `MOD-01`, `I18N-01`, `DOCS-IMG-01`), **3/3 pruebas Playwright E2E** en Chromium, **ESLint** sin errores, `tsc --noEmit` limpio y compilación firmada de **Electron** (`CapyWorship Setup 4.2.0.exe` y ejecutable portable) verificada.
+
+---
+
 ## ✨ Versión 4.1.0 (Respaldo / Migración en 1 Clic `.capybackup` y Auto-Actualizador `electron-updater`) — *31 de Diciembre, 2026*
 
 Esta actualización menor (**v4.1.0**) completa la **Fase 1 del Roadmap**, incorporando respaldo y restauración integral de la biblioteca de la iglesia en un único archivo `.capybackup` y actualización automática en 1 clic desde GitHub Releases sin interrumpir la proyección en vivo.

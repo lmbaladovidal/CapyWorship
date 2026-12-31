@@ -16,7 +16,7 @@ export default [
     // Renderer (operador y salidas): ES modules en el navegador
     files: ['src/**/*.js'],
     languageOptions: {
-      ecmaVersion: 2022,
+      ecmaVersion: 'latest',
       sourceType: 'module',
       globals: { ...globals.browser }
     },
@@ -43,12 +43,12 @@ export default [
     rules: runtimeErrorRules
   },
   {
-    // Pruebas y configuración de build: ES modules en Node
-    files: ['tests/**/*.mjs', 'vite.config.js', 'eslint.config.mjs'],
+    // Pruebas y configuración de build: ES modules en Node (incluye browser globals para page.evaluate en E2E)
+    files: ['tests/**/*.mjs', 'vite.config.js', 'eslint.config.mjs', 'playwright.config.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
-      globals: { ...globals.node }
+      globals: { ...globals.node, ...globals.browser }
     },
     rules: runtimeErrorRules
   }

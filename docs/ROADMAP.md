@@ -22,7 +22,7 @@ Documento vivo con las próximas mejoras planificadas, su prioridad y las ideas 
 
 ---
 
-## 🏗️ Fase 2 — Arquitectura, Contratos y Testing E2E (`v4.2.0`)
+## ✅ Fase 2 — Arquitectura, Contratos y Testing E2E (`v4.2.0` — Completada)
 
 ### 2.1 Modularización de `src/js/app.js` y Code-Splitting en Vite
 - **Objetivo:** Reducir complejidad, acelerar el arranque y eliminar la advertencia de bundle >500 KB en Vite.
@@ -56,7 +56,7 @@ Documento vivo con las próximas mejoras planificadas, su prioridad y las ideas 
 
 ---
 
-## 🌍 Fase 3 — Adopción, Presentación y Comunidad (`v4.3.0`)
+## ✅ Fase 3 — Adopción, Presentación y Comunidad (`v4.3.0` — Completada)
 
 ### 3.1 Capturas de Pantalla y GIFs en `README.md`
 - Capturas limpias (incluso automatizables con Playwright) de:

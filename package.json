@@ -1,6 +1,6 @@
 {
   "name": "propresenter-ai-studio",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "CapyWorship (MULTIMEDIOS • Tech for the Kingdom) — Estación de control multimedia de escritorio para proyección multipantalla, salida nativa de Videowall, transmisión en vivo (OBS/Resolume), monitor de escenario, calendario de eventos y gestor de escrituras.",
   "main": "main.js",
   "author": "ProPresenter AI Studio Team",
@@ -20,6 +20,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "npm run lint && node tests/smoke-test.mjs",
+    "test:e2e": "playwright test",
     "preview": "vite preview",
     "electron:dev": "vite",
     "electron:start": "npm run build && electron .",
@@ -28,6 +29,7 @@
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "dist:linux": "npm run build && electron-builder --linux --publish never",
     "release:notes": "node scripts/generate-release-notes.mjs",
+    "docs:screenshots": "node scripts/capture-screenshots.mjs",
     "package:exe": "npm run build && electron-packager . \"CapyWorship\" --platform=win32 --arch=x64 --out=release-builds --overwrite"
   },
   "build": {
@@ -90,6 +92,7 @@
     }
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "electron": "^43.4.1",
     "electron-builder": "^26.0.12",
     "electron-packager": "^17.1.2",

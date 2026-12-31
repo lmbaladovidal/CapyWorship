@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { fileURLToPath } = require('url');
 const { LocalMdnsResponder, normalizeMdnsHostname, DEFAULT_MDNS_HOSTNAME } = require('./mdns-responder');
 const { RemoteControlManager } = require('./remote-control');
+const { validateAppSettings } = require('./contracts/runtime-schemas');
 
 const DEFAULT_APP_SETTINGS = {
   AudienceServer: {
@@ -170,7 +171,7 @@ function loadAppSettings(baseDir, extraPaths = []) {
     }
   }
 
-  return {
+  const merged = {
     ...parsed,
     AudienceServer: {
       ...DEFAULT_APP_SETTINGS.AudienceServer,
@@ -181,6 +182,17 @@ function loadAppSettings(baseDir, extraPaths = []) {
       ...(parsed.resolume || {})
     }
   };
+
+  const validated = validateAppSettings(merged);
+  if (!validated.success) {
+    console.warn('[AudienceServer] appsettings.json contiene valores fuera de contrato; aplicando valores seguros por defecto.');
+    return {
+      ...parsed,
+      AudienceServer: { ...DEFAULT_APP_SETTINGS.AudienceServer },
+      resolume: { ...DEFAULT_APP_SETTINGS.resolume }
+    };
+  }
+  return validated.data;
 }
 
 function getMimeType(filePath) {

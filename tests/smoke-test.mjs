@@ -5363,6 +5363,139 @@ test('PHASE1-IPC-01: Contratos IPC, UI de Respaldo/Auto-Updater y configuración
 });
 
 // ----------------------------------------------------
+// GRUPO 44: Fase 2 — Validación Zod en Tiempo Real, Modularización y E2E Playwright
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 44: Validación Zod en Tiempo Real, Modularización UI y Playwright E2E');
+
+test('ZOD-RT-01: Validación Zod runtime en RemoteControlManager, loadAppSettings y BroadcastSync (modo seguro en vivo)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { RemoteControlManager } = require('../electron/remote-control.js');
+  const { loadAppSettings } = require('../electron/local-audience-server.js');
+
+  // 1. RemoteControlManager descarta mensajes malformados sin ejecutar onCommand
+  const executed = [];
+  const rc = new RemoteControlManager({
+    initialPin: '1234',
+    onCommand: (cmd) => executed.push(cmd)
+  });
+  const fakeClient = { ip: '127.0.0.1', socket: { write: () => {} } };
+  rc._handleClientMessage(fakeClient, '{json roto');
+  rc._handleClientMessage(fakeClient, JSON.stringify({ type: 'command', action: 999 }));
+  rc._handleClientMessage(fakeClient, JSON.stringify({ type: 'desconocido' }));
+  if (executed.length !== 0 || rc.stats.invalidMessagesDropped !== 3) {
+    throw new Error(`RemoteControlManager debía descartar 3 mensajes inválidos, obtuvo executed=${executed.length}, dropped=${rc.stats.invalidMessagesDropped}`);
+  }
+  rc._handleClientMessage(fakeClient, JSON.stringify({ type: 'command', action: 'nextSlide' }));
+  if (executed.length !== 1 || executed[0].action !== 'nextSlide') {
+    throw new Error('RemoteControlManager debe aceptar comandos válidos tras validar con Zod');
+  }
+
+  // 2. loadAppSettings aplica fallback seguro si el puerto es inválido
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-zod-settings-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'appsettings.json'), JSON.stringify({ AudienceServer: { Port: 999999 } }), 'utf8');
+    const safe = loadAppSettings(tmpDir);
+    if (safe.AudienceServer.Port !== 3456) {
+      throw new Error(`loadAppSettings debía revertir puerto inválido a 3456, obtuvo ${safe.AudienceServer.Port}`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 3. BroadcastSync registra warning en payload fuera de contrato sin interrumpir entrega en vivo
+  const b = new BroadcastSync(false);
+  let delivered = 0;
+  b.onUpdate(() => { delivered += 1; });
+  b._dispatchState({ liveSlideIndex: 'no-es-numero', __sid: 's1', __seq: 1 });
+  if (delivered !== 1 || b.stats.validationWarnings < 1) {
+    throw new Error(`BroadcastSync debía entregar en modo seguro y registrar warning (delivered=${delivered}, warnings=${b.stats.validationWarnings})`);
+  }
+  b.close();
+});
+
+test('MOD-01: Módulos UI extraídos de app.js, manualChunks en vite.config.js y suite Playwright E2E', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rootDir = path.resolve(process.cwd());
+
+  const requiredFiles = [
+    'src/js/ui/update-checker-ui.js',
+    'src/js/ui/backup-restore-ui.js',
+    'electron/contracts/runtime-schemas.js',
+    'src/contracts/runtime-schemas.js',
+    'playwright.config.mjs',
+    'tests/e2e/projection.spec.mjs'
+  ];
+  for (const rel of requiredFiles) {
+    if (!fs.existsSync(path.join(rootDir, rel))) {
+      throw new Error(`Falta archivo esperado de Fase 2: ${rel}`);
+    }
+  }
+  const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.js'), 'utf8');
+  if (!viteCfg.includes('manualChunks')) {
+    throw new Error('vite.config.js debe configurar manualChunks para code-splitting');
+  }
+});
+
+// ----------------------------------------------------
+// GRUPO 45: Fase 3 — Internacionalización (i18n ES/EN/PT) y Capturas en README
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 45: Internacionalización (i18n ES/EN/PT) y Capturas en README');
+
+await asyncTest('I18N-01: Diccionarios ES/EN/PT completos, persistencia de idioma y fallback seguro', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rootDir = path.resolve(process.cwd());
+  const es = JSON.parse(fs.readFileSync(path.join(rootDir, 'src/i18n/es.json'), 'utf8'));
+  const en = JSON.parse(fs.readFileSync(path.join(rootDir, 'src/i18n/en.json'), 'utf8'));
+  const pt = JSON.parse(fs.readFileSync(path.join(rootDir, 'src/i18n/pt.json'), 'utf8'));
+
+  const esKeys = Object.keys(es);
+  for (const key of esKeys) {
+    if (!en[key]) throw new Error(`Falta clave "${key}" en src/i18n/en.json`);
+    if (!pt[key]) throw new Error(`Falta clave "${key}" en src/i18n/pt.json`);
+  }
+
+  const i18n = await import('../src/i18n/index.js');
+  i18n.setLocale('en');
+  if (i18n.getLocale() !== 'en' || i18n.t('settings.title') !== en['settings.title']) {
+    throw new Error('i18n no aplicó correctamente el idioma inglés (en)');
+  }
+  i18n.setLocale('pt');
+  if (i18n.t('settings.title') !== pt['settings.title']) {
+    throw new Error('i18n no aplicó correctamente el idioma portugués (pt)');
+  }
+  i18n.setLocale('xx-invalid');
+  if (i18n.getLocale() !== 'es') {
+    throw new Error('i18n debe hacer fallback a "es" ante idiomas no soportados');
+  }
+
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  if (!htmlSrc.includes('id="select-app-locale"')) {
+    throw new Error('Falta selector de idioma #select-app-locale en index.html');
+  }
+});
+
+test('DOCS-IMG-01: Capturas reales generadas en docs/screenshots/ y referenciadas en README.md', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rootDir = path.resolve(process.cwd());
+  const readme = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
+  const imgs = ['cabina-principal.png', 'busqueda-ctrl-k.png', 'control-remoto-movil.png'];
+  for (const img of imgs) {
+    const full = path.join(rootDir, 'docs', 'screenshots', img);
+    if (!fs.existsSync(full) || fs.statSync(full).size < 1000) {
+      throw new Error(`Falta captura válida docs/screenshots/${img}`);
+    }
+    if (!readme.includes(`docs/screenshots/${img}`)) {
+      throw new Error(`README.md debe enlazar docs/screenshots/${img}`);
+    }
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');

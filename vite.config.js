@@ -87,6 +87,16 @@ export default defineConfig({
         videowall: resolve(__dirname, 'videowall.html'),
         remote: resolve(__dirname, 'remote.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/pdfjs-dist')) return 'pdf-vendor';
+          if (id.includes('node_modules/lucide')) return 'icons-vendor';
+          if (id.includes('node_modules/zod')) return 'zod-vendor';
+          if (id.includes('/src/js/ui/') || id.includes('\\src\\js\\ui\\')) return 'ui-panels';
+          if (id.includes('bible-data.js') || id.includes('bible-store.js')) return 'bible-core';
+          if (id.includes('state.js') || id.includes('sessions-store.js') || id.includes('combinations-store.js')) return 'stores-core';
+        }
+      }
     },
   },
   server: {

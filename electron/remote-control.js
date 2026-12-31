@@ -8,6 +8,7 @@
  * - Servidor WebSocket RFC 6455 liviano con heartbeat ping/pong y desconexión inmediata desde cabina.
  */
 const crypto = require('crypto');
+const { validateRemoteIncomingMessage } = require('./contracts/runtime-schemas');
 
 const WS_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const DEFAULT_MAX_AUTH_ATTEMPTS = 5;
@@ -82,6 +83,7 @@ class RemoteControlManager {
     this.rateWindowMs = rateWindowMs;
     this.onCommand = onCommand;
     this.onClientsChanged = onClientsChanged;
+    this.stats = { invalidMessagesDropped: 0 };
 
     // Tokens efímeros en memoria (Map<token, { ip, createdAt }>)
     this.tokens = new Map();
@@ -444,13 +446,19 @@ class RemoteControlManager {
   }
 
   _handleClientMessage(client, rawText) {
-    let msg;
+    let rawMsg;
     try {
-      msg = JSON.parse(rawText);
+      rawMsg = JSON.parse(rawText);
     } catch (_) {
+      this.stats.invalidMessagesDropped += 1;
       return;
     }
-    if (!msg || typeof msg !== 'object') return;
+    const parsed = validateRemoteIncomingMessage(rawMsg);
+    if (!parsed.success) {
+      this.stats.invalidMessagesDropped += 1;
+      return;
+    }
+    const msg = parsed.data;
     if (msg.type === 'ping') {
       try {
         client.socket.write(encodeWsFrame(JSON.stringify({ type: 'pong', serverTime: Date.now() }), 0x1));

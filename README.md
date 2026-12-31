@@ -1,8 +1,8 @@
 # 🦫 CapyWorship — MULTIMEDIOS • Tech for the Kingdom
 
-> **Aplicación de escritorio nativa (`v4.1.0`) para transmisión en vivo, proyección multipantalla (Audiencia + Videowall/Columnas + Monitor de Escenario), Control Remoto en Red Local con PIN/QR, Sesiones por Operador, Combinaciones de Video Guardables, Respaldo en 1 Clic (`.capybackup`), Actualización Automática (`electron-updater`), Avisos Rápidos, Búsqueda Global `Ctrl+K` e integración OBS / Resolume Arena.**
+> **Aplicación de escritorio nativa (`v4.2.0`) para transmisión en vivo, proyección multipantalla (Audiencia + Videowall/Columnas + Monitor de Escenario), Control Remoto en Red Local con PIN/QR, Sesiones por Operador, Combinaciones de Video Guardables, Respaldo en 1 Clic (`.capybackup`), Actualización Automática (`electron-updater`), Multi-idioma (`ES/EN/PT`), Avisos Rápidos, Búsqueda Global `Ctrl+K` e integración OBS / Resolume Arena.**
 
-![Version 4.1.0](https://img.shields.io/badge/Version-4.1.0-FF7A00.svg)
+![Version 4.2.0](https://img.shields.io/badge/Version-4.2.0-FF7A00.svg)
 ![License MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Electron](https://img.shields.io/badge/Electron-43.4.1-47848F?logo=electron&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-5.x-646CFF?logo=vite&logoColor=white)
@@ -12,7 +12,20 @@
 
 ## 🌟 Descripción General
 
-**CapyWorship** es una estación de control multimedia de código abierto pensada para iglesias, congresos, transmisiones en vivo y eventos escénicos. Construida con **Electron y Vite**, ofrece operación fluida en cabina con múltiples salidas sincronizadas en tiempo real, control remoto desde celulares en red local, gestión bíblica inteligente y soporte nativo para **OBS / Spout / Resolume Arena**.
+**CapyWorship** es una estación de control multimedia de código abierto pensada para iglesias, congresos, transmisiones en vivo y eventos escénicos. Construida con **Electron y Vite**, ofrece operación fluida en cabina con múltiples salidas sincronizadas en tiempo real, control remoto desde celulares en red local, gestión bíblica inteligente, interfaz multi-idioma (**ES / EN / PT**) y soporte nativo para **OBS / Spout / Resolume Arena**.
+
+---
+
+## 📸 Capturas de Pantalla
+
+| Cabina Principal (Proyección en Vivo) | Búsqueda Rápida Global (`Ctrl + K`) |
+| :---: | :---: |
+| ![Cabina Principal](./docs/screenshots/cabina-principal.png) | ![Búsqueda Rápida Global](./docs/screenshots/busqueda-ctrl-k.png) |
+
+<p align="center">
+  <strong>Control Remoto en Red Local (Vista Móvil <code>/remote</code>)</strong><br/>
+  <img src="./docs/screenshots/control-remoto-movil.png" alt="Control Remoto Móvil" width="240" />
+</p>
 
 ---
 
@@ -66,7 +79,7 @@ No necesitas conocimientos de programación ni instalar Node.js:
 | Documento | Descripción |
 | :--- | :--- |
 | 📖 **[Manual de Usuario](./docs/MANUAL_DE_USUARIO.md)** | Guía práctica paso a paso para operadores de cabina, sesiones, control remoto y atajos. |
-| 📝 **[Changelog Oficial](./CHANGELOG.md)** | Historial completo y actualizado de versiones y novedades (`v4.1.0`). |
+| 📝 **[Changelog Oficial](./CHANGELOG.md)** | Historial completo y actualizado de versiones y novedades (`v4.2.0`). |
 | 📋 **[Requerimientos Funcionales](./docs/REQUERIMIENTOS_FUNCIONALES.md)** | Especificación funcional del sistema. |
 | 🧪 **[Guía de Pruebas de Humo](./docs/SMOKE_TEST.md)** | Cobertura de la suite automatizada (144+ pruebas). |
 | ⚙️ **[Configuración de Ejemplo](./appsettings.example.json)** | Plantilla documentada de puertos, red local y Resolume. |

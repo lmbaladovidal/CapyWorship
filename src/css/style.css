@@ -9206,6 +9206,72 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
   padding: 9px 10px;
 }
 
+.settings-tabs-bar {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--border-color);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.settings-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  border-radius: 6px 6px 0 0;
+}
+
+.settings-tab-btn:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.settings-tab-btn.active {
+  color: #38bdf8;
+  border-bottom-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.settings-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-about-card {
+  background: linear-gradient(135deg, rgba(26, 43, 76, 0.65), rgba(18, 30, 54, 0.85));
+  border: 1px solid rgba(255, 122, 0, 0.28);
+  border-radius: 10px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-about-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-about-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(255, 174, 66, 0.5);
+  flex-shrink: 0;
+}
+
 /* Botones de envío individual por pantalla en Combinación (Salida 1 / Salida 2) */
 .btn-stage-send-single {
   display: inline-flex;
