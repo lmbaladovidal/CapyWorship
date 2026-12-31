@@ -1,6 +1,6 @@
 # 📖 Manual de Usuario — CapyWorship
 
-> **Versión del Software:** `v4.0.0`  
+> **Versión del Software:** `v4.1.0`  
 > **Propósito:** Guía integral de operación para operadores de medios, técnicos de sonido/video, pastores y líderes de alabanza en cultos, congresos y transmisiones en vivo.
 
 ---
@@ -42,7 +42,8 @@
 - **Dropdown de Monitores:** Permite asignar qué monitor físico corresponde a **Audiencia** y cuál a **Columnas (Videowall)**, elegir el modo de imagen de Columnas y abrir **Stage Display**.
 - **Botones directos:** **Audiencia** y **Encender Columnas** encienden o apagan las salidas en 1 clic.
 - **Menú de Herramientas:** Agrupa **Avisos / Alertas**, **Control Remoto (QR / PIN)**, **Fondo Alpha** y **Ajustes de CapyWorship** (incluyendo Modo Lite/Pro y configuración de OBS/Resolume).
-- **Aviso de Nueva Versión:** Si existe una versión más reciente en GitHub Releases, aparece un indicador discreto en la barra superior que permite ver las novedades u omitir esa versión sin interrumpir la proyección.
+- **Actualización Automática en 1 Clic:** Si existe una versión más reciente en GitHub Releases, aparece un indicador discreto en la barra superior que permite **descargar e instalar en 1 clic** (con barra de progreso en segundo plano y reinicio solo cuando vos confirmes) u omitir esa versión sin interrumpir la proyección. También podés buscar actualizaciones manualmente desde **Ajustes**.
+- **Respaldo y Migración (`.capybackup`):** Desde **Ajustes → Respaldo y Migración en 1 Clic** podés exportar canciones, plantillas, sesiones, combinaciones guardadas y Biblias en un solo archivo `.capybackup` y restaurarlo en otra PC con vista previa y respaldo preventivo automático.
 
 ---
 

@@ -1,8 +1,8 @@
 # 🦫 CapyWorship — MULTIMEDIOS • Tech for the Kingdom
 
-> **Aplicación de escritorio nativa (`v4.0.0`) para transmisión en vivo, proyección multipantalla (Audiencia + Videowall/Columnas + Monitor de Escenario), Control Remoto en Red Local con PIN/QR, Sesiones por Operador, Combinaciones de Video Guardables, Avisos Rápidos, Búsqueda Global `Ctrl+K` e integración OBS / Resolume Arena.**
+> **Aplicación de escritorio nativa (`v4.1.0`) para transmisión en vivo, proyección multipantalla (Audiencia + Videowall/Columnas + Monitor de Escenario), Control Remoto en Red Local con PIN/QR, Sesiones por Operador, Combinaciones de Video Guardables, Respaldo en 1 Clic (`.capybackup`), Actualización Automática (`electron-updater`), Avisos Rápidos, Búsqueda Global `Ctrl+K` e integración OBS / Resolume Arena.**
 
-![Version 4.0.0](https://img.shields.io/badge/Version-4.0.0-FF7A00.svg)
+![Version 4.1.0](https://img.shields.io/badge/Version-4.1.0-FF7A00.svg)
 ![License MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Electron](https://img.shields.io/badge/Electron-43.4.1-47848F?logo=electron&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-5.x-646CFF?logo=vite&logoColor=white)
@@ -38,7 +38,7 @@
 - **12 Temas Visuales ("Las 12 Tribus"):** Personalización visual independiente por sesión y conmutador de **Modo Lite / Pro**.
 - **Búsqueda Rápida Global (`Ctrl + K` / `Cmd + K`):** Busca en milisegundos citas bíblicas (`jn 3 16`, `1 cor 13:4-7`), títulos o frases internas de letras, medios de sesión y plantillas.
 - **Avisos / Alertas Rápidas sobre la Proyección:** Capa independiente (`z-index: 90`) para mensajes urgentes (Kids, estacionamiento, avisos) sin interrumpir el video ni las letras.
-- **Reordenamiento Drag & Drop en Projects** y **Aviso Discreto de Nueva Versión** conectado a GitHub Releases.
+- **Reordenamiento Drag & Drop en Projects**, **Respaldo / Migración en 1 Clic (`.capybackup`)** y **Actualización Automática en 1 Clic (`electron-updater`)** conectada a GitHub Releases.
 
 ### 📖 Biblia, Canciones, Plantillas y Presentaciones
 - **Navegador Bíblico Avanzado:** Autocompletado con `Tab`, catálogo online e importación de archivos `.json`, división automática de versículos largos y plantillas independientes para Escrituras.
@@ -66,7 +66,7 @@ No necesitas conocimientos de programación ni instalar Node.js:
 | Documento | Descripción |
 | :--- | :--- |
 | 📖 **[Manual de Usuario](./docs/MANUAL_DE_USUARIO.md)** | Guía práctica paso a paso para operadores de cabina, sesiones, control remoto y atajos. |
-| 📝 **[Changelog Oficial](./CHANGELOG.md)** | Historial completo y actualizado de versiones y novedades (`v4.0.0`). |
+| 📝 **[Changelog Oficial](./CHANGELOG.md)** | Historial completo y actualizado de versiones y novedades (`v4.1.0`). |
 | 📋 **[Requerimientos Funcionales](./docs/REQUERIMIENTOS_FUNCIONALES.md)** | Especificación funcional del sistema. |
 | 🧪 **[Guía de Pruebas de Humo](./docs/SMOKE_TEST.md)** | Cobertura de la suite automatizada (144+ pruebas). |
 | ⚙️ **[Configuración de Ejemplo](./appsettings.example.json)** | Plantilla documentada de puertos, red local y Resolume. |

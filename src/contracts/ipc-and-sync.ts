@@ -117,11 +117,49 @@ export const AppSettingsSchema = z
   })
   .passthrough();
 
+export const BackupSummarySchema = z.object({
+  decksCount: z.number().int().nonnegative(),
+  templatesCount: z.number().int().nonnegative(),
+  biblesCount: z.number().int().nonnegative(),
+  sessionsCount: z.number().int().nonnegative(),
+  combinationsCount: z.number().int().nonnegative(),
+  hasAppSettings: z.boolean()
+});
+
+export const BackupEnvelopeSchema = z.object({
+  format: z.literal('capyworship-backup'),
+  schemaVersion: z.literal(1),
+  appVersion: z.string(),
+  createdAt: z.string(),
+  summary: BackupSummarySchema,
+  data: z
+    .object({
+      storage: z.record(z.string(), z.unknown()).optional(),
+      bibles: z.string().nullable().optional(),
+      sessions: z.record(z.string(), z.unknown()).optional(),
+      combinations: z.record(z.string(), z.unknown()).optional(),
+      appSettings: z.record(z.string(), z.unknown()).nullable().optional()
+    })
+    .passthrough()
+});
+
+export const AutoUpdateStateSchema = z.object({
+  supported: z.boolean(),
+  status: z.enum(['idle', 'checking', 'downloading', 'downloaded', 'error', 'unsupported']),
+  version: z.string().nullable().optional(),
+  percent: z.number().min(0).max(100).optional(),
+  transferredBytes: z.number().nonnegative().optional(),
+  totalBytes: z.number().nonnegative().optional(),
+  error: z.string().nullable().optional()
+});
+
 export type ProjectionPayload = z.infer<typeof ProjectionPayloadSchema>;
 export type BroadcastMessage = z.infer<typeof BroadcastMessageSchema>;
 export type RemoteCommand = z.infer<typeof RemoteCommandSchema>;
 export type RemoteSnapshot = z.infer<typeof RemoteSnapshotSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
+export type BackupEnvelope = z.infer<typeof BackupEnvelopeSchema>;
+export type AutoUpdateState = z.infer<typeof AutoUpdateStateSchema>;
 
 export function validateProjectionPayload(input: unknown) {
   return ProjectionPayloadSchema.safeParse(input);
@@ -137,4 +175,12 @@ export function validateRemoteCommand(input: unknown) {
 
 export function validateAppSettings(input: unknown) {
   return AppSettingsSchema.safeParse(input);
+}
+
+export function validateBackupEnvelope(input: unknown) {
+  return BackupEnvelopeSchema.safeParse(input);
+}
+
+export function validateAutoUpdateState(input: unknown) {
+  return AutoUpdateStateSchema.safeParse(input);
 }

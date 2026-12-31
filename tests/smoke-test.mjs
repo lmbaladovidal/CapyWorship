@@ -5177,6 +5177,192 @@ await asyncTest('COMB-INTEG-05: Integridad de referencias ante eliminación en l
 });
 
 // ----------------------------------------------------
+// GRUPO 43: Respaldo / Restauración (.capybackup) y Auto-Actualizador (Fase 1 v4.1.0)
+// ----------------------------------------------------
+console.log('\n▶️ Grupo 43: Respaldo en 1 Clic (.capybackup) y Auto-Actualizador (electron-updater)');
+
+await asyncTest('BACKUP-01: Exportación gzip .capybackup, inspección, rechazo de archivos inválidos y restauración con respaldo preventivo', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { createBackupService } = require('../electron/backup-service.js');
+
+  const srcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-backup-src-'));
+  const dstDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-backup-dst-'));
+  try {
+    // Sembrar datos completos en srcDir
+    fs.writeFileSync(
+      path.join(srcDir, 'capyworship-database.json'),
+      JSON.stringify({
+        updatedAt: new Date().toISOString(),
+        version: '4.1.0',
+        storage: {
+          propresenter_decks: JSON.stringify([{ id: 'd1', title: 'Sublime Gracia' }, { id: 'd2', title: 'Cuan Grande Es Él' }]),
+          propresenter_templates: JSON.stringify([{ id: 't1', name: 'Principal' }]),
+          propresenter_scripture_templates: JSON.stringify([{ id: 'st1', name: 'Biblia' }])
+        }
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(srcDir, 'capyworship-bibles.json'),
+      JSON.stringify({ updatedAt: new Date().toISOString(), version: '4.1.0', bibles: JSON.stringify({ RVR60: { books: [] } }) }),
+      'utf8'
+    );
+    fs.mkdirSync(path.join(srcDir, 'sessions', 'sess-1'), { recursive: true });
+    fs.writeFileSync(path.join(srcDir, 'sessions', 'index.json'), JSON.stringify({ activeSessionId: 'sess-1', sessions: [{ id: 'sess-1', name: 'Domingo' }] }));
+    fs.writeFileSync(path.join(srcDir, 'sessions', 'sess-1', 'session.json'), JSON.stringify({ id: 'sess-1', name: 'Domingo', colorPalette: 'juda' }));
+    fs.mkdirSync(path.join(srcDir, 'library', 'combinations'), { recursive: true });
+    fs.writeFileSync(path.join(srcDir, 'library', 'combinations', 'index.json'), JSON.stringify({ combinations: [{ id: 'c1', name: 'Fondo Adoración' }] }));
+    fs.writeFileSync(path.join(srcDir, 'library', 'combinations', 'c1.json'), JSON.stringify({ id: 'c1', name: 'Fondo Adoración', loop: true }));
+    fs.writeFileSync(path.join(srcDir, 'appsettings.json'), JSON.stringify({ AudienceServer: { Port: 3456 } }));
+
+    const srcSvc = createBackupService({ userDataDir: srcDir, getAppVersion: () => '4.1.0' });
+    const backupFile = path.join(srcDir, 'iglesia-test.capybackup');
+    const exp = srcSvc.exportBackupToFile(backupFile, { includeBibles: true });
+    if (!exp.ok || exp.sizeBytes <= 0) throw new Error('exportBackupToFile debe generar un archivo gzip válido');
+    if (exp.summary.decksCount !== 2 || exp.summary.templatesCount !== 2 || exp.summary.sessionsCount !== 1 || exp.summary.combinationsCount !== 1) {
+      throw new Error(`Resumen de exportación incorrecto: ${JSON.stringify(exp.summary)}`);
+    }
+
+    const inspected = srcSvc.inspectBackupFile(backupFile);
+    if (!inspected.ok || inspected.appVersion !== '4.1.0' || inspected.summary.decksCount !== 2) {
+      throw new Error(`inspectBackupFile devolvió datos inválidos: ${JSON.stringify(inspected)}`);
+    }
+
+    // Archivo corrupto/inválido debe rechazarse controladamente
+    const badFile = path.join(srcDir, 'corrupto.capybackup');
+    fs.writeFileSync(badFile, '{"format":"otro"}', 'utf8');
+    const badInspect = srcSvc.inspectBackupFile(badFile);
+    if (badInspect.ok) throw new Error('inspectBackupFile debe rechazar archivos que no sean capyworship-backup');
+
+    // Restaurar sobre dstDir (con estado previo para verificar respaldo preventivo)
+    fs.writeFileSync(path.join(dstDir, 'capyworship-database.json'), JSON.stringify({ storage: { propresenter_decks: '[]' } }));
+    const dstSvc = createBackupService({ userDataDir: dstDir, getAppVersion: () => '4.1.0' });
+    const restored = dstSvc.restoreBackupFromFile(backupFile, { createSafetyBackup: true });
+    if (!restored.ok) throw new Error('restoreBackupFromFile falló');
+    if (!restored.safetyBackupPath || !fs.existsSync(restored.safetyBackupPath)) {
+      throw new Error('restoreBackupFromFile debe crear un respaldo preventivo en <userData>/backups/');
+    }
+
+    const restoredDb = JSON.parse(fs.readFileSync(path.join(dstDir, 'capyworship-database.json'), 'utf8'));
+    if (JSON.parse(restoredDb.storage.propresenter_decks).length !== 2) {
+      throw new Error('Las canciones/shows no se restauraron correctamente en capyworship-database.json');
+    }
+    if (!fs.existsSync(path.join(dstDir, 'sessions', 'sess-1', 'session.json'))) {
+      throw new Error('Las sesiones no se restauraron correctamente');
+    }
+    if (!fs.existsSync(path.join(dstDir, 'library', 'combinations', 'c1.json'))) {
+      throw new Error('Las combinaciones globales no se restauraron correctamente');
+    }
+  } finally {
+    fs.rmSync(srcDir, { recursive: true, force: true });
+    fs.rmSync(dstDir, { recursive: true, force: true });
+  }
+});
+
+await asyncTest('AUTOUPD-01: Controlador electron-updater con política segura en vivo (sin auto-descarga/reinicio) y fallback portable/dev', async () => {
+  const { EventEmitter } = require('node:events');
+  const { createAutoUpdaterController } = require('../electron/auto-updater.js');
+
+  // 1. En modo dev o portable -> fallback al navegador
+  const devCtrl = createAutoUpdaterController({ isPackaged: false, isPortable: false });
+  const devRes = await devCtrl.downloadUpdate();
+  if (devRes.ok || !devRes.fallbackToBrowser) {
+    throw new Error('En modo no empaquetado debe devolver fallbackToBrowser: true');
+  }
+
+  // 2. En app instalada -> máquina de estados completa con mock de electron-updater
+  const mockUpdater = new EventEmitter();
+  mockUpdater.autoDownload = true;
+  mockUpdater.autoInstallOnAppQuit = true;
+  mockUpdater.quitCalled = false;
+  mockUpdater.checkForUpdates = async () => {
+    mockUpdater.emit('checking-for-update');
+    mockUpdater.emit('update-available', { version: '4.1.0' });
+    return { updateInfo: { version: '4.1.0' } };
+  };
+  mockUpdater.downloadUpdate = async () => {
+    mockUpdater.emit('download-progress', { percent: 55.4, transferred: 5500, total: 10000 });
+    mockUpdater.emit('update-downloaded', { version: '4.1.0' });
+  };
+  mockUpdater.quitAndInstall = () => {
+    mockUpdater.quitCalled = true;
+  };
+
+  const emittedStates = [];
+  const prodCtrl = createAutoUpdaterController({
+    isPackaged: true,
+    isPortable: false,
+    updater: mockUpdater,
+    onStateChanged: (st) => emittedStates.push(st)
+  });
+
+  if (mockUpdater.autoDownload !== false || mockUpdater.autoInstallOnAppQuit !== false) {
+    throw new Error('AutoUpdater debe forzar autoDownload=false y autoInstallOnAppQuit=false para proteger la proyección en vivo');
+  }
+
+  const dlRes = await prodCtrl.downloadUpdate();
+  if (!dlRes.ok || prodCtrl.getState().status !== 'downloaded' || prodCtrl.getState().percent !== 100) {
+    throw new Error(`Estado inesperado tras descarga: ${JSON.stringify(prodCtrl.getState())}`);
+  }
+  if (!emittedStates.some((s) => s.status === 'downloading' && s.percent === 55)) {
+    throw new Error('No se emitió progreso intermedio de descarga');
+  }
+  if (mockUpdater.quitCalled) {
+    throw new Error('No debe reiniciar automáticamente antes de que el operador confirme');
+  }
+
+  const installRes = prodCtrl.quitAndInstall();
+  if (!installRes.ok || !mockUpdater.quitCalled) {
+    throw new Error('quitAndInstall debe invocar autoUpdater.quitAndInstall al confirmar el operador');
+  }
+});
+
+test('PHASE1-IPC-01: Contratos IPC, UI de Respaldo/Auto-Updater y configuración publish de electron-builder', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rootDir = path.resolve(process.cwd());
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'main.js'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'preload.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+
+  const channels = [
+    'backup:export',
+    'backup:selectAndInspect',
+    'backup:restore',
+    'backup:relaunchApp',
+    'updates:getAutoState',
+    'updates:downloadNow',
+    'updates:quitAndInstall'
+  ];
+  for (const ch of channels) {
+    if (!mainSrc.includes(`'${ch}'`)) throw new Error(`Falta handler IPC "${ch}" en main.js`);
+    if (!preloadSrc.includes(`'${ch}'`)) throw new Error(`Falta puente IPC "${ch}" en preload.js`);
+  }
+
+  const domIds = [
+    'settings-backup-section',
+    'btn-backup-export',
+    'btn-backup-restore',
+    'backup-restore-preview',
+    'btn-backup-confirm-restore',
+    'btn-settings-check-updates',
+    'btn-update-install-now',
+    'update-banner-progress-wrap'
+  ];
+  for (const id of domIds) {
+    if (!htmlSrc.includes(`id="${id}"`)) throw new Error(`Falta elemento #${id} en index.html`);
+  }
+
+  const publishList = Array.isArray(pkg?.build?.publish) ? pkg.build.publish : [];
+  if (!publishList.some((p) => p && p.provider === 'github' && p.repo === 'CapyWorship')) {
+    throw new Error('package.json debe declarar build.publish con provider github para electron-updater');
+  }
+});
+
+// ----------------------------------------------------
 // RESUMEN FINAL
 // ----------------------------------------------------
 console.log('\n====================================================');

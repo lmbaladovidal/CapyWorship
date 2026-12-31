@@ -2838,6 +2838,49 @@
           El servidor HTTP/SSE local (puerto 3456) permanece apagado en <strong>Modo Lite</strong> para reducir consumo
           de recursos y evitar avisos de firewall.
         </div>
+
+        <!-- Respaldo y Migración en 1 Clic (.capybackup) + Actualizaciones -->
+        <div id="settings-backup-section" class="settings-backup-card">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <strong style="font-size: 0.8rem; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
+              <i data-lucide="hard-drive" class="icon-gold"></i>
+              <span>Respaldo y Migración en 1 Clic (.capybackup)</span>
+            </strong>
+            <button type="button" id="btn-settings-check-updates" class="btn-output" style="font-size: 0.7rem; padding: 4px 8px;" title="Comprobar si existe una nueva versión en GitHub Releases">
+              <i data-lucide="refresh-cw"></i>
+              <span>Buscar actualizaciones</span>
+            </button>
+          </div>
+          <p style="font-size: 0.72rem; color: var(--text-muted); margin: 0; line-height: 1.38;">
+            Exporta canciones, plantillas, sesiones, combinaciones guardadas y ajustes en un solo archivo para respaldar o migrar de PC. Antes de restaurar se crea automáticamente un respaldo preventivo.
+          </p>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.73rem; color: var(--text-main); cursor: pointer;">
+            <input type="checkbox" id="chk-backup-include-bibles" checked />
+            <span>Incluir Biblias descargadas en el respaldo</span>
+          </label>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-backup-export" class="btn-primary" style="flex: 1; min-width: 170px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.76rem; padding: 7px 12px;">
+              <i data-lucide="download"></i>
+              <span>Exportar respaldo</span>
+            </button>
+            <button type="button" id="btn-backup-restore" class="btn-output" style="flex: 1; min-width: 170px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.76rem; padding: 7px 12px;">
+              <i data-lucide="upload"></i>
+              <span>Restaurar respaldo...</span>
+            </button>
+          </div>
+          <div id="backup-restore-preview" class="backup-preview-box" style="display: none;">
+            <div id="backup-preview-details" style="font-size: 0.73rem; color: var(--text-main); line-height: 1.45;"></div>
+            <div style="display: flex; gap: 8px; margin-top: 8px;">
+              <button type="button" id="btn-backup-confirm-restore" class="btn-primary" style="flex: 1; font-size: 0.74rem; padding: 6px 10px;">
+                Confirmar y reiniciar CapyWorship
+              </button>
+              <button type="button" id="btn-backup-cancel-restore" class="btn-output" style="font-size: 0.74rem; padding: 6px 10px;">
+                Cancelar
+              </button>
+            </div>
+          </div>
+          <div id="backup-status-msg" style="display: none; font-size: 0.72rem; color: #34d399;"></div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-cancel-obs-settings" class="btn-modal-cancel">Cerrar</button>
@@ -3221,7 +3264,17 @@
       </button>
     </div>
     <div id="update-banner-sub" class="update-banner-sub">Hay una actualización lista en GitHub Releases.</div>
+    <div id="update-banner-progress-wrap" class="update-banner-progress-wrap" style="display: none;">
+      <div class="update-banner-progress-track">
+        <div id="update-banner-progress-bar" class="update-banner-progress-fill" style="width: 0%;"></div>
+      </div>
+      <span id="update-banner-progress-label" class="update-banner-progress-label">0%</span>
+    </div>
     <div class="update-banner-actions">
+      <button type="button" id="btn-update-install-now" class="btn-primary update-banner-btn-primary" style="display: none;">
+        <i data-lucide="download"></i>
+        <span id="lbl-update-install-now">Descargar e instalar</span>
+      </button>
       <button type="button" id="btn-update-download" class="btn-primary update-banner-btn-primary">
         <i data-lucide="external-link"></i>
         <span>Ver novedades / Descargar</span>

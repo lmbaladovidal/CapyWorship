@@ -248,16 +248,31 @@ contextBridge.exposeInMainWorld('electronAPI', {
     renameFolder: (folderId, newName) => ipcRenderer.invoke('combinations:renameFolder', folderId, newName),
     moveFolder: (folderId, newParentId) => ipcRenderer.invoke('combinations:moveFolder', folderId, newParentId)
   },
-  // Aviso de nueva versión (GitHub Releases)
+  // Respaldo y Restauración en 1 Clic (.capybackup)
+  backup: {
+    exportBackup: (options) => ipcRenderer.invoke('backup:export', options),
+    selectAndInspect: () => ipcRenderer.invoke('backup:selectAndInspect'),
+    restoreBackup: (filePath) => ipcRenderer.invoke('backup:restore', filePath),
+    relaunchApp: () => ipcRenderer.invoke('backup:relaunchApp')
+  },
+  // Aviso de nueva versión y Auto-Actualizador (GitHub Releases)
   updates: {
     getAvailable: () => ipcRenderer.invoke('updates:getAvailable'),
     skipVersion: (version) => ipcRenderer.invoke('updates:skipVersion', version),
     openUrl: (url) => ipcRenderer.invoke('updates:openUrl', url),
     checkNow: () => ipcRenderer.invoke('updates:checkNow'),
+    getAutoState: () => ipcRenderer.invoke('updates:getAutoState'),
+    downloadNow: () => ipcRenderer.invoke('updates:downloadNow'),
+    quitAndInstall: () => ipcRenderer.invoke('updates:quitAndInstall'),
     onAvailable: (callback) => {
       const handler = (_event, payload) => callback(payload);
       ipcRenderer.on('updates:available', handler);
       return () => ipcRenderer.removeListener('updates:available', handler);
+    },
+    onAutoState: (callback) => {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('updates:autoState', handler);
+      return () => ipcRenderer.removeListener('updates:autoState', handler);
     }
   }
 });

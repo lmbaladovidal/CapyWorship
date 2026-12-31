@@ -15,6 +15,8 @@ const { normalizeAppMode, loadAppMode, saveAppMode, isProMode, sanitizeBroadcast
 const { createSessionsService } = require('./electron/sessions-service');
 const { createCombinationsService } = require('./electron/combinations-service');
 const { UpdateChecker } = require('./electron/update-checker');
+const { createBackupService } = require('./electron/backup-service');
+const { createAutoUpdaterController } = require('./electron/auto-updater');
 
 // Unificar siempre la carpeta userData en "%APPDATA%/propresenter-ai-studio" para que actualizaciones,
 // ejecutables portables y versiones instaladas compartan y conserven el 100% de canciones, biblias y medios.
@@ -1253,6 +1255,102 @@ ipcMain.on('save-persistent-storage', (_event, storageSnapshot) => {
 });
 
 let updateChecker = null;
+let autoUpdaterController = null;
+let backupService = null;
+
+function ensureBackupService() {
+  if (!backupService) {
+    backupService = createBackupService({
+      userDataDir: app.getPath('userData'),
+      getAppVersion: () => app.getVersion(),
+      getPersistentDbPaths,
+      getBiblesPaths: () => {
+        const paths = [path.join(app.getPath('userData'), 'capyworship-bibles.json')];
+        try {
+          paths.push(path.join(app.getPath('documents'), 'CapyWorship', 'capyworship-bibles-backup.json'));
+        } catch (_) {}
+        return paths;
+      }
+    });
+  }
+  return backupService;
+}
+
+ipcMain.handle('backup:export', async (_event, options = {}) => {
+  try {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const defaultName = `CapyWorship-Backup-${stamp}.capybackup`;
+    const result = await dialog.showSaveDialog(mainWindow || undefined, {
+      title: 'Exportar respaldo completo de CapyWorship',
+      defaultPath: path.join(app.getPath('documents'), defaultName),
+      filters: [
+        { name: 'Respaldo CapyWorship (*.capybackup)', extensions: ['capybackup'] },
+        { name: 'Todos los archivos', extensions: ['*'] }
+      ]
+    });
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+    const svc = ensureBackupService();
+    return svc.exportBackupToFile(result.filePath, {
+      storageSnapshot: options?.storageSnapshot || null,
+      includeBibles: options?.includeBibles !== false
+    });
+  } catch (err) {
+    console.error('[Backup] Error exportando respaldo:', err);
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('backup:selectAndInspect', async () => {
+  try {
+    const result = await dialog.showOpenDialog(mainWindow || undefined, {
+      title: 'Seleccionar respaldo de CapyWorship (.capybackup)',
+      defaultPath: app.getPath('documents'),
+      properties: ['openFile'],
+      filters: [
+        { name: 'Respaldo CapyWorship (*.capybackup, *.json)', extensions: ['capybackup', 'json'] },
+        { name: 'Todos los archivos', extensions: ['*'] }
+      ]
+    });
+    if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+      return { ok: false, canceled: true };
+    }
+    const svc = ensureBackupService();
+    return svc.inspectBackupFile(result.filePaths[0]);
+  } catch (err) {
+    console.error('[Backup] Error inspeccionando respaldo:', err);
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('backup:restore', async (_event, filePath) => {
+  try {
+    if (!filePath || typeof filePath !== 'string') {
+      return { ok: false, error: 'Ruta de respaldo inválida.' };
+    }
+    const svc = ensureBackupService();
+    const res = svc.restoreBackupFromFile(filePath, { createSafetyBackup: true });
+    // Limpiar caché en memoria para que el próximo reinicio cargue el respaldo recién restaurado
+    cachedDiskStorage = res.restoredStorage;
+    return {
+      ok: true,
+      safetyBackupPath: res.safetyBackupPath,
+      summary: res.summary,
+      restoredStorage: res.restoredStorage,
+      restoredBibles: res.restoredBibles
+    };
+  } catch (err) {
+    console.error('[Backup] Error restaurando respaldo:', err);
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('backup:relaunchApp', () => {
+  app.relaunch();
+  app.exit(0);
+  return { ok: true };
+});
 
 ipcMain.handle('updates:getAvailable', () => {
   return updateChecker ? updateChecker.getAvailableUpdate() : null;
@@ -1279,6 +1377,24 @@ ipcMain.handle('updates:openUrl', async (_event, targetUrl) => {
 ipcMain.handle('updates:checkNow', async () => {
   if (!updateChecker) return { checked: false, update: null };
   return updateChecker.checkForUpdates({ force: true });
+});
+
+ipcMain.handle('updates:getAutoState', () => {
+  return autoUpdaterController ? autoUpdaterController.getState() : { supported: false, status: 'unsupported' };
+});
+
+ipcMain.handle('updates:downloadNow', async () => {
+  if (!autoUpdaterController) {
+    return { ok: false, fallbackToBrowser: true, reason: 'Actualizador automático no inicializado.' };
+  }
+  return autoUpdaterController.downloadUpdate();
+});
+
+ipcMain.handle('updates:quitAndInstall', () => {
+  if (!autoUpdaterController) {
+    return { ok: false, reason: 'Actualizador automático no inicializado.' };
+  }
+  return autoUpdaterController.quitAndInstall();
 });
 
 // Splash Banner Startup IPC
@@ -1322,6 +1438,15 @@ app.whenReady().then(() => {
     }
   });
   updateChecker.scheduleStartupCheck(7000);
+
+  autoUpdaterController = createAutoUpdaterController({
+    isPackaged: app.isPackaged,
+    onStateChanged: (autoState) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updates:autoState', autoState);
+      }
+    }
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

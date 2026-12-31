@@ -9160,6 +9160,52 @@ body.dragging-media-active .slide-card .slide-card-drop-zones {
   padding: 6px 9px;
 }
 
+.update-banner-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.update-banner-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.update-banner-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff7a00, #fbbf24);
+  transition: width 0.2s ease;
+}
+
+.update-banner-progress-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fbbf24;
+  min-width: 34px;
+  text-align: right;
+}
+
+.settings-backup-card {
+  background: rgba(255, 122, 0, 0.06);
+  border: 1px solid rgba(255, 122, 0, 0.28);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.backup-preview-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 7px;
+  padding: 9px 10px;
+}
+
 /* Botones de envío individual por pantalla en Combinación (Salida 1 / Salida 2) */
 .btn-stage-send-single {
   display: inline-flex;

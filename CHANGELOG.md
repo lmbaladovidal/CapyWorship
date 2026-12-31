@@ -4,6 +4,28 @@ Fuente oficial de historial de versiones, novedades, mejoras y correcciones de *
 
 ---
 
+## ✨ Versión 4.1.0 (Respaldo / Migración en 1 Clic `.capybackup` y Auto-Actualizador `electron-updater`) — *31 de Diciembre, 2026*
+
+Esta actualización menor (**v4.1.0**) completa la **Fase 1 del Roadmap**, incorporando respaldo y restauración integral de la biblioteca de la iglesia en un único archivo `.capybackup` y actualización automática en 1 clic desde GitHub Releases sin interrumpir la proyección en vivo.
+
+### 🚀 Novedades Incluidas
+
+#### 💾 Respaldo y Restauración en 1 Clic (`.capybackup`) (`electron/backup-service.js`, `main.js`, `preload.js`, `index.html`, `src/js/app.js`)
+- **Exportación Integral Comprimida (`gzip`):** Empaqueta en un único archivo `.capybackup` las canciones/shows, plantillas (canciones y escrituras), sesiones y carpetas virtuales, combinaciones de video guardadas (`library/combinations/`), ajustes de `userData` y opcionalmente las Biblias descargadas.
+- **Restauración Segura con Vista Previa y Respaldo Preventivo:** Al elegir un `.capybackup`, valida el formato y muestra un resumen del contenido (versión, fecha y conteos) antes de confirmar. Al restaurar, guarda automáticamente un respaldo preventivo en `<userData>/backups/pre-restore-<fecha>.capybackup`, sincroniza disco + `localStorage` y reinicia CapyWorship limpiamente.
+
+#### 🔄 Actualización Automática en 1 Clic (`electron/auto-updater.js`, `package.json`, `index.html`, `src/js/app.js`)
+- **Política Segura para Cabina en Vivo:** Integración de `electron-updater` con `autoDownload = false` y `autoInstallOnAppQuit = false` para garantizar que jamás descargue ni reinicie la app durante un culto sin acción explícita del operador.
+- **Progreso en Vivo e Instalación Controlada:** El banner de actualización incorpora el botón **Descargar e instalar** con barra de progreso (`0%`–`100%`) y cambio a **Reiniciar e instalar** al terminar, con fallback automático a GitHub Releases en versiones portables y botón **Buscar actualizaciones** en Ajustes.
+
+#### 🛡️ Contratos Zod y Hoja de Ruta (`src/contracts/ipc-and-sync.ts`, `docs/ROADMAP.md`)
+- Nuevos esquemas `BackupEnvelopeSchema` y `AutoUpdateStateSchema` verificados con `npm run typecheck`, más el documento vivo `docs/ROADMAP.md`.
+
+### 🧪 Verificación
+- Suite ampliada a **147 pruebas automatizadas** (nuevo **Grupo 43**: `BACKUP-01`, `AUTOUPD-01` y `PHASE1-IPC-01`), **ESLint** sin errores, `tsc --noEmit` limpio y compilación firmada de **Electron** (`CapyWorship Setup 4.1.0.exe` y ejecutable portable) verificada.
+
+---
+
 ## ✨ Versión 4.0.0 (Lanzamiento Mayor: CI/CD Multiplataforma, Higiene del Repositorio, Documentación Unificada y Base TypeScript/Zod) — *30 de Diciembre, 2026*
 
 Este lanzamiento mayor (**v4.0.0**) consolida todas las capacidades de la serie `v3.x` (Combinaciones de Video guardables con carpeta virtual global, Sesiones aisladas + 12 Temas, Control Remoto PIN/QR con preview PPT/PDF, Avisos Rápidos, Búsqueda Global `Ctrl+K`, Firewall automático NSIS y aviso de actualizaciones) sobre una arquitectura de repositorio limpia, distribución multiplataforma automatizada y contratos tipados.
