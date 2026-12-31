@@ -22,9 +22,9 @@ Ejecutar este procedimiento completo de punta a punta cada vez que el usuario in
 
 ## 2. Verificación de calidad y compilación web
 Ejecutar y verificar que todo termine con código de salida `0` antes de empaquetar:
-1. `npm run typecheck` (`tsc --noEmit` sobre contratos TypeScript/Zod).
-2. `npm test` (`eslint .` + suite completa `tests/smoke-test.mjs`).
-3. `npm run build` (build de producción con Vite).
+1. `npm run build` (build de producción con Vite; requerido antes de los smoke tests porque `RF-64` verifica `dist/videowall.html` en repos limpios).
+2. `npm run typecheck` (`tsc --noEmit` sobre contratos TypeScript/Zod).
+3. `npm test` (`eslint .` + suite completa `tests/smoke-test.mjs`).
 
 Si falla cualquier paso, corregir la causa raíz y volver a ejecutar la verificación completa.
 
