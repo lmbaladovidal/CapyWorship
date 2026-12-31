@@ -53,7 +53,7 @@
       ]
     },
     "mac": {
-      "icon": "Branding/icon.png",
+      "icon": "Branding/icon-1024.png",
       "category": "public.app-category.utilities",
       "target": [
         "dmg",
@@ -61,7 +61,7 @@
       ]
     },
     "linux": {
-      "icon": "Branding/icon.png",
+      "icon": "Branding/icon-1024.png",
       "category": "AudioVideo",
       "target": [
         "AppImage"
